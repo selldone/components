@@ -24,7 +24,7 @@
       :images="images"
       :uploadPath="upload_path"
       allow-url-input
-      :has-ai-background-remove="!modern || !IS_VENDOR_PANEL"
+      :has-ai-background-remove="backgroundRemovalEnabled"
       max-file-size="3MB"
       @add:image="
         (image) => {
@@ -133,7 +133,7 @@
         <v-card-text>
           <v-img :src="getShopImagePath(selected_image_bg_remove.path)" alt="" width="160" height="160" class="b-product-images-gallery__bg-preview bg-tiny-checkers" contain />
           <p>{{ $t('add_product.images_modern.gallery_bg_help') }}</p>
-          <p class="b-product-images-gallery__quota">{{ $t('add_product.images_modern.ai_quota') }}</p>
+          <p class="b-product-images-gallery__quota">{{ $t(IS_VENDOR_PANEL ? 'vendor_ai_credits.scope' : 'add_product.images_modern.ai_quota') }}</p>
         </v-card-text>
         <v-card-actions><v-spacer /><v-btn class="sd-modern-button" variant="outlined" @click="dialog_bg_remove = false">{{ $t('global.actions.close') }}</v-btn><v-btn class="sd-modern-button sd-modern-button--primary" variant="elevated" color="primary" :loading="busy_ai" @click="removeBackground(selected_image_bg_remove)"><b-product-edit-info-icon name="WandSparkles" :size="16" />{{ $t('add_product.images_modern.remove_background') }}</v-btn></v-card-actions>
       </v-card>
@@ -186,14 +186,13 @@
 <script lang="ts">
 import SGalleryUploadGrid from "../../../../ui/uploader/SGalleryUploadGrid.vue";
 import UButtonAiLarge from "../../../../ui/button/ai/large/UButtonAiLarge.vue";
-import { BEventBusMixin } from "../../../../utils/events/BEventBusMixin.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import BProductEditInfoIcon from "../../edit/info/BProductEditInfoIcon.vue";
 
 export default {
   name: "BProductImagesGallery",
-  mixins: [BEventBusMixin ],
+  inject: { $shop: { default: null } },
   components: { BProductEditInfoIcon, UButtonAiLarge, SGalleryUploadGrid },
   emits: ['activity'],
   props: {
@@ -243,6 +242,9 @@ export default {
         this.$route.params.vendor_id &&
         this.$route.matched.some((record) => record.meta.vendor)
       );
+    },
+    backgroundRemovalEnabled() {
+      return !this.IS_VENDOR_PANEL || this.$shop?.vendor_ai_enabled === true;
     },
 
     style() {
@@ -436,32 +438,34 @@ export default {
         });
     },
 
+    canRemoveBackground(image) {
+      return this.backgroundRemovalEnabled && !!image?.id && !/^https?:\/\//i.test(image.path || '');
+    },
     showBackgroundRemove(image) {
-      if (this.modern && (this.IS_VENDOR_PANEL || /^https?:\/\//i.test(image?.path || ''))) return;
+      if (!this.canRemoveBackground(image)) return;
       this.selected_image_bg_remove = image;
       this.dialog_bg_remove = true;
     },
     removeBackground(image) {
-      if (this.modern && (this.IS_VENDOR_PANEL || this.busy_ai || /^https?:\/\//i.test(image?.path || ''))) return;
-      if (!this.USER().premium) return this.showNeedSubscribePremium();
+      if (!this.canRemoveBackground(image) || this.busy_ai) return;
 
+      const product = this.product;
+      const variant = this.variant;
       this.busy_ai = true;
       axios
         .post(
-          window.API.POST_AI_REMOVE_BACKGROUND_PRODUCT_IMAGES(
-            this.product.shop_id,
-            this.product.id,
-            image.id,
-          ),
+          this.IS_VENDOR_PANEL
+            ? window.VAPI.POST_MY_VENDOR_AI_REMOVE_BACKGROUND_PRODUCT_IMAGES(this.$route.params.vendor_id, product.id, image.id)
+            : window.API.POST_AI_REMOVE_BACKGROUND_PRODUCT_IMAGES(product.shop_id, product.id, image.id),
           {},
         )
         .then(({ data }) => {
           if (!data.error) {
-            if (data.variant) Object.assign(this.variant, data.variant);
+            if (data.variant && variant) Object.assign(variant, data.variant);
+            this.AddOrUpdateItemByID(product.images, data.image);
+            if (this.product !== product || this.variant !== variant) return;
 
             this.AddOrUpdateItemByID(this.images, data.image);
-            this.AddOrUpdateItemByID(this.product.images, data.image);
-
             this.dialog_bg_remove = false;
             this.$forceUpdate();
 

@@ -61,6 +61,8 @@ const LoadScriptsDirective: ObjectDirective<HTMLElement & { loadedScripts?: stri
           document.head.appendChild(newScript);
         } else if (!scriptSrc) {
           const inlineScript = document.createElement("script");
+          const scriptType = script.getAttribute("type");
+          if (scriptType !== null) inlineScript.setAttribute("type", scriptType);
           inlineScript.text = script.innerHTML;
           document.head.appendChild(inlineScript);
         }
@@ -99,6 +101,8 @@ const LoadScriptsDirective: ObjectDirective<HTMLElement & { loadedScripts?: stri
             document.head.appendChild(newScript);
           } else if (!scriptSrc) {
             const inlineScript = document.createElement("script");
+            const scriptType = script.getAttribute("type");
+            if (scriptType !== null) inlineScript.setAttribute("type", scriptType);
             inlineScript.text = script.innerHTML;
             document.head.appendChild(inlineScript);
           }

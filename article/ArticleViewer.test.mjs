@@ -1694,6 +1694,45 @@ test("new Product descriptions retain discoverable disabled AI Write with focusa
   assert.equal(f.requests.length, 0, 'The native saved-article guard prevents generation');
 });
 
+test("vendor AI Write requires opt-in and edit permission, and generates editable drafts before first save", async () => {
+  const f = fixture({ articleType: 'product', productId: 31, workspace_ready: true, render_state: 'editing', article: pack(null).article });
+  f.state.$route = { params: { vendor_id: 9 }, matched: [{ meta: { vendor: true } }] };
+  const action = async () => new JSDOM(await render(f)).window.document.querySelector('.s-article-product__ai');
+  assert.equal(await action(), null);
+  f.state.autoGenerate();
+  assert.equal(f.requests.length, 0);
+
+  f.state.$shop.vendor_ai_enabled = true;
+  f.state.can_edit = false;
+  f.state.autoGenerate();
+  assert.equal(f.requests.length, 0);
+  f.state.can_edit = true;
+  const button = await action();
+  assert.equal(button.disabled, false);
+  assert.match(button.textContent, /vendor_ai_credits.scope/);
+
+  f.state.autoGenerate(); f.state.autoGenerate();
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].url, '/POST_MY_VENDOR_AI_PRODUCT_DESCRIPTION/9/31');
+  assert.deepEqual(plain(f.requests[0].payload), { title: 'Purified title', body: '<p>Purified body</p>', language: 'en' });
+  f.requests[0].resolve({ data: { title: 'Editable vendor title', body: '<p>Editable vendor body</p>' } });
+  await settle();
+  assert.equal(f.state.article.id, null);
+  assert.equal(f.state.article.body, '<p>Editable vendor body</p>');
+  assert.equal(f.state.state, 'changed');
+  assert.equal(f.requests.length, 1);
+
+  f.state.article.id = 12;
+  f.state.forceLanguage = 'fa';
+  f.state.autoGenerate(true);
+  assert.deepEqual(plain(f.requests[1].payload), { title: 'Purified title', body: '<p>Purified body</p>', article_id: 12, language: 'fa' });
+  f.requests[1].reject({ response: { status: 402 } });
+  await settle();
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.state.auto_generate_busy, false);
+  assert.equal(f.notices.at(-1)[0], 'laravel');
+});
+
 test("Blog and Product language controls show full names with forced-language precedence and unknown-code fallback", async () => {
   for (const articleType of ["shop-blog", "product"]) {
     for (const [lang, forceLanguage, expected] of [["en", null, "English"], ["fa", null, "فارسی"],

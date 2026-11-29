@@ -501,7 +501,7 @@ test("the mounted two-step import hides Browse while preserving its exact picker
 
 for (const vendorPanel of [false, true]) {
   test(`${vendorPanel ? "vendor" : "shop"} AI generation previews its own response and requires an explicit replacement/save`, async () => {
-    const { state, requests } = fixture("parent", { vendorPanel });
+    const { state, requests } = fixture("parent", { vendorPanel, shop: { id: 42, vendor_ai_enabled: true } });
     const initial = plain(state.spec);
     state.openAI();
     state.prompt = "Fixture product details";
@@ -519,6 +519,15 @@ for (const vendorPanel of [false, true]) {
     assert.equal(state.spec_generated, null);
   });
 }
+
+test("vendor spec generation is unavailable by default and leaves the manual draft editable", () => {
+  const { state, requests } = fixture("parent", { vendorPanel: true });
+  state.openAI();
+  state.autoGenerateAI();
+  assert.equal(state.dialog_ai, false);
+  assert.equal(requests.length, 0);
+  assert.equal(state.add_by_dropShipping, false);
+});
 
 test("collapse and reorder retain all flat fields, their values and stable presentation identities", () => {
   const spec = [{ group: "Manufacturing" }, ["Material", "Plastic", "Iron"], { group: "Dimensions" }, ["Height", "12 cm"]];

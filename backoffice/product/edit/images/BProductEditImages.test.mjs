@@ -301,8 +301,8 @@ test("image dimensions ignore stale success, failure and callbacks after unmount
   assert.equal(state.need_upscale, false);
 });
 
-test("AI main replacement requires confirmation and premium while Reimagine adds a gallery image immediately", async () => {
-  const { state, requests, confirmations } = fixture();
+test("without Premium, main background removal requires confirmation and Reimagine adds a gallery image", async () => {
+  const { state, requests, confirmations, notices } = fixture("images", { premium: false });
   state.removeBackground();
   assert.equal(requests.length, 0);
   confirmations[0][3]();
@@ -315,10 +315,39 @@ test("AI main replacement requires confirmation and premium while Reimagine adds
   assert.equal(state.product.icon, "products/transparent.webp");
   assert.equal(state.product.images[0].id, 17);
   assert.equal(state.hasUnsavedChanges, false);
-  const free = fixture("images", { premium: false });
-  free.state.removeBackground(); free.state.replaceBackground();
-  assert.equal(free.requests.length, 0);
-  assert.equal(free.notices.filter(item => item.method === "premium").length, 2);
+  assert.equal(notices.some(item => item.method === "premium"), false);
+});
+
+test("vendor main image actions require owner opt-in and submit only scoped requests", async () => {
+  const { state, descriptor, requests, confirmations } = fixture("images", { vendorPanel: true, premium: false });
+  const tools = () => renderedNodes(descriptor, state).filter(node => String(node.props?.class).split(" ").includes("b-product-edit-images__tool"));
+  state.removeBackground(); state.removeBackgroundNow(); state.showReplaceBg(); state.replaceBackground();
+  assert.equal(tools().length, 0);
+  assert.equal(confirmations.length, 0);
+  assert.equal(requests.length, 0);
+
+  state.$shop.vendor_ai_enabled = true;
+  state.need_upscale = true;
+  assert.equal(state.showUpscale, false);
+  assert.equal(tools().filter(node => node.type === "v-btn").length, 2);
+  state.upscaleImage();
+  assert.equal(requests.length, 0);
+  state.removeBackground(); confirmations[0][3]();
+  assert.match(requests[0].url, /vendor\/POST_MY_VENDOR_AI_REMOVE_BACKGROUND_PRODUCT_MAIN_IMAGE\/9\/31$/);
+  requests[0].resolve({ product: { icon: "products/transparent.webp" } }); await setImmediate();
+  assert.equal(state.product.icon, "products/transparent.webp");
+
+  state.showReplaceBg();
+  assert.ok(state.prompt.trim());
+  state.prompt = " "; state.replaceBackground();
+  state.prompt = "x".repeat(1501); state.replaceBackground();
+  assert.equal(requests.length, 1);
+  state.prompt = " Fixture studio "; state.replaceBackground();
+  assert.match(requests[1].url, /vendor\/POST_MY_VENDOR_AI_REPLACE_BACKGROUND_PRODUCT_MAIN_IMAGE\/9\/31$/);
+  assert.deepEqual(plain(requests[1].payload), { prompt: "Fixture studio" });
+  requests[1].resolve({ image: { id: 18, path: "products/vendor-generated.webp" } }); await setImmediate();
+  assert.equal(state.product.images[0].id, 18);
+  assert.equal(state.product.icon, "products/transparent.webp");
 });
 
 test("the actual modern template binds immediate upload callbacks and defers its sole Save action", () => {
@@ -499,9 +528,9 @@ test("modern variant galleries reuse the product queue while retaining selected-
   }
 });
 
-test("gallery AI excludes vendors and external image references before any request", () => {
-  for (const [vendorPanel, path] of [[true, "products/gallery.webp"], [false, "https://example.test/gallery.webp"]]) {
-    const { state, requests } = fixture("gallery", { vendorPanel });
+test("gallery AI checks the vendor opt-in and rejects external image references", () => {
+  for (const [vendorPanel, enabled, path] of [[true, false, "products/gallery.webp"], [true, true, "https://example.test/gallery.webp"], [false, false, "https://example.test/gallery.webp"]]) {
+    const { state, requests } = fixture("gallery", { vendorPanel, $shop: { vendor_ai_enabled: enabled } });
     state.showBackgroundRemove({ id: 7, path }); state.removeBackground({ id: 7, path });
     assert.equal(state.dialog_bg_remove, false); assert.equal(requests.length, 0);
   }
@@ -510,6 +539,23 @@ test("gallery AI excludes vendors and external image references before any reque
   assert.deepEqual(plain(events.at(-1)), ["activity", { busy: true, dialog: false }]);
   state.gallery_activity.busy = false; state.dialog_alt = true; state.emitActivity();
   assert.deepEqual(plain(events.at(-1)), ["activity", { busy: false, dialog: true }]);
+});
+
+test("shop and enabled vendor galleries can remove a stored image background without Premium", async () => {
+  for (const vendorPanel of [false, true]) {
+    const image = { id: 7, variant_id: null, path: "products/gallery.webp" };
+    const { state, descriptor, requests } = fixture("gallery", {
+      vendorPanel, modern: false, premium: false, $shop: { vendor_ai_enabled: true }, product: { images: [image] },
+    });
+    assert.equal(renderedNodes(descriptor, state).find(node => node.type === "s-gallery-upload-grid").props["has-ai-background-remove"], true);
+    state.showBackgroundRemove(image);
+    state.removeBackground(image); state.removeBackground(image);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, vendorPanel ? /vendor\/POST_MY_VENDOR_AI_REMOVE_BACKGROUND_PRODUCT_IMAGES\/9\/31\/7$/ : /shop\/POST_AI_REMOVE_BACKGROUND_PRODUCT_IMAGES\/42\/31\/7$/);
+    requests[0].resolve({ image: { ...image, path: "products/transparent.webp" } }); await setImmediate();
+    assert.equal(state.product.images[0].path, "products/transparent.webp");
+    assert.equal(state.dialog_bg_remove, false);
+  }
 });
 
 test("gallery order responses update the submitted variant after selection changes", async () => {

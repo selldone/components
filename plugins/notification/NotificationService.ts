@@ -152,13 +152,15 @@ class NotificationService {
     message: string,
     accept: string,
     callback: () => void,
+    alternative?: { label: string; callback: () => void },
   ) {
     EventBus.$emit("alert-dialog", {
       title,
       message,
       accept,
-      reject: window.$t("global.actions.no"),
+      reject: window.$t(alternative ? "global.actions.close" : "global.actions.no"),
       callback,
+      alternative,
       color: "success",
     });
   }

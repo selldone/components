@@ -42,6 +42,7 @@
           <div class="position-relative">
             <s-image-uploader
               :allow-multiple="false"
+              :axios-upload="!demo"
               :dark="false"
               :headers="{ 'category-id': category?.id, prompt: title }"
               :placeholder-image="
@@ -87,41 +88,16 @@
               {{ modern ? $t('products_select.modern.ai.image_guidance') : 'You just need to take a photo or drag and drop an image here!' }}
             </div>
             <div
-              v-if="!demo"
               class="max-widget-width mx-auto py-2 text-start text-subtitle-2"
             >
               <v-icon class="me-1" size="small">auto_awesome</v-icon>
-              <template v-if="modern">{{ $t('products_select.modern.ai.tokens_guidance') }}</template>
-              <template v-else>Currently, free users receive 10 tokens daily, while premium users
-              get 100 tokens. To get more tokens, you can upgrade your user to
-              premium.</template>
+              {{ $t('products_select.modern.ai.tokens_guidance') }}
             </div>
+            <v-btn v-if="demo" :to="{ name: 'BPageShuttleWalletAiCredits' }" color="white" variant="text">
+              {{ $t('products_select.modern.ai.add_personal_credits') }}
+            </v-btn>
           </div>
 
-          <v-alert
-            v-if="!is_premium && !demo"
-            class="my-5 text-start"
-            :class="{ 'sd-modern-notice': modern }"
-            variant="outlined"
-          >
-            <v-row align="center" no-gutters>
-              <div>
-                <template v-if="modern">{{ $t('products_select.modern.ai.premium_guidance') }}</template>
-                <template v-else>Upgrade to <b>✨Premium User</b> and enjoy additional free
-                background removal tokens.</template>
-              </div>
-              <v-spacer></v-spacer>
-              <v-btn
-                class="ma-1 tnt"
-                :color="modern ? 'primary' : '#fff'"
-                :class="{ 'sd-modern-button sd-modern-button--compact': modern }"
-                size="small"
-                variant="flat"
-                @click="showNeedSubscribePremium()"
-                >{{ modern ? $t('products_select.modern.ai.view_plan') : 'View Plan' }}
-              </v-btn>
-            </v-row>
-          </v-alert>
         </div>
       </div>
     </v-expand-transition>
@@ -389,7 +365,6 @@ import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import VueCompareImage from "../../../../ui/image-compare/VueCompareImage.vue";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
 import ULottie from "@selldone/components-vue/ui/lottie/ULottie.vue";
-import { BEventBusMixin } from "../../../../utils/events/BEventBusMixin.ts";
 import { Product } from "@selldone/core-js/models";
 import {ShopURLs} from "@selldone/core-js/helper";
 
@@ -397,7 +372,6 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 
 export default {
   name: "BProductAddAi",
-  mixins: [BEventBusMixin ],
   components: {
     ULottie,
     UWidgetHeader,
@@ -474,9 +448,6 @@ export default {
         console.error("Discount", e);
         return "🚨";
       }
-    },
-    is_premium() {
-      return !!this.USER()?.premium;
     },
   },
 

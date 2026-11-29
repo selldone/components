@@ -686,8 +686,9 @@ export default {
       return (
         this.agency_client &&
         this.plan &&
-        this.shop.user_id === this.agency_client.user_id
-      ); // Show only if shop did not transfer to others!
+        this.shop.user_id === this.agency_client.user_id &&
+        this.used_shops_count != null
+      ); // Show only if shop did not transfer to others! Staff who do not hold the deal get no store count.
     },
 
     add_url() {

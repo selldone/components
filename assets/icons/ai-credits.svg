@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="24" x2="0" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd00d"/><stop offset="1" stop-color="#ff9517"/></linearGradient>
+    <linearGradient id="violet" x1="30" y1="2" x2="54" y2="42" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#b28ae4"/><stop offset=".55" stop-color="#6e00b5"/><stop offset="1" stop-color="#500093"/></linearGradient>
+    <linearGradient id="pink" x1="0" y1="5" x2="0" y2="20" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff4974"/><stop offset="1" stop-color="#e4003d"/></linearGradient>
+  </defs>
+  <circle cx="23" cy="41" r="17" fill="url(#gold)"/>
+  <circle cx="23" cy="41" r="11.5" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2.4"/>
+  <path d="M42 3C44 15 48 19 61 21C48 23 44 27 42 40C40 27 36 23 23 21C36 19 40 15 42 3Z" fill="url(#violet)" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M13 5C14 10 15.5 11.5 20 12.5C15.5 13.5 14 15 13 20C12 15 10.5 13.5 6 12.5C10.5 11.5 12 10 13 5Z" fill="url(#pink)"/>
+</svg>

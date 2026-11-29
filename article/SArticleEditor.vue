@@ -43,6 +43,7 @@
             class="h1 fw-semi-bold s-article-editor__title"
             style="user-select: text; min-height: 84px"
             @edit="processEditOperationTitle"
+            @keydown.capture="guardMediumEditorKeydown"
             v-text="title"
           />
         </div>
@@ -59,6 +60,7 @@
             class="can-edit-medium-insert u-article-body-edit s-article-editor__body"
             style="user-select: text; min-height: 284px"
             @edit="processEditOperationBody"
+            @keydown.capture="guardMediumEditorKeydown"
             v-html="rendered_body"
           />
         </div>
@@ -689,6 +691,18 @@ export default defineComponent({
   },
 
   methods: {
+    guardMediumEditorKeydown(event: KeyboardEvent) {
+      const editsBlock =
+        ["Backspace", "Delete", "Enter"].includes(event.key) ||
+        (event.ctrlKey && event.key.toLowerCase() === "m");
+      if (!editsBlock) return;
+
+      const editable = event.currentTarget as HTMLElement;
+      // MediumEditor reads the caret before handling a block deletion or line break.
+      if (!editable.ownerDocument.getSelection()?.anchorNode) {
+        event.stopImmediatePropagation();
+      }
+    },
     hideProductTools() {
       const body = this.$refs.editable_body;
       const insert = body ? $(body).data("plugin_mediumInsert") : null;

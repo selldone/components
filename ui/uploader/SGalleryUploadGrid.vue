@@ -131,7 +131,7 @@
 
         <div v-if="!modernProductGallery" class="absolute-bottom-end d-flex flex-column no-drag">
           <v-chip
-            v-if="hasAiBackgroundRemove && isValidHttpUrl(image.path)"
+            v-if="hasAiBackgroundRemove && !isValidHttpUrl(image.path)"
             class="mb-1"
             color="rgba(10,20,60)"
             size="small"

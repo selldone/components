@@ -69,7 +69,7 @@
               <div><h3>{{ $t('add_product.spec_modern.import_title') }}</h3><p>{{ $t('add_product.spec_modern.import_intro') }}</p></div>
               <v-btn class="sd-modern-button" variant="outlined" :disabled="busy" @click="openImport">{{ $t('global.commons.import') }}</v-btn>
             </div>
-            <div class="b-product-edit-spec__tool">
+            <div v-if="canGenerateSpec" class="b-product-edit-spec__tool">
               <b-product-edit-info-icon name="Sparkles" />
               <div><h3>{{ $t('add_product.spec_modern.ai_title') }}</h3><p>{{ $t('add_product.spec_modern.ai_intro') }}</p></div>
               <v-btn class="sd-modern-button" variant="outlined" :disabled="busy" @click="openAI">{{ $t('add_product.spec_modern.generate') }}</v-btn>
@@ -339,26 +339,25 @@
 
         <!-- ████████████████████ AI ████████████████████ -->
 
-        <div class="dashed-hr my-2 mx-n5"></div>
+        <template v-if="canGenerateSpec">
+          <div class="dashed-hr my-2 mx-n5"></div>
 
-        <u-widget-header
-          :title="$t('add_product.edit_spec.ai.title')"
-          icon="auto_fix_high"
-        ></u-widget-header>
+          <u-widget-header
+            :title="$t('add_product.edit_spec.ai.title')"
+            icon="auto_fix_high"
+          ></u-widget-header>
 
-        <v-list-subheader>
-          {{ $t("add_product.edit_spec.ai.subtitle") }}
-        </v-list-subheader>
+          <v-list-subheader>
+            {{ $t("add_product.edit_spec.ai.subtitle") }}
+          </v-list-subheader>
 
-        <u-button-ai-large
-          :sub-title="$t('add_product.edit_spec.ai.action_subtitle')"
-          :title="$t('add_product.edit_spec.ai.action_title')"
-          @select="
-            dialog_ai = true;
-            prompt = null;
-          "
-        >
-        </u-button-ai-large>
+          <u-button-ai-large
+            :sub-title="$t('add_product.edit_spec.ai.action_subtitle')"
+            :title="$t('add_product.edit_spec.ai.action_title')"
+            @select="openAI"
+          >
+          </u-button-ai-large>
+        </template>
       </template>
     </div>
 
@@ -597,6 +596,7 @@
   <!-- ████████████████████ Dialog > AI ████████████████████ -->
 
   <v-dialog
+    v-if="canGenerateSpec"
     v-model="dialog_ai"
     :fullscreen="!modern"
     :max-width="modern ? 760 : undefined"
@@ -841,6 +841,9 @@ export default {
         this.$route.matched.some((record) => record.meta.vendor)
       );
     },
+    canGenerateSpec() {
+      return !this.IS_VENDOR_PANEL || this.shop?.vendor_ai_enabled === true;
+    },
 
     add_by_dropShipping() {
       return !!this.product.parent_id;
@@ -857,7 +860,7 @@ export default {
     },
 
     specDialogOpen() {
-      return this.dialog_ai || this.dialog_import || this.dialog_add_group || this.dialog_add_spec || !!this.$refs.specTable?.dialog_sort;
+      return (this.canGenerateSpec && this.dialog_ai) || this.dialog_import || this.dialog_add_group || this.dialog_add_spec || !!this.$refs.specTable?.dialog_sort;
     },
 
     importReady() {
@@ -958,6 +961,7 @@ export default {
       this.closeImport();
     },
     openAI() {
+      if (!this.canGenerateSpec) return;
       if (this.add_by_dropShipping) return;
       this.prompt = null;
       this.spec_generated = null;
@@ -1152,7 +1156,7 @@ export default {
     },
 
     autoGenerateAI() {
-      if (this.add_by_dropShipping || (this.modern && this.busy_ai)) return;
+      if (!this.canGenerateSpec || this.add_by_dropShipping || (this.modern && this.busy_ai)) return;
       if (this.modern) this.spec_generated = null;
       this.busy_ai = true;
       axios

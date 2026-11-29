@@ -56,20 +56,20 @@
         <summary class="sd-modern-disclosure__summary"><b-product-edit-info-icon name="WandSparkles" /><span class="b-product-edit-images__summary-copy"><span class="b-product-edit-images__summary-title">{{ $t('add_product.images_modern.tools') }}</span><span class="b-product-edit-images__digest">{{ imageToolsDigest }}</span></span><b-product-edit-info-icon name="ChevronDown" :size="16" class="b-product-edit-images__chevron" /></summary>
         <div class="b-product-edit-images__disclosure-body">
           <div class="b-product-edit-images__tools">
-            <v-btn class="sd-modern-button b-product-edit-images__tool" variant="outlined" :loading="need_upscale ? busy_upscale : busy_ai" :disabled="mediaBusy || busySave" @click="need_upscale ? upscaleImage() : removeBackground()">
+            <v-btn class="sd-modern-button b-product-edit-images__tool" variant="outlined" :loading="showUpscale ? busy_upscale : busy_ai" :disabled="mediaBusy || busySave" @click="showUpscale ? upscaleImage() : removeBackground()">
               <v-avatar class="b-product-edit-images__tool-source" size="42" rounded="lg"><v-img :src="getShopImagePath(product.icon)" :alt="$t('add_product.images_modern.ai_source')" cover /></v-avatar>
-              <span class="b-product-edit-images__tool-copy"><span class="b-product-edit-images__tool-title">{{ $t(need_upscale ? 'ai.upscale.title' : 'ai.remove_bg.title') }}</span><span class="b-product-edit-images__tool-caption">{{ $t(need_upscale ? 'add_product.images_modern.ai_upscale_main' : 'add_product.images_modern.ai_replace_main') }}</span></span>
-              <b-product-edit-info-icon :name="need_upscale ? 'Maximize2' : 'ScanLine'" :size="16" />
-              <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t(need_upscale ? 'add_product.images_modern.upscale_help' : 'add_product.images_modern.remove_bg_help') }}</v-tooltip>
+              <span class="b-product-edit-images__tool-copy"><span class="b-product-edit-images__tool-title">{{ $t(showUpscale ? 'ai.upscale.title' : 'ai.remove_bg.title') }}</span><span class="b-product-edit-images__tool-caption">{{ $t(showUpscale ? 'add_product.images_modern.ai_upscale_main' : 'add_product.images_modern.ai_replace_main') }}</span></span>
+              <b-product-edit-info-icon :name="showUpscale ? 'Maximize2' : 'ScanLine'" :size="16" />
+              <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t(showUpscale ? 'add_product.images_modern.upscale_help' : 'add_product.images_modern.remove_bg_help') }}</v-tooltip>
             </v-btn>
             <v-btn class="sd-modern-button b-product-edit-images__tool" variant="outlined" :disabled="mediaBusy || busySave" @click="showReplaceBg">
               <v-avatar class="b-product-edit-images__tool-source" size="42" rounded="lg"><v-img :src="getShopImagePath(product.icon)" :alt="$t('add_product.images_modern.ai_source')" cover /></v-avatar>
-              <span class="b-product-edit-images__tool-copy"><span class="b-product-edit-images__tool-title">{{ $t('ai.reimagine.title') }}</span><span class="b-product-edit-images__tool-caption">{{ $t('add_product.images_modern.ai_add_gallery') }}</span></span>
+              <span class="b-product-edit-images__tool-copy"><span class="b-product-edit-images__tool-title">{{ $t(replaceBackgroundLabel) }}</span><span class="b-product-edit-images__tool-caption">{{ $t('add_product.images_modern.ai_add_gallery') }}</span></span>
               <b-product-edit-info-icon name="Sparkles" :size="16" />
               <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t('add_product.images_modern.reimagine_help') }}</v-tooltip>
             </v-btn>
           </div>
-          <p class="b-product-edit-images__help">{{ $t('add_product.images_modern.ai_quota') }}</p>
+          <p class="b-product-edit-images__help">{{ $t(imageToolsFundingHint) }}</p>
         </div>
       </details>
 
@@ -200,17 +200,10 @@
                 "
               ></u-smart-toggle>
 
-              <template
-                v-if="
-                  product.icon &&
-                  !isValidHttpUrl(product.icon) &&
-                  !forStudio &&
-                  !IS_VENDOR_PANEL /*Not yet implemented to vendors!*/
-                "
-              >
+              <template v-if="imageToolsAvailable">
                 <!-- ━━━━━━━━━━━━━━━━━━━━━ Upscale ━━━━━━━━━━━━━━━━━━━━━ -->
                 <u-button-ai-large
-                  v-if="need_upscale"
+                  v-if="showUpscale"
                   :loading="busy_upscale"
                   :title="$t('ai.upscale.title')"
                   :sub-title="$t('ai.upscale.subtitle')"
@@ -232,7 +225,7 @@
                 <!-- ━━━━━━━━━━━━━━━━━━━━━ Reimagin / Replace background ━━━━━━━━━━━━━━━━━━━━━ -->
 
                 <u-button-ai-large
-                  :title="$t('ai.reimagine.title')"
+                  :title="$t(replaceBackgroundLabel)"
                   :sub-title="$t('ai.reimagine.subtitle')"
                   @select="showReplaceBg()"
                 >
@@ -447,7 +440,7 @@
         </v-card-title>
 
         <v-card-text>
-          <p v-if="modern" class="b-product-edit-images__help">{{ $t('add_product.images_modern.reimagine_help') }} {{ $t('add_product.images_modern.ai_quota') }}</p>
+          <p v-if="modern || IS_VENDOR_PANEL" class="b-product-edit-images__help">{{ $t('add_product.images_modern.reimagine_help') }} {{ $t(imageToolsFundingHint) }}</p>
           <div class="text-center py-5">
             <v-avatar rounded="xl" :size="modern ? 160 : 256" class="bg-tiny-checkers">
               <v-img :src="getShopImagePath(product.icon)"></v-img>
@@ -461,7 +454,7 @@
             show-arrows
           >
             <v-slide-group-item
-              v-for="it in items"
+              v-for="it in backgroundPresets"
               :key="it.value"
               v-slot="{ isSelected, toggle, selectedClass }"
               :value="it.value"
@@ -500,6 +493,7 @@
                 )
               "
               persistent-placeholder
+              :counter="backgroundPromptLimit"
               :variant="modern ? 'underlined' : 'outlined'"
               :class="{ 'sd-modern-underlined-field': modern }"
             >
@@ -507,7 +501,7 @@
           </div>
 
           <u-button-ai-large
-            v-if="!modern"
+            v-if="!modern && !IS_VENDOR_PANEL"
             :loading="busy"
             :sub-title="
               !prompt
@@ -537,7 +531,7 @@
               <v-icon start>close</v-icon>
               {{ $t("global.actions.close") }}
             </v-btn>
-            <v-btn v-if="modern" class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" :loading="busy" :disabled="mediaBusy || busySave" @click="replaceBackground"><template #prepend><b-product-edit-info-icon name="Sparkles" :size="16" /></template>{{ $t('add_product.edit_images.change_bg_ai.actions.reimagine.title') }}</v-btn>
+            <v-btn v-if="modern || IS_VENDOR_PANEL" class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" :loading="busy" :disabled="mediaBusy || busySave || !canReplaceBackground" @click="replaceBackground"><template #prepend><b-product-edit-info-icon name="Sparkles" :size="16" /></template>{{ $t(IS_VENDOR_PANEL ? 'add_product.edit_images.change_bg_ai.title' : 'add_product.edit_images.change_bg_ai.actions.reimagine.title') }}</v-btn>
           </div>
         </v-card-actions>
       </v-card>
@@ -619,7 +613,6 @@ import UButtonAiLarge from "../../../../ui/button/ai/large/UButtonAiLarge.vue";
 import { getYoutubeId } from "../../../../ui/youtube/helper/YoutubeHelper";
 import SWidgetButtons from "../../../../ui/widget/buttons/SWidgetButtons.vue";
 import { ImageHelper } from "@selldone/core-js/utils/image/ImageHelper.ts";
-import { BEventBusMixin } from "../../../../utils/events/BEventBusMixin.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import SVideoUploader from "@selldone/components-vue/ui/uploader/SVideoUploader.vue";
@@ -629,7 +622,6 @@ import BProductEditInfoIcon from "../info/BProductEditInfoIcon.vue";
 
 export default {
   name: "BProductEditImages",
-  mixins: [BEventBusMixin],
   inject: ["$shop"],
   components: {
     BProductEditInfoIcon,
@@ -802,10 +794,29 @@ export default {
       return this.saved_display !== JSON.stringify([!!this.product.style?.contain, this.normalizedVideoId]);
     },
     imageToolsAvailable() {
-      return !!this.product.icon && !this.isValidHttpUrl(this.product.icon) && !this.forStudio && !this.IS_VENDOR_PANEL;
+      return !!this.product.icon && !this.isValidHttpUrl(this.product.icon) && !this.forStudio && (!this.IS_VENDOR_PANEL || this.$shop?.vendor_ai_enabled === true);
+    },
+    showUpscale() {
+      return !this.IS_VENDOR_PANEL && this.need_upscale;
+    },
+    replaceBackgroundLabel() {
+      return this.IS_VENDOR_PANEL ? 'add_product.edit_images.change_bg_ai.title' : 'ai.reimagine.title';
+    },
+    imageToolsFundingHint() {
+      return this.IS_VENDOR_PANEL ? 'vendor_ai_credits.scope' : 'add_product.images_modern.ai_quota';
+    },
+    backgroundPresets() {
+      return this.IS_VENDOR_PANEL ? this.items.filter(item => item.value) : this.items;
+    },
+    backgroundPromptLimit() {
+      return this.IS_VENDOR_PANEL ? 1500 : false;
+    },
+    canReplaceBackground() {
+      const prompt = this.prompt?.trim();
+      return !this.IS_VENDOR_PANEL || (!!prompt && [...prompt].length <= this.backgroundPromptLimit);
     },
     imageToolsDigest() {
-      return `${this.$t(this.need_upscale ? 'ai.upscale.title' : 'ai.remove_bg.title')} · ${this.$t('ai.reimagine.title')}`;
+      return `${this.$t(this.showUpscale ? 'ai.upscale.title' : 'ai.remove_bg.title')} · ${this.$t(this.replaceBackgroundLabel)}`;
     },
     videosDigest() {
       return `${this.$t('add_product.images_modern.uploaded_count', { count: this.product.videos?.length || 0 })} · ${this.$t(this.normalizedVideoId ? 'add_product.images_modern.youtube_linked' : 'add_product.images_modern.youtube_empty')}`;
@@ -905,7 +916,7 @@ export default {
     async checkNeedsUpscale() {
       const request = ++this.image_info_request;
       this.need_upscale = false;
-      if (!this.product?.icon) return;
+      if (this.IS_VENDOR_PANEL || !this.product?.icon) return;
 
       const helper = new ImageHelper(this.getShopImagePath(this.product.icon));
       try {
@@ -922,30 +933,32 @@ export default {
         this.product.style = { contain: false };
     },
     removeBackground() {
-      if (this.modern && (this.mediaBusy || this.busySave)) return;
-      if (!this.USER().premium) return this.showNeedSubscribePremium();
+      if (!this.imageToolsAvailable || this.busy_ai || (this.modern && (this.mediaBusy || this.busySave))) return;
+      const product = this.product;
+      const icon = product.icon;
       NotificationService.openDangerAlert(
         `Remove Main Image Background`,
         "Are you sure you want to remove the background of this image? We will replace the main image with new transparent background.",
         "Yes,Remove it",
         () => {
-          this.removeBackgroundNow();
+          if (this.product === product && product.icon === icon) this.removeBackgroundNow();
         },
       );
     },
 
     removeBackgroundNow() {
-      if (this.modern && (this.mediaBusy || this.busySave)) return;
+      if (!this.imageToolsAvailable || this.busy_ai || (this.modern && (this.mediaBusy || this.busySave))) return;
+      const product = this.product;
       this.busy_ai = true;
       axios
         .post(
-          window.API.POST_AI_REMOVE_BACKGROUND_PRODUCT_MAIN_IMAGE(
-            this.product.shop_id,
-            this.product.id,
-          ),
+          this.IS_VENDOR_PANEL
+            ? window.VAPI.POST_MY_VENDOR_AI_REMOVE_BACKGROUND_PRODUCT_MAIN_IMAGE(this.$route.params.vendor_id, product.id)
+            : window.API.POST_AI_REMOVE_BACKGROUND_PRODUCT_MAIN_IMAGE(product.shop_id, product.id),
           {},
         )
         .then(({ data }) => {
+          if (this.product !== product) return;
           if (!data.error) {
             this.product.icon = data.product.icon;
             this.$forceUpdate();
@@ -968,7 +981,7 @@ export default {
     },
 
     upscaleImage() {
-      if (this.modern && (this.mediaBusy || this.busySave)) return;
+      if (this.IS_VENDOR_PANEL || (this.modern && (this.mediaBusy || this.busySave))) return;
       this.busy_upscale = true;
       axios
         .post(
@@ -1001,28 +1014,28 @@ export default {
     },
 
     showReplaceBg() {
-      if (this.modern && (this.mediaBusy || this.busySave)) return;
+      if (!this.imageToolsAvailable || (this.modern && (this.mediaBusy || this.busySave))) return;
       this.dialog_replace_bg = true;
-      if (!this.prompt)
-        this.prompt =
-          this.items[Math.floor(Math.random() * this.items.length)].value;
+      if (!this.prompt) {
+        const presets = this.backgroundPresets;
+        this.prompt = presets[Math.floor(Math.random() * presets.length)].value;
+      }
     },
     replaceBackground() {
-      if (this.modern && (this.mediaBusy || this.busySave)) return;
-      if (!this.USER().premium) return this.showNeedSubscribePremium();
-
+      if (!this.imageToolsAvailable || !this.canReplaceBackground || this.busy || (this.modern && (this.mediaBusy || this.busySave))) return;
+      const product = this.product;
       this.busy = true;
       axios
         .post(
-          window.API.POST_AI_CREATE_NEW_PRODUCT_IMAGE(
-            this.product.shop_id,
-            this.product.id,
-          ),
+          this.IS_VENDOR_PANEL
+            ? window.VAPI.POST_MY_VENDOR_AI_REPLACE_BACKGROUND_PRODUCT_MAIN_IMAGE(this.$route.params.vendor_id, product.id)
+            : window.API.POST_AI_CREATE_NEW_PRODUCT_IMAGE(product.shop_id, product.id),
           {
-            prompt: this.prompt,
+            prompt: this.IS_VENDOR_PANEL ? this.prompt.trim() : this.prompt,
           },
         )
         .then(({ data }) => {
+          if (this.product !== product) return;
           if (!data.error) {
             if (data.variant) Object.assign(this.variant, data.variant);
 

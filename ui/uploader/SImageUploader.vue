@@ -403,6 +403,7 @@ export default {
       required: false,
       type: String,
     },
+    axiosUpload: Boolean,
     deferUpload: {
       type: Boolean,
       default: false,
@@ -585,25 +586,39 @@ export default {
         });
       }
 
+      const ondata = (formData) => {
+        for (const key of Object.keys(this.extraParams ?? {})) formData.append(key, this.extraParams[key]);
+        return formData;
+      };
+      if (!this.axiosUpload) {
+        return {
+          url: this.server,
+          process: { method: "POST", withCredentials: true, headers, ondata },
+          revert: null,
+        };
+      }
+
+      // Paid uploads use the application's wallet and error interceptors.
       return {
         url: this.server,
-        process: {
-          method: "POST",
-          withCredentials: true,
-
-          headers: headers,
-          ondata: (formData) => {
-            // Append extra parameters to the FormData object
-            if (this.extraParams) {
-              Object.keys(this.extraParams).forEach((key) => {
-                formData.append(key, this.extraParams[key]);
-              });
-            }
-
-            return formData;
-          },
-        },
         revert: null,
+        process: (fieldName, file, metadata, load, error, progress, abort) => {
+          const controller = new AbortController();
+          const formData = new FormData();
+          formData.append(fieldName, JSON.stringify(metadata));
+          formData.append(fieldName, file, file.name);
+          window.axios.post(this.server, ondata(formData), {
+            headers,
+            withCredentials: true,
+            signal: controller.signal,
+            onUploadProgress: ({ lengthComputable, loaded, total }) => progress(lengthComputable, loaded, total),
+          }).then(({ data }) => {
+            if (!controller.signal.aborted) load(JSON.stringify(data));
+          }).catch((uploadError) => {
+            if (!controller.signal.aborted) error(uploadError.message);
+          });
+          return { abort: () => { controller.abort(); abort(); } };
+        },
       };
     },
   },

@@ -164,9 +164,9 @@
             </v-btn>
             </div>
             <v-spacer />
-            <span v-if="product_workspace && !IS_VENDOR_PANEL" class="s-article-product__ai-action d-inline-flex" :tabindex="!article.id ? 0 : undefined">
-              <v-btn class="s-article-workspace__command-button s-article-product__ai" variant="text" :disabled="!article.id || !workspace_can_write || !active || workspace_busy" :loading="auto_generate_busy" @click="autoGenerate()"><b-product-edit-info-icon name="Sparkles" :size="16" /><span>{{ $t('add_product.description_modern.ai_write') }}</span><v-tooltip v-if="article.id" activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('add_product.description_modern.ai_write_hint') }}</v-tooltip></v-btn>
-              <v-tooltip v-if="!article.id" activator="parent" location="top" content-class="sd-modern-tooltip text-start" open-on-click>{{ $t('global.article.workspace.save_first') }}</v-tooltip>
+            <span v-if="product_workspace && product_ai_allowed" class="s-article-product__ai-action d-inline-flex" :tabindex="!product_ai_target_ready ? 0 : undefined">
+              <v-btn class="s-article-workspace__command-button s-article-product__ai" variant="text" :disabled="!product_ai_target_ready || !workspace_can_write || !active || workspace_busy" :loading="auto_generate_busy" @click="autoGenerate()"><b-product-edit-info-icon name="Sparkles" :size="16" /><span>{{ $t('add_product.description_modern.ai_write') }}</span><v-tooltip v-if="product_ai_target_ready" activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('add_product.description_modern.ai_write_hint') }} <span v-if="IS_VENDOR_PANEL" class="sd-modern-tooltip__details">{{ $t('vendor_ai_credits.scope') }}</span></v-tooltip></v-btn>
+              <v-tooltip v-if="!product_ai_target_ready && !IS_VENDOR_PANEL" activator="parent" location="top" content-class="sd-modern-tooltip text-start" open-on-click>{{ $t('global.article.workspace.save_first') }}</v-tooltip>
             </span>
             <v-btn v-if="!product_workspace" class="sd-modern-icon-button s-article-workspace__command-button" icon variant="text" :aria-label="$t('global.article.workspace.details')" :aria-expanded="workspace_details" :disabled="workspace_busy" @click="workspace_details = !workspace_details">
               <v-icon size="16">tune</v-icon><v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('global.article.workspace.details_hint') }}</v-tooltip>
@@ -516,11 +516,12 @@
               v-if="
                 articleType === ArticleTypes.Product.code &&
                 in_edit_mode &&
-                !IS_VENDOR_PANEL
+                product_ai_allowed &&
+                (!IS_VENDOR_PANEL || (product_ai_target_ready && canEdit))
               "
               :loading="auto_generate_busy"
-              title="Write article - 😈 Beta version | ⚡ Due to high demand and limited resources, there may be errors. Please try again later after 60sec."
-              @click="autoGenerate(true)"
+              :title="IS_VENDOR_PANEL ? $t('vendor_ai_credits.scope') : $t('add_product.description_modern.ai_write_hint')"
+              @click="autoGenerate(!IS_VENDOR_PANEL)"
             >
             </u-button-ai-small>
           </v-slide-y-transition>
@@ -1814,6 +1815,8 @@ export default {
       };
     },
     product_workspace() { return this.workspace && this.articleType === Article.Types.Product.code; },
+    product_ai_allowed() { return !this.IS_VENDOR_PANEL || this.$shop?.vendor_ai_enabled === true; },
+    product_ai_target_ready() { return this.IS_VENDOR_PANEL ? !!this.productId : !!this.article?.id; },
     hasUnsavedChanges() { return this.workspace_has_changes; },
     workspaceBusy() { return this.workspace_busy; },
     saveBlocked() { return this.workspace && (!this.active || (this.product_workspace && !this.workspace_ready) || !this.showContent || !this.workspace_can_write || this.workspace_busy || this.workspace_pending_changes || !!this.workspace_setting || this.workspace_schedule || this.workspace_tools || this.dialog_timeline); },
@@ -1926,6 +1929,7 @@ export default {
       return (
         this.multiLanguage &&
         this.$shop &&
+        (!this.IS_VENDOR_PANEL || this.$shop.vendor_ai_enabled === true) &&
         this.forceLanguage &&
         this.forceLanguage.toLowerCase() !==
           this.$shop.language.toLowerCase() /*Not default language*/ &&
@@ -3061,23 +3065,21 @@ export default {
     // ┣━━━━━━━━━━━━━━━━━━━━━━━━━━ AI / Auto generate article  ━━━━━━━━━━━━━━━━━━━━━━━━━━┫
 
     autoGenerate(retry = false) {
-      if (this.workspace && (!this.active || !this.workspace_can_write || this.workspace_busy || this.IS_VENDOR_PANEL)) return;
+      if (!this.product_ai_allowed || this.auto_generate_busy) return;
+      if (this.workspace && (!this.active || !this.workspace_can_write || this.workspace_busy)) return;
+      const vendorId = this.IS_VENDOR_PANEL ? this.$route.params.vendor_id : null;
+      if (vendorId && (this.articleType !== Article.Types.Product.code || !this.canEdit || !this.product_ai_target_ready)) return;
       const generation = this._workspaceGeneration, sourceArticle = this.article;
-      console.log("🆎 AI / Auto generate article.");
 
-      if (!this.article.id) {
+      if (!this.product_ai_target_ready) {
         return NotificationService.showErrorAlert(null, "Save article first.");
       }
 
-      let url = null;
-      if (this.shop_id)
-        url = window.API.POST_AI_ARTICLE_AUTO_GENERATE(
-          this.shop_id,
-          this.article.id,
-        );
-      else {
-        return;
-      }
+      if (!vendorId && !this.shop_id) return;
+      const url = vendorId
+        ? window.VAPI.POST_MY_VENDOR_AI_PRODUCT_DESCRIPTION(vendorId, this.productId)
+        : window.API.POST_AI_ARTICLE_AUTO_GENERATE(this.shop_id, sourceArticle.id);
+      const language = this.forceLanguage || (!sourceArticle.id && sourceArticle.lang);
 
       this.auto_generate_busy = true;
 
@@ -3087,12 +3089,14 @@ export default {
 
       axios
         .post(url, {
-          title: title,
-          body: body,
+          title,
+          body,
+          ...(vendorId && sourceArticle.id ? { article_id: sourceArticle.id } : {}),
+          ...(vendorId && language ? { language } : {}),
         })
         .then(({ data }) => {
           if (this.workspace && (generation !== this._workspaceGeneration || sourceArticle !== this.article || !this.workspace_can_write)) return;
-          if (data.retry /*Retry after ms*/) {
+          if (!vendorId && data.retry /*Retry after ms*/) {
             delay(
               () => {
                 this.autoGenerate(false);
@@ -3118,7 +3122,7 @@ export default {
         })
         .catch((error) => {
           if (this.workspace && (generation !== this._workspaceGeneration || sourceArticle !== this.article || !this.workspace_can_write)) return;
-          if (retry) {
+          if (retry && !vendorId && ![402, 403, 429].includes(error?.response?.status)) {
             // Retry after 2 minutes
             delay(() => {
               this.autoGenerate(false);

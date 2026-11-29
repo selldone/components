@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="navy" x1="0" y1="18" x2="0" y2="58" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4d68ad"/><stop offset="1" stop-color="#2a3d7c"/></linearGradient>
+    <linearGradient id="sunset" x1="0" y1="6" x2="0" y2="30" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffe177"/><stop offset=".5" stop-color="#feb137"/><stop offset="1" stop-color="#fe646f"/></linearGradient>
+    <linearGradient id="pink" x1="0" y1="31" x2="0" y2="46" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff4974"/><stop offset="1" stop-color="#e4003d"/></linearGradient>
+  </defs>
+  <rect x="15" y="7" width="34" height="22" rx="4" transform="rotate(-9 32 18)" fill="url(#sunset)"/>
+  <rect x="5" y="18" width="52" height="40" rx="10" fill="url(#navy)"/>
+  <path d="M5 28a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v2H5z" fill="#fff" opacity=".14"/>
+  <rect x="37" y="31" width="23" height="15" rx="7.5" fill="url(#pink)"/>
+  <circle cx="45" cy="38.5" r="3.2" fill="#ffd00d"/>
+</svg>

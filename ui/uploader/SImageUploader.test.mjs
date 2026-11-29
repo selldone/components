@@ -35,12 +35,14 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const metadata = { path: "shops_7_blog-categories_cover.png", url: "/cover.png", size: 123, name: "cover.png", item: null };
 const result = (response = { success: true, files: metadata }) => ({ serverId: JSON.stringify(response) });
 
-function fixture(props = {}) {
+function fixture(props = {}, post = undefined) {
   const exports = {}, events = [], notices = [], calls = [], urls = [], revoked = [];
   let credentialReads = 0;
   vm.runInNewContext(script, {
     exports,
     Blob,
+    FormData,
+    AbortController,
     URL: {
       createObjectURL: (file) => { urls.push(file); return `blob:local-preview-${urls.length}`; },
       revokeObjectURL: (url) => revoked.push(url),
@@ -49,7 +51,7 @@ function fixture(props = {}) {
       head: { querySelector() { credentialReads++; return { content: "synthetic-csrf" }; } },
       removeEventListener() {},
     },
-    window: { axios: { defaults: { headers: { common: { Authorization: "synthetic-auth" } } } } },
+    window: { axios: { post, defaults: { headers: { common: { Authorization: "synthetic-auth" } } } } },
     require(name) {
       if (name.includes("NotificationService")) return { default: {
         showErrorAlert: (...args) => notices.push(args),
@@ -84,6 +86,39 @@ function fixture(props = {}) {
   for (const [key, method] of Object.entries(component.methods)) state[key] = method.bind(state);
   for (const [key, getter] of Object.entries(component.computed)) Object.defineProperty(state, key, { get: () => getter.call(state) });
   return { component, state, pond, queued, events, notices, calls, urls, revoked, credentialReads: () => credentialReads };
+}
+
+{
+  const posts = [];
+  const f = fixture({ axiosUpload: true, server: "/fixture/shops/7/product/add-ai", extraParams: { example: "metadata" } },
+    (...args) => new Promise((resolve, reject) => posts.push({ args, resolve, reject })));
+  const file = new File(["synthetic image"], "product.jpg", { type: "image/jpeg" });
+  const process = f.state.server_credential.process;
+  const loads = [], errors = [], progress = [];
+  let aborted = 0;
+  const upload = () => process("file", file, { test: true }, (value) => loads.push(value), (message) => errors.push(message),
+    (...args) => progress.push(args), () => aborted++);
+  upload();
+  const [url, form, config] = posts[0].args;
+  assert.equal(url, "/fixture/shops/7/product/add-ai");
+  assert.equal(form.get("example"), "metadata");
+  assert.equal(form.getAll("file")[0], '{"test":true}');
+  assert.equal(form.getAll("file")[1].name, "product.jpg");
+  assert.equal(config.headers.Authorization, "synthetic-auth");
+  assert.equal(config.withCredentials, true);
+  config.onUploadProgress({ lengthComputable: true, loaded: 25, total: 100 });
+  assert.deepEqual(progress, [[true, 25, 100]]);
+  posts[0].resolve({ data: { product: { id: 12 } } });
+  await Promise.resolve();
+  assert.deepEqual(loads, ['{"product":{"id":12}}']);
+  const second = upload();
+  second.abort();
+  posts[1].reject(new Error("cancelled"));
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(posts[1].args[2].signal.aborted, true);
+  assert.equal(aborted, 1);
+  assert.deepEqual(errors, []);
 }
 
 async function renderPond(f, props, data = {}) {

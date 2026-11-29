@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import test from "node:test";
 import * as Vue from "vue";
 import { renderToString } from "@vue/server-renderer";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 import { jQueryFactory as jquery } from "jquery/factory";
 import numeral from "numeral";
 import axios from "axios";
@@ -13,7 +14,7 @@ import Handlebars from "handlebars";
 import { parse, compileScript, compileTemplate, compileStyle } from "@vue/compiler-sfc";
 import ts from "typescript";
 
-// Exercise the real component with manually completed synthetic HTTP; never boot an editor or upload files.
+// Exercise the real component with synthetic HTTP and no live uploads.
 const filename = fileURLToPath(new URL("./SArticleEditor.vue", import.meta.url));
 const { descriptor, errors } = parse(readFileSync(filename, "utf8"), { filename });
 assert.deepEqual(errors, []);
@@ -572,6 +573,54 @@ test("a pending editor import only initializes an editor that still has write ac
   await f.component.methods.refresh.call(f.state);
   assert.equal(instances.length, 2);
   assert.equal(f.window.MediumInsert, plugin);
+});
+
+test("MediumEditor leaves block keys alone when there is no caret", (t) => {
+  const bindings = template.code.matchAll(/ref: "(editable_(?:title|body))",[\s\S]*?onKeydownCapture: .*_ctx\.guardMediumEditorKeydown/g);
+  assert.deepEqual(Array.from(bindings, ([, ref]) => ref), ["editable_title", "editable_body"]);
+
+  const errors = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", (error) => errors.push(error.cause ?? error));
+  const { window } = new JSDOM('<div id="title">Title</div><div id="body"><p>Body</p></div>', {
+    runScripts: "outside-only", virtualConsole,
+  });
+  t.after(() => window.close());
+  const { document } = window;
+  document.execCommand = () => false;
+  const resolve = createRequire(import.meta.url).resolve;
+  window.eval(readFileSync(resolve("medium-editor"), "utf8"));
+
+  const { state } = fixture();
+  const selection = document.getSelection();
+  for (const [id, options] of [["title", state.options_title], ["body", state.options_body]]) {
+    const editable = document.getElementById(id);
+    editable.addEventListener("keydown", state.guardMediumEditorKeydown, true);
+    const editor = new window.MediumEditor(editable, { ...options, toolbar: false, anchorPreview: false });
+    let handled = 0;
+    editor.subscribe("editableKeydown", () => handled++);
+    const press = (key, which, ctrlKey = false) => editable.dispatchEvent(new window.KeyboardEvent("keydown", {
+      key, which, ctrlKey, bubbles: true, cancelable: true,
+    }));
+
+    assert.equal(selection.anchorNode, null);
+    assert.equal(press("Enter", 13), true);
+    assert.equal(press("Backspace", 8), true);
+    assert.equal(press("Delete", 46), true);
+    assert.equal(press("m", 77, true), true);
+    assert.deepEqual(errors, []);
+    assert.equal(handled, 0);
+    assert.equal(press("Escape", 27), true);
+    assert.equal(handled, 1);
+
+    const text = id === "title" ? editable.firstChild : editable.firstChild.firstChild;
+    selection.collapse(text, 1);
+    assert.equal(press("Enter", 13), !options.disableReturn);
+    assert.equal(handled, 2);
+    assert.deepEqual(errors, []);
+    selection.removeAllRanges();
+    editor.destroy();
+  }
 });
 
 test("malformed legacy add-on placeholders and configured blocks render together", () => {

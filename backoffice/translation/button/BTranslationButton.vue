@@ -42,6 +42,7 @@
       v-model="dialog"
       content-class="no-shadow-dialog"
       max-width="860"
+      :persistent="busy_auto_translate"
       scrollable
       width="90%"
     >
@@ -49,25 +50,6 @@
         <v-card-title class="d-flex align-center">
           <v-icon class="me-1" color="#333">translate</v-icon>
           {{ $t("translation_button.header") }} | {{ label }}
-          <v-spacer></v-spacer>
-          <v-btn
-            v-if="defaultValue && number_translated_in_pack < languages.length"
-            :loading="busy_auto_translate"
-            class="rounded-18px"
-            color="primary"
-            size="large"
-            @click="is_premium ? autoTranslate() : showNeedSubscribePremium()"
-          >
-            <v-icon class="me-1">g_translate</v-icon>
-            <div class="d-block text-start">
-              {{ $t("translation_button.auto_action") }}
-
-              <span class="d-block small tnt mt-1"
-                ><v-icon size="x-small">star</v-icon>
-                {{ $t("translation_button.premium_user_only") }}
-              </span>
-            </div>
-          </v-btn>
         </v-card-title>
         <v-card-text class="text-start">
           <p v-if="defaultValue" class="mb-3">
@@ -75,11 +57,36 @@
             {{ defaultValue }}
           </p>
           <div class="max-widget-width mx-auto">
+            <div v-if="canAutoTranslate && defaultValue && untranslated_languages.length" class="mb-5">
+              <div class="d-flex flex-wrap align-center ga-2">
+                <v-select
+                  v-model="target_language"
+                  :items="target_languages"
+                  :label="$t('translation_button.target_language')"
+                  :disabled="busy_auto_translate || busy"
+                  class="flex-grow-1"
+                  hide-details
+                  variant="outlined"
+                />
+                <v-btn
+                  :loading="busy_auto_translate"
+                  :disabled="!untranslated_languages.includes(target_language) || busy"
+                  color="primary"
+                  prepend-icon="g_translate"
+                  size="large"
+                  @click="autoTranslate(target_language)"
+                >
+                  {{ $t('translation_button.auto_action') }}
+                </v-btn>
+              </div>
+              <p class="mt-2">{{ $t('translation_button.auto_credit_hint') }}</p>
+            </div>
             <div v-for="language in languages" :key="language" class="py-2">
               <v-text-field
                 v-if="isStringMode"
                 v-model="pack[language]"
                 :label="getLanguageName(language)"
+                :readonly="busy_auto_translate && target_language === language"
                 hide-details
                 variant="outlined"
               >
@@ -97,13 +104,14 @@
 
         <v-card-actions>
           <div class="widget-buttons">
-            <v-btn size="x-large" variant="text" @click="dialog = false">
+            <v-btn :disabled="busy_auto_translate" size="x-large" variant="text" @click="dialog = false">
               <v-icon start>close</v-icon>
               {{ $t("global.actions.close") }}
             </v-btn>
 
             <v-btn
               :loading="busy"
+              :disabled="busy_auto_translate"
               color="primary"
               size="x-large"
               variant="elevated"
@@ -121,13 +129,11 @@
 
 <script lang="ts">
 import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelper";
-import { BEventBusMixin } from "../../../utils/events/BEventBusMixin.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 export default {
   name: "BTranslationButton",
-  mixins: [BEventBusMixin ],
   components: {},
   emits: ["update:translations"],
   props: {
@@ -162,6 +168,7 @@ export default {
     busy: false,
 
     pack: {},
+    target_language: null as string | null,
 
     busy_auto_translate: false,
   }),
@@ -175,8 +182,8 @@ export default {
       );
     },
 
-    is_premium() {
-      return !!this.USER().premium;
+    canAutoTranslate() {
+      return !this.IS_VENDOR_PANEL || this.shop?.vendor_ai_enabled === true;
     },
 
     languages() {
@@ -209,8 +216,14 @@ export default {
       return this.translated_languages.length;
     },
 
-    number_translated_in_pack() {
-      return this.getTranslatedLanguagesInPack().length;
+    untranslated_languages() {
+      return this.languages.filter((language) => !this.pack[language]);
+    },
+    target_languages() {
+      return this.untranslated_languages.map((language) => ({
+        title: this.getLanguageName(language),
+        value: language,
+      }));
     },
   },
 
@@ -231,6 +244,9 @@ export default {
         });
       }
 
+      this.target_language = this.untranslated_languages.length === 1
+        ? this.untranslated_languages[0]
+        : null;
       this.dialog = true;
     },
     save() {
@@ -256,28 +272,11 @@ export default {
         });
     },
 
-    getTranslatedLanguagesInPack() {
-      const out = [];
-
-      Object.keys(this.pack).forEach((_lang) => {
-        if (this.pack[_lang]) {
-          out.push(_lang);
-        }
-      });
-      return out;
-    },
-
-    autoTranslate() {
-      const to_languages = this.languages.filter(
-        (_lang) => !this.getTranslatedLanguagesInPack().includes(_lang),
-      );
-      if (!to_languages.length) {
-        this.pack = Object.assign({}, this.pack); // Force update!
-        return;
-      }
+    autoTranslate(language: string) {
+      if (!this.canAutoTranslate || this.busy_auto_translate || !this.untranslated_languages.includes(language)) return;
 
       this.busy_auto_translate = true;
-      axios
+      return axios
         .post(
           this.IS_VENDOR_PANEL
             ? window.VAPI.POS_MY_VENDOR_TRANSLATE(this.$route.params.vendor_id)
@@ -285,17 +284,15 @@ export default {
           {
             text: this.defaultValue,
             from_language: this.shop_default_language,
-            to_languages: to_languages, // Just not translated!
+            to_languages: [language],
           },
         )
         .then(({ data }) => {
           if (data.error) {
             NotificationService.showErrorAlert(null, data.error_msg);
           } else {
-            Object.keys(data.translates).forEach((lang) => {
-              this.pack[lang] = data.translates[lang];
-            });
-            this.pack = Object.assign({}, this.pack); // Force update!
+            this.pack[language] = data.translates[language];
+            this.target_language = null;
           }
         })
         .catch((error) => {

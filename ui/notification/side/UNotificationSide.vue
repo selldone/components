@@ -67,7 +67,7 @@
     <v-dialog
       v-model="alert_dialog"
       :max-width="
-        Math.max(
+        alert_dialog_alternative ? 620 : Math.max(
           480,
           (alert_dialog_accept_button + alert_dialog_reject_button).length * 11,
         )
@@ -88,10 +88,10 @@
         </v-card-text>
 
         <v-card-actions>
-          <div class="widget-buttons">
+          <div class="widget-buttons" :class="{ 'd-flex flex-wrap ga-2': alert_dialog_alternative }">
             <v-btn
               color="#333"
-              size="x-large"
+              :size="alert_dialog_alternative ? 'large' : 'x-large'"
               variant="text"
               @click="alert_dialog = false"
             >
@@ -100,8 +100,18 @@
             </v-btn>
 
             <v-btn
+              v-if="alert_dialog_alternative"
+              color="#333"
+              size="large"
+              variant="outlined"
+              @click="onAlternative"
+            >
+              {{ alert_dialog_alternative.label }}
+            </v-btn>
+
+            <v-btn
               :color="color"
-              size="x-large"
+              :size="alert_dialog_alternative ? 'large' : 'x-large'"
               variant="flat"
               @click="onAccept"
             >
@@ -129,6 +139,7 @@ export default {
     alert_dialog_accept_button: "",
     alert_dialog_reject_button: "",
     alert_dialog_callback: null,
+    alert_dialog_alternative: null as { label: string; callback: () => void } | null,
     color: "red",
   }),
 
@@ -138,12 +149,13 @@ export default {
     //█████████████████████████████████████████████████████████████
     EventBus.$on(
       "alert-dialog",
-      ({ title, message, accept, reject, callback, color }) => {
+      ({ title, message, accept, reject, callback, alternative, color }) => {
         this.alert_dialog_title = title;
         this.alert_dialog_message = message;
         this.alert_dialog_accept_button = accept;
         this.alert_dialog_reject_button = reject;
         this.alert_dialog_callback = callback;
+        this.alert_dialog_alternative = alternative ?? null;
         this.alert_dialog = true;
         this.color = color;
       },
@@ -154,6 +166,10 @@ export default {
     EventBus.$off("alert-dialog");
   },
   methods: {
+    onAlternative() {
+      this.alert_dialog = false;
+      this.alert_dialog_alternative?.callback();
+    },
     onAccept() {
       if (
         this.alert_dialog_callback &&
