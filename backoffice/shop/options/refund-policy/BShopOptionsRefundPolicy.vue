@@ -4,7 +4,7 @@
       <div class="sd-modern-widget flow-refund-policy__widget">
         <div class="sd-modern-title flow-refund-policy__heading">
           <v-icon
-            icon="undo"
+            icon="assignment_return"
             size="18"
             class="flow-refund-policy__heading-icon"
           />
@@ -111,7 +111,7 @@
           :disabled="!changed || !canWrite"
           :loading="busy"
           color="primary"
-          append-icon="arrow_forward"
+          prepend-icon="save"
           @click="savePolicy"
           >{{ $t("shop_configuration.flow_modern.refund.save") }}</v-btn
         >

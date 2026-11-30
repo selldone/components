@@ -15,28 +15,25 @@
 <template>
   <div
     class="text-start"
-    :class="
-      modern ? 'c-access-controller--modern sd-modern-widget' : 'pt-5 pb-3'
-    "
+    :class="modern ? 'c-access-controller--modern' : 'pt-5 pb-3'"
   >
     <template v-if="modern">
-      <header class="sd-modern-header c-access-controller__header">
-        <div class="sd-modern-title">
-          <v-icon
-            icon="admin_panel_settings"
-            size="19"
-            class="sd-modern-muted"
-            aria-hidden="true"
-          />
-          <h2 class="sd-modern-title-text">
-            {{ $t("global.commons.access") }}
-          </h2>
-        </div>
-      </header>
-      <section class="c-access-controller__role">
-        <div class="c-access-controller__role-heading">
+      <!-- Admins: the shop owner and staff with Community write access. -->
+      <section
+        class="sd-modern-widget c-access-controller__card"
+        aria-labelledby="c-access-controller-admins"
+      >
+        <header class="c-access-controller__role-heading">
           <div class="c-access-controller__role-label">
-            <h3>{{ $t("community.access.admins") }}</h3>
+            <v-icon
+              icon="admin_panel_settings"
+              size="19"
+              class="sd-modern-muted"
+              aria-hidden="true"
+            />
+            <h2 id="c-access-controller-admins">
+              {{ $t("community.access.admins") }}
+            </h2>
             <v-tooltip
               location="top"
               open-on-focus
@@ -75,34 +72,50 @@
             variant="text"
             class="sd-modern-button sd-modern-button--compact"
             append-icon="north_east"
-            >{{ $t("community.access.manage_admins") }}</v-btn
+            >{{ $t("community.access.modern.manage_staff") }}</v-btn
           >
-        </div>
+        </header>
         <p class="c-access-controller__description">
           {{ $t("community.access.modern.admin_description") }}
         </p>
         <div class="c-access-controller__people">
           <u-dense-circles-users
-            v-if="community.admins_list"
+            v-if="community.admins_list?.length"
             :ids="community.admins_list"
-            :size="26"
-            :limit="4"
+            :size="28"
+            :limit="6"
             color="transparent"
           />
-          <span
-            >{{
-              Array.isArray(community.admins_list)
-                ? numeralFormat(community.admins_list.length, "0,0")
-                : "—"
-            }}
-            {{ $t("community.access.admins") }}</span
-          >
+          <span>{{
+            Array.isArray(community.admins_list)
+              ? $t(
+                  "community.access.modern.admins_count",
+                  {
+                    count: numeralFormat(community.admins_list.length, "0,0"),
+                  },
+                  community.admins_list.length,
+                )
+              : "—"
+          }}</span>
         </div>
       </section>
-      <section class="c-access-controller__role">
-        <div class="c-access-controller__role-heading">
+
+      <!-- Moderators: public community moderation without dashboard access. -->
+      <section
+        class="sd-modern-widget c-access-controller__card"
+        aria-labelledby="c-access-controller-moderators"
+      >
+        <header class="c-access-controller__role-heading">
           <div class="c-access-controller__role-label">
-            <h3>{{ $t("community.access.moderators") }}</h3>
+            <v-icon
+              icon="add_moderator"
+              size="19"
+              class="sd-modern-muted"
+              aria-hidden="true"
+            />
+            <h2 id="c-access-controller-moderators">
+              {{ $t("community.access.moderators") }}
+            </h2>
             <v-tooltip
               location="top"
               open-on-focus
@@ -115,7 +128,9 @@
                   icon
                   variant="text"
                   class="sd-modern-icon-button sd-modern-info-button"
-                  :aria-label="$t('community.access.modern.moderator_help_title')"
+                  :aria-label="
+                    $t('community.access.modern.moderator_help_title')
+                  "
                 >
                   <v-icon icon="info_outline" aria-hidden="true" />
                 </v-btn>
@@ -128,35 +143,186 @@
               </p>
             </v-tooltip>
           </div>
-          <v-btn
-            :disabled="!can_manage"
-            color="primary"
-            variant="text"
-            class="sd-modern-button sd-modern-button--compact"
-            @click="showModerators"
-            >{{ $t("community.access.manage_moderators") }}</v-btn
-          >
-        </div>
+        </header>
         <p class="c-access-controller__description">
           {{ $t("community.access.modern.moderator_description") }}
         </p>
-        <div class="c-access-controller__people">
-          <u-dense-circles-users
-            v-if="community.moderators_list"
-            :ids="community.moderators_list"
-            :size="26"
-            :limit="4"
-            color="transparent"
-          />
-          <span
-            >{{
+
+        <template v-if="can_manage">
+          <div class="c-access-controller__add">
+            <c-user-input
+              v-model="user_email"
+              class="sd-modern-underlined-field c-access-controller__email"
+              :label="$t('community.access.modern.email')"
+              :messages="$t('community.access.modern.add_help')"
+              :readonly="busy_add"
+              with-profile
+            ></c-user-input>
+            <v-btn
+              :disabled="!user_email"
+              :loading="busy_add"
+              color="primary"
+              variant="flat"
+              prepend-icon="person_add"
+              class="sd-modern-button sd-modern-button--primary"
+              @click="addModerator"
+            >
+              {{ $t("community.access.add_moderator") }}
+            </v-btn>
+          </div>
+
+          <div class="c-access-controller__list">
+            <u-loading-progress
+              v-if="busy_fetch && moderators.length"
+              class="c-access-controller__progress"
+            ></u-loading-progress>
+            <b-list-loading-state
+              v-if="busy_fetch && !moderators.length"
+              kind="team"
+              compact
+            />
+            <div
+              v-else-if="load_error && !moderators.length"
+              class="sd-modern-notice"
+              role="alert"
+            >
+              <v-icon icon="error_outline" color="error" aria-hidden="true" />
+              <p class="sd-modern-notice__content">
+                {{ $t("community.access.modern.load_error") }}
+              </p>
+              <v-btn
+                variant="text"
+                class="sd-modern-button sd-modern-button--inline"
+                @click="getModerators"
+                >{{ $t("community.community.modern.retry") }}</v-btn
+              >
+            </div>
+            <b-list-empty-state
+              v-else-if="!moderators.length"
+              kind="team"
+              :title="$t('community.access.modern.empty_title')"
+              :description="$t('community.access.modern.empty_description')"
+            />
+            <template v-else>
+              <div
+                class="sd-modern-list-header c-access-controller__row c-access-controller__row--header"
+                aria-hidden="true"
+              >
+                <span></span>
+                <span>{{ $t("community.access.modern.list_title") }}</span>
+                <span></span>
+              </div>
+              <ul class="c-access-controller__rows">
+                <li
+                  v-for="item in moderators"
+                  :key="item.user_id"
+                  class="c-access-controller__row"
+                >
+                  <v-avatar size="36" class="avatar-gradient -thin">
+                    <v-img :src="getUserAvatar(item.user_id)" alt=""></v-img>
+                  </v-avatar>
+                  <div class="c-access-controller__identity">
+                    <p class="c-access-controller__name" dir="auto">
+                      {{ item.name }}
+                      <v-icon
+                        v-if="item.verified"
+                        color="primary"
+                        size="15"
+                        :aria-label="$t('community.access.modern.verified')"
+                        >verified</v-icon
+                      >
+                    </p>
+                    <p
+                      v-if="item.email"
+                      v-copy
+                      class="c-access-controller__meta"
+                      dir="ltr"
+                    >
+                      {{ item.email }}
+                    </p>
+                    <p
+                      v-if="item.description"
+                      class="c-access-controller__meta"
+                      dir="auto"
+                    >
+                      {{ item.description }}
+                    </p>
+                  </div>
+                  <v-btn
+                    :loading="busy_remove === item.user_id"
+                    :disabled="!!busy_remove && busy_remove !== item.user_id"
+                    icon
+                    variant="text"
+                    class="sd-modern-icon-button"
+                    :aria-label="$t('community.access.modern.remove')"
+                    @click="removeModerator(item)"
+                  >
+                    <v-icon icon="person_remove" aria-hidden="true" />
+                    <v-tooltip
+                      activator="parent"
+                      location="top"
+                      open-on-focus
+                      content-class="sd-modern-tooltip text-start"
+                      >{{ $t("community.access.modern.remove") }}</v-tooltip
+                    >
+                  </v-btn>
+                </li>
+              </ul>
+              <footer
+                class="sd-modern-table-footer c-access-controller__footer"
+              >
+                <span>{{
+                  $t(
+                    "community.access.modern.moderators_count",
+                    { count: numeralFormat(total, "0,0") },
+                    total,
+                  )
+                }}</span>
+                <v-btn
+                  v-if="has_more"
+                  :loading="busy_fetch"
+                  variant="text"
+                  class="sd-modern-button sd-modern-button--inline"
+                  @click="getMore"
+                  >{{ $t("community.access.modern.load_more") }}</v-btn
+                >
+              </footer>
+            </template>
+          </div>
+        </template>
+
+        <!-- Without admin access, show the public summary only. -->
+        <template v-else>
+          <div class="c-access-controller__people">
+            <u-dense-circles-users
+              v-if="community.moderators_list?.length"
+              :ids="community.moderators_list"
+              :size="28"
+              :limit="6"
+              color="transparent"
+            />
+            <span>{{
               Array.isArray(community.moderators_list)
-                ? numeralFormat(community.moderators_list.length, "0,0")
+                ? $t(
+                    "community.access.modern.moderators_count",
+                    {
+                      count: numeralFormat(
+                        community.moderators_list.length,
+                        "0,0",
+                      ),
+                    },
+                    community.moderators_list.length,
+                  )
                 : "—"
-            }}
-            {{ $t("community.access.moderators") }}</span
-          >
-        </div>
+            }}</span>
+          </div>
+          <div class="sd-modern-notice" role="status">
+            <v-icon icon="lock_outline" aria-hidden="true" />
+            <p class="sd-modern-notice__content">
+              {{ $t("community.access.modern.manage_denied") }}
+            </p>
+          </div>
+        </template>
       </section>
     </template>
     <template v-else>
@@ -205,6 +371,7 @@
 
     <!-- -------------------- Dialog ----------------------- -->
     <v-dialog
+      v-if="!modern"
       v-model="dialog"
       fullscreen
       scrollable
@@ -423,12 +590,19 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 import UDenseCirclesUsers from "../../../ui/dense-circles/users/UDenseCirclesUsers.vue";
 import CUserInput from "../../../community/user/input/CUserInput.vue";
 import { ShopPermissionRegions } from "@selldone/core-js/enums/permission/ShopPermissions";
+import BListLoadingState from "../../../backoffice/loading-state/BListLoadingState.vue";
+import BListEmptyState from "../../../backoffice/empty-state/BListEmptyState.vue";
 
 export default {
   name: "CAccessController",
   mixins: [],
 
-  components: { CUserInput, UDenseCirclesUsers },
+  components: {
+    CUserInput,
+    UDenseCirclesUsers,
+    BListLoadingState,
+    BListEmptyState,
+  },
   props: {
     modern: { type: Boolean, default: false },
     shop: {},
@@ -445,6 +619,7 @@ export default {
       moderators: [],
       total: 0,
       busy_fetch: false,
+      load_error: false,
 
       // -----------------
       page: 1,
@@ -477,7 +652,10 @@ export default {
       );
     },
   },
-  created() {},
+  created() {
+    // Modern lists moderators inline; the list endpoint is admin-only.
+    if (this.modern && this.can_manage) this.getModerators();
+  },
 
   methods: {
     showModerators() {
@@ -498,6 +676,7 @@ export default {
       if (this.busy_fetch) return;
       const requested_page = this.page;
       this.busy_fetch = true;
+      this.load_error = false;
 
       return axios
         .get(window.CAPI.GET_COMMUNITY_MODERATORS(this.community.id), {
@@ -515,11 +694,13 @@ export default {
             });
           } else {
             this.page = Math.max(1, requested_page - 1);
+            this.load_error = true;
             NotificationService.showErrorAlert(null, data.error_msg);
           }
         })
         .catch((error) => {
           this.page = Math.max(1, requested_page - 1);
+          this.load_error = true;
           NotificationService.showLaravelError(error);
         })
         .finally(() => {
@@ -604,33 +785,15 @@ export default {
 
 <style lang="scss" scoped>
 .c-access-controller--modern {
+  display: grid;
+  gap: 16px;
   min-width: 0;
-  padding: 24px;
-  border-radius: 15px;
   font-size: 13px;
   line-height: 20px;
-  .sd-modern-title-text {
-    font-size: 16px;
-    font-weight: 500;
-    line-height: 22px;
-    letter-spacing: -0.15px;
-  }
-  .sd-modern-title {
-    gap: 9px;
-  }
-  .c-access-controller__header {
-    margin-block-end: 18px;
-  }
-  .c-access-controller__role {
-    padding-block: 17px;
-    border-block-start: 1px solid var(--sd-modern-border);
-  }
-  .c-access-controller__role:first-of-type {
-    padding-block-start: 0;
-    border-block-start: 0;
-  }
-  .c-access-controller__role:last-of-type {
-    padding-block-end: 0;
+  .c-access-controller__card.sd-modern-widget {
+    min-width: 0;
+    padding: 24px;
+    border-radius: 15px;
   }
   .c-access-controller__role-heading {
     display: flex;
@@ -642,31 +805,111 @@ export default {
   .c-access-controller__role-label {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 9px;
+    min-width: 0;
   }
-  h3 {
+  h2 {
     margin: 0;
-    font-size: 13px;
+    font-size: 16px;
     font-weight: 500;
-    line-height: 19px;
+    line-height: 22px;
+    letter-spacing: -0.15px;
   }
   .c-access-controller__description {
-    margin-block: 5px 8px;
+    margin-block: 4px 12px;
     color: var(--sd-modern-muted);
-    font-size: 11px;
-    line-height: 17px;
+    font-size: 12px;
+    line-height: 18px;
   }
   .c-access-controller__people {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     min-height: 44px;
     color: var(--sd-modern-muted);
-    font-size: 11px;
-    line-height: 17px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .c-access-controller__people + .sd-modern-notice {
+    margin-block-start: 12px;
+  }
+  .c-access-controller__add {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .c-access-controller__email {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  .c-access-controller__add .sd-modern-button {
+    margin-block-end: 22px;
+  }
+  .c-access-controller__list {
+    position: relative;
+    margin-block-start: 18px;
+  }
+  .c-access-controller__progress {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+  }
+  .c-access-controller__rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .c-access-controller__row {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+  .c-access-controller__row--header {
+    padding-block: 0 8px;
+    border-block-start: 0;
+  }
+  .c-access-controller__identity {
+    min-width: 0;
+  }
+  .c-access-controller__name {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .c-access-controller__meta {
+    margin: 0;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+  .c-access-controller__footer {
+    border-block-start: 1px solid var(--sd-modern-border);
   }
   @media (max-width: 600px) {
-    padding: 19px;
+    .c-access-controller__card.sd-modern-widget {
+      padding: 19px;
+    }
+    .c-access-controller__add .sd-modern-button {
+      width: 100%;
+      min-height: 44px;
+      margin-block-end: 0;
+    }
+  }
+  @media (pointer: coarse) {
+    .c-access-controller__row {
+      grid-template-columns: 36px minmax(0, 1fr) 44px;
+    }
   }
 }
 .c-access-controller-dialog {

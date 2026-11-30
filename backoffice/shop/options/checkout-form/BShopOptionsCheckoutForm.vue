@@ -260,8 +260,7 @@
           :disabled="!canWrite || !changed"
           :class="{ 'sd-modern-button': modern }"
           size="x-large"
-          :prepend-icon="modern ? undefined : 'save'"
-          :append-icon="modern ? 'arrow_forward' : undefined"
+          prepend-icon="save"
           variant="elevated"
           color="primary"
         >
@@ -345,14 +344,13 @@ export default {
   },
   watch: {
     country() {
-      return (this.checkout_form = this.checkout
-        ? this.checkout[this.form_key]
-        : null);
+      this.checkout_form = this.checkout?.[this.form_key] || [];
     },
   },
 
   created() {
-    this.checkout_form = this.checkout?.form;
+    // An empty array, not null: the form builder turns null into [] and that would count as an unsaved edit.
+    this.checkout_form = this.checkout?.form || [];
   },
   methods: {
     setOptionCheckout(code, value) {
@@ -497,8 +495,6 @@ export default {
     padding: 0;
   }
   .flow-checkout-form__actions :deep(.widget-buttons.-fixed-bottom) {
-    width: min(1000px, calc(100% - 32px));
-    margin-inline: auto;
     padding: 8px;
   }
   .flow-checkout-form__actions :deep(.sd-modern-button) {

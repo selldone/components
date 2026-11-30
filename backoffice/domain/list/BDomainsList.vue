@@ -13,7 +13,7 @@
   -->
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-bind="$attrs" class="s-table-loading" :class="{ 'b-domains-list--modern text-start': modern, 'b-domains-list--refined sd-modern-widget': refinedView }" :aria-busy="busy_fetch">
+  <div ref="root" v-bind="$attrs" class="s-table-loading" :class="{ 'b-domains-list--modern text-start': modern, 'b-domains-list--refined sd-modern-widget': refinedView, 'b-domains-list--compact': refinedView && refinedMobile }" :aria-busy="busy_fetch">
     <u-loading-progress v-if="refinedView && busy_update" />
     <template v-if="refinedView">
       <header v-if="showHeader" class="sd-modern-header b-domains-list__heading">
@@ -45,8 +45,8 @@
         :aria-busy="busy_fetch"
         v-model:expanded="expanded" v-model:options="options" v-model:page="page" v-model:sort-by="sortBy"
         :headers="refinedHeaders" :items="shop_domains" :items-length="totalItems" :items-per-page="itemsPerPage"
-        :header-props="{ sortByText: $t('global.commons.sort_by') }" :mobile="$vuetify.display.width < 700"
-        :hide-default-header="$vuetify.display.width < 700"
+        :header-props="{ sortByText: $t('global.commons.sort_by') }" :mobile="refinedMobile"
+        :hide-default-header="refinedMobile"
         :row-props="({ item }) => ({ class: ['sd-modern-clickable-item', { 'b-domains-list__returned': domainKey(item) === String(HIGHLIGHT_ID) }] })" :loading="busy_fetch"
         class="sd-modern-data-table b-domains-list__refined-table bg-transparent" density="compact" hide-default-footer item-value="url"
         @click:row="openDomainRow"
@@ -55,17 +55,17 @@
           <b-list-loading-state kind="domain" />
         </template>
 
+        <!-- Every cell is two single lines; long values end with an ellipsis and keep the full text in a title. -->
         <template #item.url="{ item }">
-          <div class="b-domains-list__inline">
-            <div class="b-domains-list__address">
-              <b-domain-provider :item="item" />
-              <router-link :to="domainRoute(item)" class="b-domains-list__domain-link" @click.stop="cacheRouteState(domainKey(item))"><bdi dir="ltr">{{ item.url.replace(/^https?:\/\//, '') }}</bdi></router-link>
-              <BShopLicenseBlockIcon v-if="item.domain && !can_edit_domain(item.domain)" />
-            </div>
-            <span v-if="item.primary || item.official === 'local' || item.domain?.externally_hosted" class="b-domains-list__meta">
-              <v-icon v-if="item.primary" size="13" aria-hidden="true">star_border</v-icon>
-              {{ $t(item.primary ? 'domains_modern.list.primary' : item.official === 'local' ? 'domains_modern.list.store_address' : 'admin_shop.dashboard.info.table.externally_hosted') }}
+          <div class="b-domains-list__address">
+            <b-domain-provider :item="item" />
+            <router-link :to="domainRoute(item)" class="b-domains-list__domain-link b-domains-list__line" :title="item.url.replace(/^https?:\/\//, '')" @click.stop="cacheRouteState(domainKey(item))"><bdi dir="ltr">{{ item.url.replace(/^https?:\/\//, '') }}</bdi></router-link>
+            <!-- Store address and externally hosted already read in the Connection column; only Primary needs its own mark. -->
+            <span v-if="item.primary" class="b-domains-list__primary" role="img" tabindex="0" :aria-label="$t('domains_modern.list.primary')">
+              <v-icon size="15" aria-hidden="true">star_border</v-icon>
+              <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start">{{ $t('domains_modern.list.primary') }}</v-tooltip>
             </span>
+            <BShopLicenseBlockIcon v-if="item.domain && !can_edit_domain(item.domain)" />
           </div>
           <b-domain-layout-mark :summary="item.layout_summary" :shop-id="shop.id" :domain-key="domainKey(item)" />
         </template>
@@ -73,38 +73,39 @@
           <v-btn v-if="!item.official && !item.domain?.externally_hosted" class="b-domains-list__destination" variant="text" @click.stop="openDomain(item, 'BPageDomainStorefront')">
             <v-icon v-if="item.primary || !item.domain.home" size="16">home</v-icon>
             <img v-else :src="GetDomainHomeIcon(getCorrespondingHomePageValue(item))" width="20" height="20" alt="" aria-hidden="true" class="b-domains-list__home-icon" />
-            <span><span>{{ item.primary || !item.domain.home ? $t('domains_modern.list.store_default') : GetDomainHomeName(getCorrespondingHomePageValue(item)) }}</span><span class="b-domains-list__meta">{{ item.primary || !item.domain.home ? GetDomainHomeName(shop.home) : ('' + item.domain.home).startsWith('/') ? item.domain.home : $t('domains_modern.list.custom_home') }}</span></span>
+            <span class="b-domains-list__lines"><span class="b-domains-list__line">{{ item.primary || !item.domain.home ? $t('domains_modern.list.store_default') : GetDomainHomeName(getCorrespondingHomePageValue(item)) }}</span><span class="b-domains-list__meta b-domains-list__line" :title="homeMeta(item)">{{ homeMeta(item) }}</span></span>
           </v-btn>
-          <div v-else class="b-domains-list__destination-static"><v-icon size="16">{{ item.domain?.externally_hosted ? 'open_in_new' : 'home' }}</v-icon><span>{{ item.domain?.externally_hosted ? $t('admin_shop.dashboard.info.table.externally_hosted') : $t('domains_modern.list.store_default') }}<span v-if="!item.domain?.externally_hosted" class="b-domains-list__meta">{{ GetDomainHomeName(shop.home) }}</span></span></div>
+          <div v-else class="b-domains-list__destination-static"><v-icon size="16">{{ item.domain?.externally_hosted ? 'open_in_new' : 'home' }}</v-icon><span class="b-domains-list__lines"><span class="b-domains-list__line">{{ item.domain?.externally_hosted ? $t('admin_shop.dashboard.info.table.externally_hosted') : $t('domains_modern.list.store_default') }}</span><span v-if="!item.domain?.externally_hosted" class="b-domains-list__meta b-domains-list__line">{{ GetDomainHomeName(shop.home) }}</span></span></div>
         </template>
         <template #item.connection="{ item }">
+          <!-- Line 1: the state, naming the reason when it is known. Line 2: verification and who manages SSL. -->
           <router-link v-if="!item.domain?.externally_hosted && (item.error || !item.ssl)"
                        :to="domainRoute(item, 'BPageDomainConnection', 'ssl')"
-                       class="b-domains-list__status-action b-domains-list__inline"
+                       class="b-domains-list__status-action"
                        :aria-label="`${$t('domains_modern.list.connection_details')} · ${item.domain?.domain || item.url}`"
                        @click.stop="cacheRouteState(domainKey(item))">
-            <span class="sd-modern-status sd-modern-status--plain b-domains-list__connection"><span class="sd-modern-status__dot" :class="item.error ? 'sd-modern-status__dot--error' : 'sd-modern-status__dot--warning'" />{{ $t('domains_modern.list.attention') }}</span>
-            <span v-if="item.approved !== undefined" class="b-domains-list__meta">{{ $t(item.error ? 'domains_modern.list.connection_error' : item.approved ? 'domains_modern.list.verified' : 'domains_modern.list.pending') }}</span>
+            <span class="sd-modern-status sd-modern-status--plain b-domains-list__connection"><span class="sd-modern-status__dot" :class="item.error ? 'sd-modern-status__dot--error' : 'sd-modern-status__dot--warning'" />{{ $t(item.error ? 'domains_modern.list.connection_error' : item.approved === false ? 'domains_modern.list.pending' : 'domains_modern.list.attention') }}</span>
             <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start">{{ $t('domains_modern.list.connection_details') }}</v-tooltip>
           </router-link>
-          <div v-else class="b-domains-list__inline">
-            <span class="sd-modern-status sd-modern-status--plain b-domains-list__connection">
-              <v-icon v-if="!item.domain?.externally_hosted && item.official !== 'local'" size="14" color="success" class="no-inv" aria-hidden="true">lock</v-icon>
-              <span v-else class="sd-modern-status__dot" :class="{ 'sd-modern-status__dot--warning': item.error }" />
-              {{ item.domain?.externally_hosted ? $t('domains_modern.list.external') : item.official === 'local' ? $t('domains_modern.list.store_address') : 'HTTPS' }}
-            </span>
-            <span v-if="item.approved !== undefined && !item.domain?.externally_hosted" class="b-domains-list__meta">{{ $t(item.approved ? 'domains_modern.list.verified' : 'domains_modern.list.pending') }}</span>
+          <span v-else class="sd-modern-status sd-modern-status--plain b-domains-list__connection">
+            <v-icon v-if="!item.domain?.externally_hosted && item.official !== 'local'" size="14" color="success" class="no-inv" aria-hidden="true">lock</v-icon>
+            <span v-else class="sd-modern-status__dot" :class="{ 'sd-modern-status__dot--warning': item.error }" />
+            {{ item.domain?.externally_hosted ? $t('domains_modern.list.external') : item.official === 'local' ? $t('domains_modern.list.store_address') : 'HTTPS' }}
+          </span>
+          <div class="b-domains-list__meta b-domains-list__line">
+            <template v-if="verificationLabel(item)">{{ verificationLabel(item) }}<span aria-hidden="true"> · </span></template>
+            <v-tooltip :model-value="sslHelp === domainKey(item)" location="top" open-on-focus open-on-click content-class="sd-modern-tooltip text-start"
+                       @update:model-value="sslHelp = $event ? domainKey(item) : null">
+              <template #activator="{ props }">
+                <button v-bind="props" type="button" class="b-domains-list__ssl-manager"
+                        :aria-label="$t('domains_modern.list.sslManager', { provider: $t(usesSelldoneSsl(item) ? 'domains_modern.map.selldoneEdge' : 'domains_modern.map.externalEdge') })"
+                        @click.stop="sslHelp = domainKey(item)" @keydown.esc.stop="sslHelp = null">
+                  {{ $t(usesSelldoneSsl(item) ? 'domains_modern.map.selldoneEdge' : 'domains_modern.list.external_cdn') }}
+                </button>
+              </template>
+              {{ $t(usesSelldoneSsl(item) ? 'domains_modern.connection.sslSecureHint' : 'domains_modern.connection.sslOwnHint') }}
+            </v-tooltip>
           </div>
-          <v-tooltip :model-value="sslHelp === domainKey(item)" location="top" open-on-focus open-on-click content-class="sd-modern-tooltip text-start"
-                     @update:model-value="sslHelp = $event ? domainKey(item) : null">
-            <template #activator="{ props }">
-              <button v-bind="props" type="button" class="b-domains-list__meta b-domains-list__ssl-manager"
-                      @click.stop="sslHelp = domainKey(item)" @keydown.esc.stop="sslHelp = null">
-                {{ $t('domains_modern.list.sslManager', { provider: $t(usesSelldoneSsl(item) ? 'domains_modern.map.selldoneEdge' : 'domains_modern.map.externalEdge') }) }}
-              </button>
-            </template>
-            {{ $t(usesSelldoneSsl(item) ? 'domains_modern.connection.sslSecureHint' : 'domains_modern.connection.sslOwnHint') }}
-          </v-tooltip>
         </template>
         <template #item.visibility="{ item }">
           <button v-if="canToggleDomain(item)" type="button" class="b-domains-list__status-action"
@@ -117,10 +118,7 @@
             <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start">{{ $t(item.enable ? 'domains_modern.list.disable_action' : 'domains_modern.list.enable_action') }}</v-tooltip>
           </button>
           <span v-else class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot" :class="!item.enable ? 'sd-modern-status__dot--error' : maintenanceEnabled(item) ? 'sd-modern-status__dot--warning' : 'sd-modern-status__dot--success'" />{{ $t(!item.enable ? 'domains_modern.list.disabled' : maintenanceEnabled(item) ? 'domains_modern.maintenance.status' : 'domains_modern.list.enabled') }}</span>
-          <div v-if="item.official !== 'local'" class="b-domains-list__meta b-domains-list__visibility-meta">
-            <span v-if="maintenanceEnabled(item)">{{ $t(item.enable ? 'domains_modern.maintenance.all_paths' : 'domains_modern.maintenance.configured_disabled') }}</span>
-            <span>{{ $t(item.indexed ? 'domains_modern.list.index_allowed' : 'domains_modern.list.index_off') }}</span>
-          </div>
+          <div v-if="item.official !== 'local'" class="b-domains-list__meta b-domains-list__line" :title="visibilityMeta(item)">{{ visibilityMeta(item) }}</div>
         </template>
         <template #item.actions="{ item, internalItem, isExpanded, toggleExpand }">
           <div class="b-domains-list__row-actions">
@@ -1208,10 +1206,14 @@ export default {
     //---------------------------------
     show_setting: false,
     setting_section: null,
+
+    listWidth: 0,
   }),
 
   computed: {
     refinedView() { return this.modern && this.refined; },
+    // Rows become labeled blocks by the list's own width, so a page with a side rail never squeezes the table.
+    refinedMobile() { return this.listWidth ? this.listWidth < 700 : this.$vuetify.display.width < 700; },
     refinedPageCount() {
       // Hosted addresses are added only to the first unfiltered page, outside the server's custom-domain limit.
       const customDomains = this.totalItems - (this.show_subdomains ? 2 : 0);
@@ -1220,10 +1222,11 @@ export default {
     refinedHeaders() {
       return [
         { title: this.$t('domains_modern.list.domain'), key: 'url', value: 'url', sortable: false },
-        { title: this.$t('domains_modern.list.home'), key: 'home', value: 'home', sortable: false, width: '17%' },
-        { title: this.$t('domains_modern.list.connection'), key: 'connection', value: 'connection', sortable: false, width: '22%' },
-        { title: this.$t('domains_modern.list.visibility'), key: 'visibility', value: 'visibility', sortable: false, width: '14%' },
-        { title: '', key: 'actions', value: 'actions', sortable: false, width: '168px', align: 'end' },
+        { title: this.$t('domains_modern.list.home'), key: 'home', value: 'home', sortable: false, width: '16%' },
+        { title: this.$t('domains_modern.list.connection'), key: 'connection', value: 'connection', sortable: false, width: '20%' },
+        { title: this.$t('domains_modern.list.visibility'), key: 'visibility', value: 'visibility', sortable: false, width: '15%' },
+        // Three 32px actions with 6px gaps; touch screens keep 44px targets.
+        { title: '', key: 'actions', value: 'actions', sortable: false, width: window.matchMedia?.('(pointer: coarse)').matches ? '168px' : '132px', align: 'end' },
       ];
     },
     ShopPermissionRegions() {
@@ -1312,9 +1315,30 @@ export default {
       );
     }, window.SERACH_THROTTLE),
   },
-  mounted() {},
-  beforeUnmount() { this.resetDomainUpdate(); },
+  mounted() {
+    if (!this.refinedView || typeof ResizeObserver === "undefined") return;
+    // Border box: the compact padding must not change the measured width and flip the layout back.
+    this.resizeObserver = new ResizeObserver(([entry]) => { this.listWidth = Math.round(entry.borderBoxSize?.[0]?.inlineSize ?? entry.target.offsetWidth); });
+    this.resizeObserver.observe(this.$refs.root);
+  },
+  beforeUnmount() { this.resizeObserver?.disconnect(); this.resetDomainUpdate(); },
   methods: {
+    homeMeta(item) {
+      if (item.primary || !item.domain.home) return this.GetDomainHomeName(this.shop.home);
+      return ('' + item.domain.home).startsWith('/') ? item.domain.home : this.$t('domains_modern.list.custom_home');
+    },
+    // Second Connection line; empty when the first line already names the failure or the pending verification.
+    verificationLabel(item) {
+      if (item.approved === undefined || item.domain?.externally_hosted || item.error) return null;
+      if (item.approved === false && !item.ssl) return null;
+      return this.$t(item.approved ? 'domains_modern.list.verified' : 'domains_modern.list.pending');
+    },
+    visibilityMeta(item) {
+      return [
+        this.maintenanceEnabled(item) && this.$t(item.enable ? 'domains_modern.maintenance.all_paths' : 'domains_modern.maintenance.configured_disabled'),
+        this.$t(item.indexed ? 'domains_modern.list.index_allowed' : 'domains_modern.list.index_off'),
+      ].filter(Boolean).join(' · ');
+    },
     maintenanceEnabled(item) {
       const summary = item.maintenance_summary || item.domain?.maintenance_summary;
       return !item.official && !!item.domain?.id && !item.domain.externally_hosted && summary?.supported === true && summary.enabled === true;
@@ -1663,15 +1687,20 @@ export default {
   .b-domains-list__refined-table :deep(table) { width: 100%; table-layout: fixed; }
   .b-domains-list__refined-table :deep(thead th) { padding: 15px 12px 9px !important; }
   .b-domains-list__refined-table :deep(tbody > tr.v-data-table__tr > td) { padding: 8px 12px !important; font-size: 12px; font-weight: 400; line-height: 19px; }
-  .b-domains-list__inline { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
-  .b-domains-list__inline > .b-domains-list__meta { margin-block-start: 0; }
   .b-domains-list__address { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; line-height: 20px; min-width: 0; overflow-wrap: anywhere; }
   .b-domains-list__meta { display: flex; align-items: center; gap: 5px; margin-block-start: 3px; color: var(--sd-modern-muted); font-size: 11px; font-weight: 400; line-height: 17px; overflow-wrap: anywhere; }
-  .b-domains-list__visibility-meta { flex-wrap: wrap; row-gap: 2px; }
-  .b-domains-list__ssl-manager { max-width: 100%; padding: 0; border: 0; border-radius: 3px; background: transparent; font-family: inherit; text-align: start; cursor: help; }
+  // Two single lines per cell: values never wrap; the title keeps the full text.
+  .b-domains-list__line { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-domains-list__lines { display: grid; min-width: 0; }
+  // Denser rows: the 28px provider button keeps its target but no longer sets the line height.
+  .b-domains-list__address :deep(.b-domain-provider) { margin-block: -3px; }
+  .b-domains-list__refined-table :deep(.b-domain-layout-mark) { margin-block-start: 3px; }
+  .b-domains-list__primary { display: inline-grid; place-items: center; flex: none; color: var(--sd-modern-muted); border-radius: 4px; }
+  .b-domains-list__primary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  .b-domains-list__ssl-manager { max-width: 100%; padding: 0; border: 0; border-radius: 3px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: help; }
   .b-domains-list__ssl-manager:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
   .b-domains-list__destination, .b-domains-list__destination-static { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; font-weight: 400; line-height: 19px; text-align: start; min-width: 0; }
-  .b-domains-list__destination { height: auto; min-height: 38px; border-radius: 8px; padding: 0; text-transform: none; letter-spacing: 0; white-space: normal; }
+  .b-domains-list__destination { height: auto; min-height: 38px; max-width: 100%; border-radius: 8px; padding: 0; text-transform: none; letter-spacing: 0; white-space: normal; }
   .b-domains-list__destination :deep(.v-btn__content) { white-space: normal; justify-content: flex-start; gap: 7px; text-align: start; min-width: 0; }
   .b-domains-list__destination .v-icon, .b-domains-list__destination-static > .v-icon { margin-block-start: 2px; color: var(--sd-modern-muted); }
   .b-domains-list__connection { white-space: normal; }
@@ -1704,7 +1733,8 @@ export default {
   @media (max-width: 699px), (pointer: coarse) {
     .b-domains-list__ssl-manager { min-height: 44px; }
   }
-  @media (max-width: 699px) {
+  // Layout follows the list's own width (refinedMobile); touch sizes below still follow the device.
+  &.b-domains-list--compact {
     padding: 20px 15px;
     .b-domains-list__heading { flex-direction: column; align-items: stretch; gap: 14px; }
     .b-domains-list__refined-toolbar { flex-direction: column; align-items: stretch; }
@@ -1713,7 +1743,13 @@ export default {
     .b-domains-list__refined-table :deep(.v-data-table__tr--mobile) { display: grid; grid-template-columns: minmax(0, 1fr); padding-inline: 12px; }
     .b-domains-list__refined-table :deep(.v-table__wrapper > table > tbody > tr.v-data-table__tr--mobile > td) { padding: 8px 0 !important; }
     .b-domains-list__refined-table :deep(.v-data-table__td-value) { min-width: 0; max-width: 100%; }
+    // Native mobile labels stay; each value starts right after a fixed label column instead of the row's far half.
+    .b-domains-list__refined-table :deep(.v-table__wrapper > table > tbody > tr.v-data-table__tr--mobile > td) { grid-template-columns: clamp(84px, 24%, 110px) minmax(0, 1fr); column-gap: 12px; }
+    .b-domains-list__refined-table :deep(.v-data-table__tr--mobile .v-data-table__td-value) { text-align: start; }
     .b-domains-list__details { padding: 18px 13px; border-radius: 16px; }
+    .b-domains-list__add { align-self: flex-start; }
+  }
+  @media (max-width: 699px) {
     .b-domains-list__scope-action, .b-domains-list__status-action, .b-domains-list__advanced > summary { min-height: 44px; }
     .b-domains-list__add { min-height: 44px; align-self: flex-start; }
     .b-domains-list__search :deep(.v-field__input) { font-size: 16px; }

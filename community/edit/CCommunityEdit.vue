@@ -17,7 +17,9 @@
     class="text-start"
     :class="{
       'pointer-event-none': community && !access?.admin,
-      'c-community-editor sd-modern-form sd-modern-widget': modern,
+      'c-community-editor sd-modern-widget': modern,
+      'sd-modern-form': modern && !section,
+      'c-community-editor--section': modern && section,
     }"
     :inert="modern && !can_edit"
   >
@@ -39,7 +41,7 @@
     </v-alert>
 
     <!-- General -->
-    <div :class="modern ? 'c-community-editor__group' : 'widget-box mb-5'">
+    <div v-show="showsGroup('identity')" :class="groupClass('identity')">
       <u-widget-header
         :title="
           $t(
@@ -135,13 +137,7 @@
     </div>
 
     <!-- image -->
-    <div
-      :class="
-        modern
-          ? 'sd-modern-form-group c-community-editor__group'
-          : 'widget-box mb-5'
-      "
-    >
+    <div v-show="showsGroup('image')" :class="groupClass('image')">
       <u-widget-header
         :title="$t('global.commons.image')"
         :class="{ 'sd-modern-form-header': modern }"
@@ -168,13 +164,7 @@
     </div>
 
     <!-- SEO -->
-    <div
-      :class="
-        modern
-          ? 'sd-modern-form-group c-community-editor__group'
-          : 'widget-box mb-5'
-      "
-    >
+    <div v-show="showsGroup('seo')" :class="groupClass('seo')">
       <u-widget-header
         :title="$t('global.commons.seo')"
         :class="{ 'sd-modern-form-header': modern }"
@@ -216,13 +206,7 @@
     </div>
 
     <!-- Cross Community -->
-    <div
-      :class="
-        modern
-          ? 'sd-modern-form-group c-community-editor__group'
-          : 'widget-box mb-5'
-      "
-    >
+    <div v-show="showsGroup('cross')" :class="groupClass('cross')">
       <u-widget-header
         :title="$t('community.commons.cross_community')"
         :class="{ 'sd-modern-form-header': modern }"
@@ -254,13 +238,7 @@
     </div>
 
     <!-- Access -->
-    <div
-      :class="
-        modern
-          ? 'sd-modern-form-group c-community-editor__group'
-          : 'widget-box mb-5'
-      "
-    >
+    <div v-show="showsGroup('topics')" :class="groupClass('topics')">
       <u-widget-header
         :title="
           $t(
@@ -325,13 +303,7 @@
     </div>
 
     <!-- Access -->
-    <div
-      :class="
-        modern
-          ? 'sd-modern-form-group c-community-editor__group'
-          : 'widget-box mb-5'
-      "
-    >
+    <div v-show="showsGroup('attachments')" :class="groupClass('attachments')">
       <u-widget-header
         icon="attach_file"
         :title="
@@ -405,13 +377,7 @@
     </div>
 
     <!-- Rule -->
-    <div
-      :class="
-        modern
-          ? 'sd-modern-form-group c-community-editor__group'
-          : 'widget-box mb-5'
-      "
-    >
+    <div v-show="showsGroup('rules')" :class="groupClass('rules')">
       <u-widget-header
         :title="$t('global.commons.rules')"
         :class="{ 'sd-modern-form-header': modern }"
@@ -486,6 +452,13 @@ import SWidgetButtons from "../../ui/widget/buttons/SWidgetButtons.vue";
 import { Community, FileHelper } from "@selldone/core-js";
 import { ShopPermissionRegions } from "@selldone/core-js/enums/permission/ShopPermissions";
 
+const SECTION_GROUPS = {
+  profile: ["identity", "image"],
+  participation: ["topics", "attachments"],
+  discovery: ["seo", "cross"],
+  rules: ["rules"],
+};
+
 export default {
   name: "CCommunityEdit",
   mixins: [],
@@ -496,6 +469,8 @@ export default {
     shop: {}, // optional for shops.
     community: {}, // In the add if be null.
     hasClose: { default: false, type: Boolean },
+    /** Modern only: show one settings section (profile, participation, discovery, rules); empty shows every group. Save always sends the whole community. */
+    section: { type: String, default: null },
   },
 
   data() {
@@ -535,6 +510,19 @@ export default {
   },
 
   computed: {
+    visible_groups() {
+      return (
+        (this.modern && SECTION_GROUPS[this.section]) || [
+          "identity",
+          "image",
+          "seo",
+          "cross",
+          "topics",
+          "attachments",
+          "rules",
+        ]
+      );
+    },
     FileHelper() {
       return FileHelper;
     },
@@ -598,6 +586,17 @@ export default {
   mounted() {},
 
   methods: {
+    showsGroup(key) {
+      return this.visible_groups.includes(key);
+    },
+    groupClass(key) {
+      if (!this.modern) return "widget-box mb-5";
+      // The first visible group needs no separator above it.
+      return {
+        "c-community-editor__group": true,
+        "sd-modern-form-group": this.visible_groups[0] !== key,
+      };
+    },
     //――――――――――――――――――――――― Check community name available ―――――――――――――――――――――――
     checkName: throttle(function (name) {
       if (!name) return;
@@ -667,7 +666,7 @@ export default {
               Object.assign(this.community, data.community);
               this.$emit("update:community", this.community);
 
-              ScrollHelper.scrollToTop(0, "smooth");
+              if (!this.section) ScrollHelper.scrollToTop(0, "smooth");
             } else {
               // Add mode
               this.$emit("add:community", data.community);
@@ -695,6 +694,32 @@ export default {
   line-height: 20px;
   &__group {
     min-width: 0;
+  }
+  // A rail section fills its workspace like the neighbouring widgets.
+  &--section.sd-modern-widget {
+    width: 100%;
+    max-width: none;
+    padding: 24px;
+    border-radius: 15px;
+    @media (max-width: 600px) {
+      padding: 19px;
+    }
+  }
+  .sd-modern-form-grid + .v-input {
+    margin-block-start: 12px;
+  }
+  // In a rail section the lone Save sits at the logical end, not stretched.
+  @media (min-width: 601px) {
+    &--section
+      .c-community-editor__actions
+      :deep(.widget-buttons:not(.-fixed-bottom)) {
+      justify-content: flex-end;
+      width: 100%;
+      > .v-btn {
+        flex: 0 1 auto !important;
+        min-width: 140px;
+      }
+    }
   }
   &__help {
     margin-block: 0 18px;

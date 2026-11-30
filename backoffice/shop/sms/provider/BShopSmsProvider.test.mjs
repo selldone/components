@@ -103,7 +103,7 @@ async function fixture(t, { modern = true, saved = service(), phone = "+12025550
   app.config.globalProperties.$vuetify = { display: { xs: false } };
   app.config.errorHandler = error => errors.push(error);
   app.config.warnHandler = warning => warnings.push(warning);
-  app.directive("intersect", { mounted: (_, binding) => binding.value(true, [{ boundingClientRect: { top: 0 } }]) });
+  app.directive("intersect", { mounted: (_, binding) => (binding.value.handler || binding.value)(true, [{ intersectionRatio: 1, boundingClientRect: { top: 0 } }]) });
   const tags = new Set([provider, selectSource, switchSource, toggleSource, verifySource, buttonsSource].flatMap(source => [...source.code.matchAll(/_resolveComponent\("([^"]+)"\)/g)].map(match => match[1])));
   for (const tag of tags) app.component(tag, tag === "v-btn" ? button : tag === "v-text-field" || tag === "v-select" ? field : tag === "u-widget-header" ? header : wrapper("div"));
   const host = document.createElement("div"); document.body.append(host); app.mount(host); await settle();

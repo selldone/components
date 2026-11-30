@@ -17,14 +17,14 @@
     <u-loading-progress v-if="busy"></u-loading-progress>
 
     <!--- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Login first / last ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ --->
-    <section class="sd-modern-widget b-checkout-modern__widget">
+    <section v-if="!section || section === 'timing'" class="sd-modern-widget b-checkout-modern__widget">
       <div class="b-checkout-modern__heading">
-        <v-icon class="b-checkout-modern__heading-icon">route</v-icon>
+        <v-icon class="b-checkout-modern__heading-icon">schedule</v-icon>
         <div class="b-checkout-modern__heading-copy">
           <h2 class="sd-modern-title-text">{{ $t('shop_configuration.flow_modern.checkout.journey_title') }}</h2>
           <div class="b-checkout-modern__subtitle">
             <span>{{ $t('shop_configuration.flow_modern.checkout.journey_subtitle') }}</span>
-            <v-tooltip content-class="sd-modern-tooltip text-start" location="top" max-width="340" open-on-click>
+            <v-tooltip content-class="sd-modern-tooltip text-start" location="top" open-on-click>
               <template #activator="{ props }"><v-btn v-bind="props" class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t('shop_configuration.flow_modern.checkout.journey_help_label')"><v-icon>info_outline</v-icon></v-btn></template>
               {{ $t('shop_configuration.flow_modern.checkout.journey_help') }}
             </v-tooltip>
@@ -58,14 +58,14 @@
     </section>
 
     <!--- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Shipping address and map ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ --->
-    <section class="sd-modern-widget b-checkout-modern__widget">
+    <section v-if="!section || section === 'shipping'" class="sd-modern-widget b-checkout-modern__widget">
       <div class="b-checkout-modern__heading">
         <v-icon class="b-checkout-modern__heading-icon">place</v-icon>
         <div class="b-checkout-modern__heading-copy">
           <h2 class="sd-modern-title-text">{{ $t('shop_configuration.flow_modern.checkout.shipping_title') }}</h2>
           <div class="b-checkout-modern__subtitle">
             <span>{{ $t('shop_configuration.flow_modern.checkout.shipping_subtitle') }}</span>
-            <v-tooltip content-class="sd-modern-tooltip text-start" location="top" max-width="340" open-on-click>
+            <v-tooltip content-class="sd-modern-tooltip text-start" location="top" open-on-click>
               <template #activator="{ props }"><v-btn v-bind="props" class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t('shop_configuration.flow_modern.checkout.shipping_help_label')"><v-icon>info_outline</v-icon></v-btn></template>
               {{ $t('shop_configuration.flow_modern.checkout.shipping_help') }}
             </v-tooltip>
@@ -117,7 +117,7 @@
     </section>
 
     <!--- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ After add to cart ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ --->
-    <section class="sd-modern-widget b-checkout-modern__widget">
+    <section v-if="!section || section === 'cart'" class="sd-modern-widget b-checkout-modern__widget">
       <div class="b-checkout-modern__heading">
         <v-icon class="b-checkout-modern__heading-icon">shopping_bag</v-icon>
         <div class="b-checkout-modern__heading-copy">
@@ -271,6 +271,8 @@ export default {
   },
   props: {
     modern: { type: Boolean, default: false },
+    // Modern settings rail: show one part (timing, shipping or cart); empty shows all three.
+    section: { type: String, default: null },
     shop: {
       required: false,
       type: Object,

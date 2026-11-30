@@ -222,32 +222,37 @@ test("connection rows explain configured SSL management independently of the pub
     const manager = connection.querySelector('.b-domains-list__ssl-manager');
     assert.equal(manager.tagName, 'BUTTON');
     assert.equal(manager.getAttribute('type'), 'button');
-    assert.equal(manager.textContent.trim(), `SSL · domains_modern.map.${managed ? 'selldoneEdge' : 'externalEdge'}`);
+    assert.equal(manager.textContent.trim(), managed ? 'domains_modern.map.selldoneEdge' : 'domains_modern.list.external_cdn', "Short visible label keeps the row on two lines");
+    assert.equal(manager.getAttribute('aria-label'), `SSL · domains_modern.map.${managed ? 'selldoneEdge' : 'externalEdge'}`, "Assistive technology still hears the full SSL manager");
     assert.ok(connection.textContent.includes(`domains_modern.connection.${managed ? 'sslSecureHint' : 'sslOwnHint'}`));
     assert.equal(f.pushes.length, 0);
   }
 });
 
-test("the domain identity omits duplicate HTTPS and the connection locks only a healthy HTTPS status", async () => {
+test("each cell keeps two lines: the domain with a Primary mark, the state naming its reason, then verification and SSL", async () => {
+  const external = { ...entries.custom, domain: { ...entries.custom.domain, externally_hosted: true } };
   const cases = [
-    { item: { ...entries.custom, primary: true, approved: true }, note: 'domains_modern.list.primary', status: 'HTTPS', detail: 'verified' },
+    { item: { ...entries.custom, primary: true, approved: true }, primary: true, status: 'HTTPS', detail: 'domains_modern.list.verified' },
     { item: entries.sub, status: 'HTTPS' },
-    { item: entries.local, note: 'domains_modern.list.store_address', status: 'domains_modern.list.store_address' },
-    {
-      item: { ...entries.custom, domain: { ...entries.custom.domain, externally_hosted: true } },
-      note: 'admin_shop.dashboard.info.table.externally_hosted', status: 'domains_modern.list.external',
-    },
-    { item: { ...entries.custom, ssl: false, approved: false }, status: 'domains_modern.list.attention', detail: 'pending' },
-    { item: { ...entries.custom, approved: true, error: 'Fixture connection failed' }, status: 'domains_modern.list.attention', detail: 'connection_error' },
+    { item: entries.local, status: 'domains_modern.list.store_address' },
+    { item: external, status: 'domains_modern.list.external' },
+    { item: { ...entries.custom, ssl: false, approved: false }, status: 'domains_modern.list.pending' },
+    { item: { ...entries.custom, approved: true, error: 'Fixture connection failed' }, status: 'domains_modern.list.connection_error' },
+    { item: { ...entries.custom, ssl: false, approved: true }, status: 'domains_modern.list.attention', detail: 'domains_modern.list.verified' },
   ];
   const { document } = await renderRefined(cases.map(({ item }) => item));
   const rows = [...document.querySelectorAll('tbody > tr')];
-  for (const [index, { note, status, detail }] of cases.entries()) {
-    const [domain, , connection] = rows[index].cells;
-    const addressNote = domain.querySelector('.b-domains-list__meta');
-    assert.equal(!!addressNote, !!note);
-    if (note) assert.ok(addressNote.textContent.includes(note));
-    assert.doesNotMatch(domain.textContent, /\bHTTPS\b/);
+  for (const [index, { primary, status, detail }] of cases.entries()) {
+    const [domain, home, connection, visibility] = rows[index].cells;
+    const mark = domain.querySelector('.b-domains-list__primary');
+    assert.equal(!!mark, !!primary);
+    if (mark) {
+      assert.equal(mark.getAttribute('aria-label'), 'domains_modern.list.primary');
+      assert.equal(mark.getAttribute('tabindex'), '0', 'The Primary tooltip opens on keyboard focus');
+    }
+    assert.equal(domain.querySelector('.b-domains-list__meta'), null, 'Store address and externally hosted are not repeated beside the name');
+    assert.equal(domain.querySelector('.b-domains-list__domain-link').getAttribute('title'), cases[index].item.url.replace(/^https?:\/\//, ''));
+    assert.doesNotMatch(domain.textContent, /HTTPS/);
     const connectionStatus = connection.querySelector('.b-domains-list__connection');
     const lock = connectionStatus.querySelector('[color="success"]');
     assert.equal(!!lock, status === 'HTTPS');
@@ -256,7 +261,11 @@ test("the domain identity omits duplicate HTTPS and the connection locks only a 
       assert.equal(lock.getAttribute('aria-hidden'), 'true');
     }
     assert.ok(connectionStatus.textContent.includes(status));
-    if (detail) assert.ok(connection.textContent.includes(`domains_modern.list.${detail}`));
+    const lines = connection.querySelectorAll('.b-domains-list__line');
+    assert.equal(lines.length, 1, 'Connection has exactly one secondary line');
+    assert.equal(lines[0].textContent.includes('domains_modern.list.verified'), detail === 'domains_modern.list.verified');
+    assert.ok(!lines[0].textContent.split(/[\s·]+/).includes(status), 'The reason on line 1 is not repeated on line 2');
+    for (const cell of [home, visibility]) assert.ok(cell.querySelectorAll('.b-domains-list__meta').length <= 1);
   }
 });
 
@@ -651,5 +660,39 @@ test("a stale completion cannot clear a newer shop's pending indexing request or
     assert.equal(f.state.busy_update, false);
     assert.equal(f.state.shop.sub.indexed, false);
     assert.deepEqual(f.notices.map(notice => notice[0]), ['showSuccessAlert']);
+  }
+});
+
+test("refined rows become labeled blocks by the list's own width, so a settings rail never squeezes the table", () => {
+  const f = fixture();
+  const root = () => descendants(renderTree(f.state, [])).find(node => /s-table-loading/.test(node.props?.class || ""));
+  const table = () => descendants(renderTree(f.state, [])).find(node => node.type?.name === "v-data-table-server");
+  assert.equal(f.state.refinedMobile, false, "Before the first measurement the window width decides");
+  f.data.listWidth = 808;
+  assert.equal(table().props.mobile, false);
+  assert.doesNotMatch(root().props.class, /b-domains-list--compact/);
+  f.data.listWidth = 662;
+  assert.equal(table().props.mobile, true, "A rail workspace at a 1000px window gets labeled rows");
+  assert.equal(table().props["hide-default-header"], true);
+  assert.match(root().props.class, /b-domains-list--compact/);
+  assert.deepEqual(f.state.refinedHeaders.map(header => header.width), [undefined, "16%", "20%", "15%", "132px"]);
+  f.win.matchMedia = query => ({ matches: query === "(pointer: coarse)" });
+  assert.equal(f.state.refinedHeaders.at(-1).width, "168px", "Touch screens keep three 44px actions");
+});
+
+test("the refined list measures its border box and stops observing on unmount", () => {
+  const f = fixture(), observed = [];
+  let callback, disconnected = false;
+  globalThis.ResizeObserver = class { constructor(next) { callback = next; } observe(node) { observed.push(node); } disconnect() { disconnected = true; } };
+  try {
+    f.state.$refs = { root: { id: "fixture-root" } };
+    f.component.mounted.call(f.state);
+    assert.deepEqual(observed, [{ id: "fixture-root" }], "The root element is observed, not the fragment anchor");
+    callback([{ borderBoxSize: [{ inlineSize: 661.6 }], target: { offsetWidth: 0 } }]);
+    assert.equal(f.data.listWidth, 662, "Padding changes in compact mode cannot flip the layout back");
+    f.component.beforeUnmount.call(f.state);
+    assert.equal(disconnected, true);
+  } finally {
+    delete globalThis.ResizeObserver;
   }
 });
