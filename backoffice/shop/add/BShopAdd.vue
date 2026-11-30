@@ -15,7 +15,7 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <div
     class="b-shop-add position-relative"
-    :class="{ 'b-shop-add--modern sd-modern-form text-start': modern, 'b-shop-add--guided': guided }"
+    :class="{ 'b-shop-add--modern text-start': modern, 'sd-modern-form': modern && guided, 'b-shop-add--guided': guided, 'b-shop-add--railed': railed }"
   >
 
 
@@ -35,7 +35,7 @@
       @next="goNext"
       @previous="goPrevious"
     />
-    <div ref="workspace" :class="{ 'b-shop-add__workspace': guided }">
+    <div ref="workspace" :class="{ 'b-shop-add__workspace': guided, 'b-shop-add__layout': railed }">
     <nav
       v-if="guided"
       class="sd-modern-section-nav b-shop-add__steps"
@@ -57,27 +57,50 @@
         <span>{{ tab.value === 0 ? $t('add_shop.guided.business_step') : tab.title }}</span>
       </button>
     </nav>
-    <v-tabs
-      v-else-if="modern"
-      v-model="step"
-      :aria-label="$t('admin_shop.edit.menu.info')"
-      class="b-shop-add__tabs"
-      height="42"
-      hide-slider
-    >
-      <v-avatar v-if="icon_pic" class="b-shop-add__tab-avatar" size="28">
-        <img :src="getShopImagePath(icon_pic)" alt="" />
-      </v-avatar>
-      <v-tab
-        v-for="tab in tabs"
-        :key="tab.value"
-        :value="tab.value"
-        :disabled="!shop"
+    <!-- Settings rail, as on the Theme and SMS pages: a collapsible menu at 740px and below. -->
+    <div v-else-if="modern" class="b-shop-add__navigation" @keydown.esc="closeNav">
+      <button
+        ref="navToggle"
+        type="button"
+        class="b-shop-add__nav-toggle"
+        :aria-expanded="nav_open"
+        aria-controls="shop-info-sections"
+        @click="nav_open = !nav_open"
       >
-        <v-icon :icon="tab.icon" aria-hidden="true" />
-        <span class="b-shop-add__tab-label">{{ tab.title }}</span>
-      </v-tab>
-    </v-tabs>
+        <v-icon :icon="activeNavItem.icon" size="16" aria-hidden="true" />
+        {{ activeNavItem.title }}
+        <v-icon class="b-shop-add__nav-chevron" size="18" aria-hidden="true">expand_more</v-icon>
+      </button>
+      <nav
+        id="shop-info-sections"
+        class="b-shop-add__nav"
+        :class="{ 'b-shop-add__nav--open': nav_open }"
+        :aria-label="$t('admin_shop.edit.menu.info')"
+      >
+        <div
+          v-for="group in navGroups"
+          :key="group.title"
+          class="sd-modern-section-nav b-shop-add__nav-group"
+          role="group"
+          :aria-label="group.title"
+        >
+          <p class="sd-modern-eyebrow b-shop-add__nav-caption" aria-hidden="true">{{ group.title }}</p>
+          <v-btn
+            v-for="item in group.items"
+            :key="item.value"
+            variant="text"
+            class="sd-modern-section-nav__item"
+            :href="`#${item.hash}`"
+            :aria-current="step === item.value ? 'location' : undefined"
+            :disabled="!shop"
+            @click.prevent="selectSection(item.value)"
+          >
+            <v-icon :icon="item.icon" size="16" aria-hidden="true" />
+            {{ item.title }}
+          </v-btn>
+        </div>
+      </nav>
+    </div>
     <transition v-else name="fadeUp">
       <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Tabs ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
@@ -95,7 +118,7 @@
 
     <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Title & State ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-    <div :class="{ 'b-shop-add__content': guided }">
+    <div :class="{ 'b-shop-add__content': guided || railed }">
     <section v-if="guided && !shop && step < 2 && (creation_fee?.charged_from_wallet || creation_fee_error)" class="b-shop-add__fee" :aria-label="$t('add_shop.guided.fee_title')" aria-live="polite" :aria-busy="busy_creation_fee">
       <div class="b-shop-add__fee-heading">
         <div class="b-shop-add__fee-label">
@@ -723,7 +746,7 @@
     </p>
     <div class="widget-buttons">
       <v-btn
-        v-if="step !== 0 || hasFirstBack"
+        v-if="!railed && (step !== 0 || hasFirstBack)"
         :class="modern ? 'sd-modern-button sd-modern-button--form' : 'm-2'"
         color="default"
         size="x-large"
@@ -743,12 +766,12 @@
         variant="elevated"
         @click="editShop()"
       >
-        <v-icon v-if="guided" start aria-hidden="true">save</v-icon>
+        <v-icon v-if="guided || railed" start aria-hidden="true">save</v-icon>
         {{
-          step === 4 ? $t("global.actions.finish") : $t("global.actions.save")
+          step === 4 && !railed ? $t("global.actions.finish") : $t("global.actions.save")
         }}
 
-        <v-icon v-if="!guided && step !== 4" class="ms-2" size="small">
+        <v-icon v-if="!guided && !railed && step !== 4" class="ms-2" size="small">
           {{ $t("icons.arrow_end") }}
         </v-icon>
       </v-btn>
@@ -979,6 +1002,7 @@ export default {
     info: {},
 
     step: 0,
+    nav_open: false,
 
     swiperOption: {
       autoHeight: true, //enable auto height
@@ -1026,6 +1050,36 @@ export default {
   }),
 
   computed: {
+    // Shop settings > Info: sections in a side rail, each with its own hash.
+    railed() {
+      return this.modern && !this.guided;
+    },
+    navGroups() {
+      const item = (value, hash, icon) => ({ ...this.tabs[value], hash, icon });
+      return [
+        {
+          title: this.$t("admin_shop.edit.info.nav.identity"),
+          items: [
+            item(0, "title", "store_mall_directory"),
+            item(1, "name", "alternate_email"),
+            item(4, "images", "photo"),
+          ],
+        },
+        {
+          title: this.$t("admin_shop.edit.info.nav.details"),
+          items: [
+            item(2, "description", "subject"),
+            item(3, "contact", "assistant_direction"),
+          ],
+        },
+      ];
+    },
+    navItems() {
+      return this.navGroups.flatMap((group) => group.items);
+    },
+    activeNavItem() {
+      return this.navItems.find((item) => item.value === this.step) ?? this.navItems[0];
+    },
     creation_fee_matches_wallet() {
       return !!this.creation_fee && (this.creation_fee.is_free || (
         !!this.creation_account &&
@@ -1109,16 +1163,30 @@ export default {
       this.checkShopNameAvailable();
     }, 1000),
 
-    step() {
+    step(step) {
       if (this.guided) {
         // The creation sheet scrolls independently of the application page.
         this.$nextTick(() => this.$refs.workspace?.scrollIntoView({ block: 'start' }));
         return;
       }
+      if (this.railed) {
+        const hash = `#${this.navItems.find((item) => item.value === step)?.hash}`;
+        if (this.$route.hash !== hash) this.$router.replace({ hash });
+        return;
+      }
       ScrollHelper.scrollToTop();
+    },
+    "$route.hash"(hash) {
+      if (!this.railed) return;
+      const item = this.navItems.find((item) => `#${item.hash}` === hash);
+      if (item) this.step = item.value;
     },
   },
   created() {
+    if (this.railed) {
+      const item = this.navItems.find((item) => `#${item.hash}` === this.$route?.hash);
+      if (item) this.step = item.value;
+    }
     this.reassignShopInfo();
     if (this.guided && !this.shop) this.getCreationFee();
   },
@@ -1323,6 +1391,16 @@ export default {
       if (this.guided && !this.shop && step === 1) this.getCreationFee();
     },
 
+    selectSection(step) {
+      this.goTo(step);
+      this.closeNav();
+    },
+    closeNav() {
+      if (!this.nav_open) return;
+      this.nav_open = false;
+      this.$refs.navToggle?.focus();
+    },
+
     handleProcessIcon(path) {
       this.icon_pic = path;
       if (this.shop) this.shop.icon = path;
@@ -1438,7 +1516,9 @@ export default {
             this.shop.info = data.shop.info;
 
             this.$emit("edit", data.shop);
-            this.goNext();
+            // The settings rail stays on its section; the wizards move on.
+            if (this.railed) this.getRenderedOnGoogle();
+            else this.goNext();
           }
         })
         .catch((error) => {
@@ -1538,71 +1618,6 @@ export default {
   font-size: 14px;
   font-weight: 400;
   line-height: 1.6;
-
-  .b-shop-add__tabs {
-    height: auto;
-    max-width: 100%;
-    margin-block-end: 20px;
-    padding: 0 5px;
-    background: rgba(var(--v-theme-on-surface), 0.065);
-    border-radius: 13px;
-
-    :deep(.v-slide-group__content) {
-      gap: 5px;
-      padding-block: 14px;
-    }
-
-    :deep(.v-tab) {
-      flex: 1 1 auto;
-      min-width: 0;
-      height: 42px;
-      padding: 10px 7px;
-      border-radius: 9px;
-      color: var(--sd-modern-muted);
-      font-family: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      line-height: 1.4;
-      letter-spacing: 0;
-      text-transform: none;
-      opacity: 1;
-    }
-
-    :deep(.v-tab--selected) {
-      color: rgb(var(--v-theme-on-surface));
-      background: rgb(var(--v-theme-surface));
-      box-shadow: var(--sd-modern-selected-shadow);
-      --v-activated-opacity: 0;
-    }
-
-    :deep(.v-btn__content) {
-      gap: 7px;
-      font: inherit;
-      letter-spacing: 0;
-      min-width: 0;
-    }
-
-    :deep(.v-icon) {
-      font-size: 16px;
-    }
-  }
-
-  .b-shop-add__tab-avatar {
-    align-self: center;
-    flex-shrink: 0;
-    margin-inline: 4px;
-
-    img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-  }
-
-  .b-shop-add__tab-label {
-    min-width: 0;
-    white-space: nowrap;
-  }
 
   .b-shop-add__panel {
     min-height: 300px;
@@ -1813,32 +1828,6 @@ export default {
   }
 
   @media (max-width: 680px) {
-    .b-shop-add__tab-label {
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-
-    .b-shop-add__tabs {
-      :deep(.v-slide-group__content) {
-        flex: 1 1 auto;
-        flex-wrap: wrap;
-        min-width: 0;
-        width: 100%;
-        max-width: 100%;
-      }
-
-      :deep(.v-tab) {
-        flex: 1 1 90px;
-        height: auto;
-        padding: 5px 3px;
-        white-space: normal;
-      }
-
-      :deep(.v-btn__content) {
-        gap: 4px;
-      }
-    }
-
     .b-shop-add__identity-fields,
     .b-shop-add__contact-fields,
     .b-shop-add__images {
@@ -1871,10 +1860,108 @@ export default {
       padding: 16px;
     }
   }
+}
 
-  @media (max-width: 680px), (pointer: coarse) {
-    .b-shop-add__tabs :deep(.v-tab) {
-      --v-btn-height: 44px;
+// Same rail geometry as the Theme and SMS settings pages.
+.b-shop-add--railed {
+  width: 100%;
+
+  .b-shop-add__layout {
+    display: grid;
+    grid-template-columns: minmax(156px, 184px) minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(20px, 3vw, 32px);
+  }
+
+  .b-shop-add__content {
+    min-width: 0;
+  }
+
+  .b-shop-add__nav-toggle {
+    display: none;
+  }
+
+  .b-shop-add__nav-group.sd-modern-section-nav {
+    gap: 0;
+    padding-block: 0;
+
+    > .sd-modern-section-nav__item {
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 19.5px;
+
+      &[aria-current="location"] {
+        font-weight: 600;
+      }
+    }
+  }
+
+  .b-shop-add__nav-group + .b-shop-add__nav-group {
+    margin-block-start: 17px;
+  }
+
+  .b-shop-add__nav-caption.sd-modern-eyebrow {
+    margin: 0;
+    padding: 3px 10px 5px;
+    font-size: 10px;
+    line-height: 15px;
+    letter-spacing: 0.09em;
+  }
+
+  @media (max-width: 740px) {
+    .b-shop-add__layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 15px;
+    }
+
+    .b-shop-add__navigation {
+      padding-inline: 10px;
+      border: 1px solid var(--sd-modern-border);
+      border-radius: 10px;
+      background: rgb(var(--v-theme-surface));
+    }
+
+    .b-shop-add__nav-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      padding-block: 6px;
+      font: inherit;
+      font-weight: 600;
+      text-align: start;
+      overflow-wrap: anywhere;
+
+      &:focus-visible {
+        outline: 2px solid rgb(var(--v-theme-primary));
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
+    }
+
+    .b-shop-add__nav-chevron {
+      margin-inline-start: auto;
+    }
+
+    .b-shop-add__nav-toggle[aria-expanded="true"] .b-shop-add__nav-chevron {
+      transform: rotate(180deg);
+    }
+
+    .b-shop-add__nav:not(.b-shop-add__nav--open) {
+      display: none;
+    }
+
+    .b-shop-add__nav {
+      padding-block: 2px 10px;
+    }
+
+    .b-shop-add__nav-group + .b-shop-add__nav-group {
+      margin-block-start: 8px;
+    }
+
+    .b-shop-add__nav-group.sd-modern-section-nav > .sd-modern-section-nav__item {
       min-height: 44px;
     }
   }

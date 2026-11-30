@@ -41,86 +41,127 @@
     <v-bottom-sheet
       v-model="dialog"
       content-class="no-shadow-dialog"
-      max-width="860"
-      :persistent="busy_auto_translate"
+      max-width="720"
+      :persistent="busy_auto_translate || translating_all"
       scrollable
       width="90%"
     >
-      <v-card class="rounded-t-xl rounded-b-0 text-start">
-        <v-card-title class="d-flex align-center">
-          <v-icon class="me-1" color="#333">translate</v-icon>
-          {{ $t("translation_button.header") }} | {{ label }}
-        </v-card-title>
-        <v-card-text class="text-start">
-          <p v-if="defaultValue" class="mb-3">
-            <b>{{ $t("global.commons.default") }} :</b>
-            {{ defaultValue }}
-          </p>
-          <div class="max-widget-width mx-auto">
-            <div v-if="canAutoTranslate && defaultValue && untranslated_languages.length" class="mb-5">
-              <div class="d-flex flex-wrap align-center ga-2">
-                <v-select
-                  v-model="target_language"
-                  :items="target_languages"
-                  :label="$t('translation_button.target_language')"
-                  :disabled="busy_auto_translate || busy"
-                  class="flex-grow-1"
-                  hide-details
-                  variant="outlined"
-                />
-                <v-btn
-                  :loading="busy_auto_translate"
-                  :disabled="!untranslated_languages.includes(target_language) || busy"
+      <v-card class="b-translation-dialog rounded-t-xl rounded-b-0 text-start">
+        <header class="b-translation-dialog__header">
+          <span class="b-translation-dialog__icon"><v-icon size="20" aria-hidden="true">translate</v-icon></span>
+          <div class="b-translation-dialog__heading">
+            <h2>{{ label || getName(translationKey) }}</h2>
+            <p>
+              {{ $t("translation_button.header") }} ·
+              {{ $t("translation_button.progress", { count: filled_languages.length, total: languages.length }) }}
+            </p>
+          </div>
+        </header>
+
+        <v-card-text class="b-translation-dialog__body">
+          <!-- The default-language text every translation starts from. -->
+          <div v-if="defaultValue" class="b-translation-dialog__source">
+            <span class="b-translation-dialog__caption">
+              {{ $t("translation_button.source", { language: getLanguageName(shop_default_language) }) }}
+            </span>
+            <p>{{ defaultValue }}</p>
+          </div>
+
+          <!-- Translate all: one request fills every empty language; written text is never replaced. -->
+          <div v-if="isStringMode && canAutoTranslate && defaultValue" class="b-translation-dialog__auto">
+            <div class="b-translation-dialog__auto-text">
+              <strong>{{ $t("translation_button.auto_action") }}</strong>
+              <p>
+                {{ untranslated_languages.length ? $t("translation_button.auto_all_hint") : $t("translation_button.all_filled") }}
+                {{ $t("translation_button.auto_credit_hint") }}
+              </p>
+            </div>
+            <v-btn
+              :loading="translating_all"
+              :disabled="!untranslated_languages.length || busy || busy_auto_translate"
+              class="b-translation-dialog__auto-action"
+              color="primary"
+              prepend-icon="g_translate"
+              variant="flat"
+              @click="autoTranslateAll()"
+            >
+              {{ $t("translation_button.auto_all_action") }}
+            </v-btn>
+          </div>
+
+          <div v-if="isStringMode" class="b-translation-dialog__languages">
+            <v-text-field
+              v-for="language in languages"
+              :key="language"
+              v-model="pack[language]"
+              :label="getLanguageName(language)"
+              :readonly="translating.includes(language)"
+              class="sd-modern-underlined-field"
+              hide-details
+              persistent-placeholder
+              variant="underlined"
+            >
+              <template v-slot:append-inner>
+                <v-progress-circular
+                  v-if="translating.includes(language)"
                   color="primary"
-                  prepend-icon="g_translate"
-                  size="large"
-                  @click="autoTranslate(target_language)"
+                  indeterminate
+                  size="18"
+                  width="2"
+                  :aria-label="$t('translation_button.translate_one', { language: getLanguageName(language) })"
+                />
+                <v-icon
+                  v-else-if="pack[language]"
+                  class="b-translation-dialog__done"
+                  color="success"
+                  size="18"
+                  role="img"
+                  :aria-label="$t('translation_button.translated')"
                 >
-                  {{ $t('translation_button.auto_action') }}
+                  check_circle
+                </v-icon>
+                <!-- Translate only this language; the button lives inside its empty field. -->
+                <v-btn
+                  v-else-if="canAutoTranslate && defaultValue"
+                  :aria-label="$t('translation_button.translate_one', { language: getLanguageName(language) })"
+                  :disabled="busy || busy_auto_translate || translating_all"
+                  class="sd-modern-input-action"
+                  icon
+                  type="button"
+                  variant="text"
+                  @click="autoTranslate(language)"
+                >
+                  <v-icon>g_translate</v-icon>
+                  <v-tooltip activator="parent" content-class="sd-modern-tooltip text-start" location="top">
+                    {{ $t("translation_button.translate_one", { language: getLanguageName(language) }) }}
+                  </v-tooltip>
                 </v-btn>
-              </div>
-              <p class="mt-2">{{ $t('translation_button.auto_credit_hint') }}</p>
-            </div>
-            <div v-for="language in languages" :key="language" class="py-2">
-              <v-text-field
-                v-if="isStringMode"
-                v-model="pack[language]"
-                :label="getLanguageName(language)"
-                :readonly="busy_auto_translate && target_language === language"
-                hide-details
-                variant="outlined"
-              >
-                <template v-slot:append-inner>
-                  <v-scale-transition>
-                    <v-icon v-if="pack[language]" color="green"
-                      >check_circle
-                    </v-icon>
-                  </v-scale-transition>
-                </template>
-              </v-text-field>
-            </div>
+              </template>
+            </v-text-field>
           </div>
         </v-card-text>
 
-        <v-card-actions>
-          <div class="widget-buttons">
-            <v-btn :disabled="busy_auto_translate" size="x-large" variant="text" @click="dialog = false">
-              <v-icon start>close</v-icon>
-              {{ $t("global.actions.close") }}
-            </v-btn>
-
-            <v-btn
-              :loading="busy"
-              :disabled="busy_auto_translate"
-              color="primary"
-              size="x-large"
-              variant="elevated"
-              @click="save()"
-            >
-              <v-icon start>save</v-icon>
-              {{ $t("global.actions.save") }}
-            </v-btn>
-          </div>
+        <v-card-actions class="b-translation-dialog__actions">
+          <v-btn
+            :disabled="busy_auto_translate || translating_all"
+            class="b-translation-dialog__button"
+            prepend-icon="close"
+            variant="text"
+            @click="dialog = false"
+          >
+            {{ $t("global.actions.close") }}
+          </v-btn>
+          <v-btn
+            :loading="busy"
+            :disabled="busy_auto_translate || translating_all"
+            class="b-translation-dialog__button b-translation-dialog__save"
+            color="primary"
+            prepend-icon="save"
+            variant="flat"
+            @click="save()"
+          >
+            {{ $t("global.actions.save") }}
+          </v-btn>
         </v-card-actions>
       </v-card>
     </v-bottom-sheet>
@@ -168,9 +209,10 @@ export default {
     busy: false,
 
     pack: {},
-    target_language: null as string | null,
 
     busy_auto_translate: false,
+    translating: [] as string[], // Languages of the pending auto-translation request.
+    translating_all: false,
   }),
 
   computed: {
@@ -219,11 +261,8 @@ export default {
     untranslated_languages() {
       return this.languages.filter((language) => !this.pack[language]);
     },
-    target_languages() {
-      return this.untranslated_languages.map((language) => ({
-        title: this.getLanguageName(language),
-        value: language,
-      }));
+    filled_languages() {
+      return this.languages.filter((language) => this.pack[language]);
     },
   },
 
@@ -244,9 +283,6 @@ export default {
         });
       }
 
-      this.target_language = this.untranslated_languages.length === 1
-        ? this.untranslated_languages[0]
-        : null;
       this.dialog = true;
     },
     save() {
@@ -273,9 +309,26 @@ export default {
     },
 
     autoTranslate(language: string) {
-      if (!this.canAutoTranslate || this.busy_auto_translate || !this.untranslated_languages.includes(language)) return;
+      return this.translateLanguages([language]);
+    },
+    // One request for every empty language; AI credits pay per target language.
+    async autoTranslateAll() {
+      if (!this.canAutoTranslate || this.busy_auto_translate || this.translating_all) return;
+      this.translating_all = true;
+      try {
+        await this.translateLanguages(this.untranslated_languages);
+      } finally {
+        this.translating_all = false;
+      }
+    },
+
+    // Resolves true when translated, false when refused; text already in a field is never replaced.
+    translateLanguages(languages: string[]) {
+      languages = languages.filter((language) => this.untranslated_languages.includes(language));
+      if (!this.canAutoTranslate || this.busy_auto_translate || !languages.length) return;
 
       this.busy_auto_translate = true;
+      this.translating = languages;
       return axios
         .post(
           this.IS_VENDOR_PANEL
@@ -284,22 +337,26 @@ export default {
           {
             text: this.defaultValue,
             from_language: this.shop_default_language,
-            to_languages: [language],
+            to_languages: languages,
           },
         )
         .then(({ data }) => {
           if (data.error) {
             NotificationService.showErrorAlert(null, data.error_msg);
-          } else {
-            this.pack[language] = data.translates[language];
-            this.target_language = null;
+            return false;
           }
+          languages.forEach((language) => {
+            if (!this.pack[language] && data.translates?.[language]) this.pack[language] = data.translates[language];
+          });
+          return true;
         })
         .catch((error) => {
           NotificationService.showLaravelError(error);
+          return false;
         })
         .finally(() => {
           this.busy_auto_translate = false;
+          this.translating = [];
         });
     },
   },
@@ -333,5 +390,153 @@ export default {
   inset: 4px auto;
   inset-inline-end: 3px;
   height: auto;
+}
+
+// The sheet is teleported outside the page canvas, so it carries the modern tokens itself.
+.b-translation-dialog {
+  --sd-modern-border: rgba(var(--v-theme-on-surface), 0.09);
+  --sd-modern-muted: rgba(var(--v-theme-on-surface), 0.66);
+  --sd-modern-inset: rgba(var(--v-theme-on-surface), 0.035);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 22px 24px 4px;
+  }
+
+  &__icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 40px;
+    height: 40px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+  }
+
+  &__heading {
+    min-width: 0;
+
+    h2 {
+      margin: 0;
+      font-family: inherit;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 24px;
+      letter-spacing: -0.2px;
+      overflow-wrap: anywhere;
+    }
+
+    p {
+      margin: 2px 0 0;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 19px;
+    }
+  }
+
+  &__source {
+    padding: 12px 14px;
+    background: var(--sd-modern-inset);
+    border-radius: 12px;
+
+    p {
+      margin: 2px 0 0;
+      white-space: pre-line;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  &__caption {
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  &__auto {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin-block-start: 16px;
+    padding-block: 14px;
+    border-block: 1px solid var(--sd-modern-border);
+  }
+
+  &__auto-text {
+    flex: 1 1 260px;
+    min-width: 0;
+
+    strong {
+      font-weight: 600;
+    }
+
+    p {
+      margin: 2px 0 0;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 19px;
+    }
+  }
+
+  &__auto-action,
+  &__button {
+    min-height: 40px;
+    padding-inline: 16px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  &__languages {
+    display: grid;
+    gap: 14px;
+    margin-block-start: 14px;
+  }
+
+  // Same footprint as the 32px field action it replaces once a language has text.
+  &__done {
+    margin-inline: 7px;
+  }
+
+  &__actions {
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 24px 20px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+
+  @media (max-width: 600px) {
+    &__header {
+      padding: 18px 18px 4px;
+    }
+
+    &__auto-action {
+      flex: 1 1 100%;
+    }
+
+    &__actions {
+      padding: 12px 18px 18px;
+    }
+
+    &__save {
+      flex: 1 1 auto;
+    }
+  }
+
+  @media (max-width: 600px), (pointer: coarse) {
+    &__auto-action,
+    &__button {
+      min-height: 44px;
+    }
+  }
 }
 </style>

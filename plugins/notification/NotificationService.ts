@@ -255,7 +255,8 @@ class NotificationService {
     if (data?.error_msg) {
       // Normal laravel app level errors
       NotificationService.showErrorAlert(
-          window.$t("global.notification.error") + " " + data.code,
+          // Some errors (e.g. AI credit limits) send only a string error_code; show the HTTP status then.
+          window.$t("global.notification.error") + " " + (data.code ?? status),
           `<div class="text-start">${data.error_msg}</div>`,
       );
     } else if (data?.errors) {

@@ -88,6 +88,7 @@ function environment({ guided = true, modern = true, shop, showStepper = true } 
   });
   const window = { API: {
     POST_ADD_SHOP: () => "/isolated-api/shops",
+    PUT_EDIT_SHOP: (id) => `/isolated-api/shops/${id}`,
     GET_SHOP_CREATION_FEE: () => "/isolated-api/shop/audit",
     GET_ACTIVE_ACCOUNT_LIST: (currency) => `/isolated-api/accounts/list-active/${currency}`,
     GET_CHECK_SHOP_NAME: () => "/isolated-api/shops/name",
@@ -124,6 +125,7 @@ function environment({ guided = true, modern = true, shop, showStepper = true } 
     axios: {
       post: (url, payload) => request("POST", url, payload),
       get: (url, options) => request("GET", url, options),
+      put: (url, payload) => request("PUT", url, payload),
     },
     require: (path) => {
       if (path.endsWith(".vue")) return { default: stub(path.split("/").at(-1).replace(".vue", "")) };
@@ -778,13 +780,38 @@ test("shop settings open an overview for missing and legacy placeholder location
   }
 });
 
-test("non-Guided modern settings retain all five tabs and existing fields/upload components", async () => {
+test("non-Guided modern settings show all five sections in the settings rail with existing fields/upload components", async () => {
   const shop = { id: 41, title: "Fixture Studio", name: "fixture-studio", language: "fa",
     active: true, description: "Fixture description", icon: "fixture-logo.png", info: { phone: "+1 202 555 0142" } };
   const e = environment({ guided: false, shop }), s = e.state;
   let document = await e.renderForm();
   assert.equal(document.querySelector(".b-shop-add__steps"), null);
-  assert.equal(e.controls.get("VTab").length, 5);
+  // Settings rail: two captioned groups, one hash per section, the current one marked.
+  const rail = () => e.controls.get("VBtn").filter((btn) => btn.class?.includes("sd-modern-section-nav__item"));
+  assert.deepEqual([...document.querySelectorAll(".b-shop-add__nav-caption")].map((node) => node.textContent),
+    ["admin_shop.edit.info.nav.identity", "admin_shop.edit.info.nav.details"]);
+  assert.deepEqual(rail().map((item) => item.href), ["#title", "#name", "#images", "#description", "#contact"]);
+  assert.deepEqual(rail().map((item) => item["aria-current"] ?? null), ["location", null, null, null, null]);
+  assert.equal(document.body.textContent.includes("global.actions.back"), false);
+  assert.equal(document.body.textContent.includes("global.actions.finish"), false);
+  let focused = false;
+  Object.assign(s, { nav_open: true, $refs: { navToggle: { focus: () => { focused = true; } } } });
+  s.selectSection(4);
+  assert.deepEqual([s.step, s.nav_open, focused], [4, false, true]);
+  document = await e.renderForm();
+  assert.deepEqual(rail().map((item) => item["aria-current"] ?? null), [null, null, "location", null, null]);
+  assert.equal(document.body.textContent.includes("global.actions.finish"), false);
+  // Save keeps the current section and refreshes the search preview instead of advancing.
+  const previews = () => e.requests.filter((request) => request.url === "/isolated-api/shops/41/seo").length;
+  const previewsBeforeSave = previews();
+  s.editShop();
+  e.requests.findLast((request) => request.method === "PUT").resolve({ shop: { ...shop, title: "Saved Studio" } });
+  await settled();
+  assert.equal(s.step, 4);
+  assert.equal(shop.title, "Saved Studio");
+  assert.equal(previews(), previewsBeforeSave + 1);
+  s.step = 0;
+  await e.renderForm();
   assert.equal(e.controls.get("ULanguageInput")[0].modelValue, "fa");
   assert.equal(e.controls.get("USmartSwitch")[0].modelValue, true);
   s.step = 2;
