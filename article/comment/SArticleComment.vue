@@ -21,11 +21,12 @@
           color="#fff"
           size="38"
         >
-          <v-img :src="getUserAvatar(comment.user.id)" />
+          <v-img v-if="comment.user?.id" :src="getUserAvatar(comment.user.id)" />
+          <v-icon v-else>person</v-icon>
         </v-avatar>
 
         <div class="comment-author-info text-start">
-          <b>{{ comment.user.name }}
+          <b>{{ comment.user?.name || $t("global.commons.not_set") }}
 
             <v-chip
                 v-if="isBuyer"
@@ -315,15 +316,18 @@ export default {
       return SmartConvertTextToHtml(this.comment.reply);
     },
     editable() {
-      return this.USER() && this.USER_ID() === this.comment.user.id;
+      return (
+        this.USER() &&
+        this.comment.user?.id != null &&
+        this.USER_ID() === this.comment.user.id
+      );
     },
     canDelete() {
       // Owner of th article or Comment author
       return (
         this.USER() &&
         !this.comment.deleted_at &&
-        (this.USER_ID() === this.articleUserId ||
-          this.USER_ID() === this.comment.user.id)
+        (this.USER_ID() === this.articleUserId || this.editable)
       );
     },
 
