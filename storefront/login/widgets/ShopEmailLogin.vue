@@ -76,6 +76,13 @@
             {{ email }}
           </div>
 
+          <!-- The shop's CAPTCHA, when it protects email codes. -->
+          <s-shop-login-captcha
+            ref="captcha"
+            v-model="captcha_token"
+            action="email"
+          ></s-shop-login-captcha>
+
           <v-expand-transition>
             <div v-if="error_message_send_code" class="text-red text-start">
               <div class="py-3" v-html="error_message_send_code"></div>
@@ -134,6 +141,7 @@
           </v-btn>
           <v-btn
             v-else-if="step === 2"
+            :disabled="email_captcha_required && !captcha_token"
             :loading="busy"
             color="primary"
             size="x-large"
@@ -166,9 +174,11 @@
 import { SoundHelper } from "@selldone/core-js/helper/sound/SoundHelper";
 import GlobalRules from "@selldone/core-js/helper/rules/GlobalRules";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
+import SShopLoginCaptcha from "./SShopLoginCaptcha.vue";
 
 export default {
   name: "ShopEmailLogin",
+  components: { SShopLoginCaptcha },
   inject: ["$shop"],
   props: {
 
@@ -188,9 +198,13 @@ export default {
     step: 1,
 
     busy: false,
+    captcha_token: null as string | null,
   }),
 
   computed: {
+    email_captcha_required() {
+      return !!this.$shop.captcha?.email;
+    },
     is_valid_email() {
       return GlobalRules.ValidateEmail(this.email);
     },
@@ -212,6 +226,7 @@ export default {
       this.step = 1;
       this.email = this.predefine_email;
       this.otp = "";
+      this.captcha_token = null;
 
       this.dialog = true;
     },
@@ -221,7 +236,7 @@ export default {
       this.error_message_send_code = null;
 
       window.$storefront.auth.email
-        .requestOtp(this.email)
+        .requestOtp(this.email, this.captcha_token)
         .then(({ success }) => {
           this.step = 3;
         })
@@ -233,6 +248,9 @@ export default {
 
         .finally(() => {
           this.busy = false;
+          // Each CAPTCHA token works once.
+          this.$refs.captcha?.reset();
+          this.captcha_token = null;
         });
     },
 

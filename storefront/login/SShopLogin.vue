@@ -64,11 +64,7 @@
           @close="tel_f = false"
           @open="tel_f = true"
           @country-changed="(val) => (country = val)"
-          @keypress.enter="
-            country && phone && phone.length >= 7
-              ? requestSendCode()
-              : undefined
-          "
+          @keypress.enter="can_request_code ? requestSendCode() : undefined"
         ></u-tel-input>
 
         <v-expand-transition>
@@ -77,10 +73,17 @@
           </div>
         </v-expand-transition>
 
+        <!-- The shop's CAPTCHA, when it protects SMS codes. -->
+        <s-shop-login-captcha
+          ref="captcha"
+          v-model="captcha_token"
+          action="sms"
+        ></s-shop-login-captcha>
+
         <div class="widget-buttons">
           <v-btn
-            :class="{ disabled: !country || !phone || phone.length < 7 }"
-            :disabled="!country || !phone || phone.length < 7"
+            :class="{ disabled: !can_request_code }"
+            :disabled="!can_request_code"
             :loading="busy_login"
             class="my-3 -btn tnt fadeIn delay_100"
             color="#0061e0"
@@ -138,7 +141,7 @@
               class="tnt"
               color="#0061e0"
               variant="plain"
-              @click.stop="requestSendCode()"
+              @click.stop="resendCode()"
               >{{ $t("global.actions.resend_code") }}
             </v-btn>
           </v-expand-transition>
@@ -442,6 +445,7 @@ import UCountDown from "../../ui/count-down/UCountDown.vue";
 import { SetupService } from "@selldone/core-js/server/SetupService";
 
 import ShopEmailLogin from "../../storefront/login/widgets/ShopEmailLogin.vue";
+import SShopLoginCaptcha from "../../storefront/login/widgets/SShopLoginCaptcha.vue";
 import { Customer } from "@selldone/core-js/models/shop/customer/customer.model";
 import { XapiAuthSMSVerifyOtpTypes } from "@selldone/sdk-storefront";
 import { defineAsyncComponent } from "vue";
@@ -458,6 +462,7 @@ export default {
       () => import("@selldone/components-vue/ui/tel-input/UTelInput.vue"),
     ),
     ShopEmailLogin,
+    SShopLoginCaptcha,
     UCountDown,
   },
   inject: ["$shop"],
@@ -498,6 +503,7 @@ export default {
       tel_f: false,
       no_email_mode: false,
       after_login: false,
+      captcha_token: null as string | null,
     };
   },
   computed: {
@@ -514,6 +520,17 @@ export default {
     },
     defaultCountry() {
       return SetupService.DefaultCountry();
+    },
+    sms_captcha_required() {
+      return !!this.$shop.captcha?.sms;
+    },
+    can_request_code() {
+      return (
+        !!this.country &&
+        !!this.phone &&
+        this.phone.length >= 7 &&
+        (!this.sms_captcha_required || !!this.captcha_token)
+      );
     },
     disabled_fast_buttons() {
       return !!this.busy_redirect;
@@ -562,7 +579,12 @@ export default {
       this.busy_login = true;
 
       window.$storefront.auth.sms
-        .requestOTP(this.country.dialCode, this.country.iso2, this.phone)
+        .requestOTP(
+          this.country.dialCode,
+          this.country.iso2,
+          this.phone,
+          this.captcha_token,
+        )
         .then((data) => {
           this.method = "verify";
           this.phone_number = data.phone;
@@ -576,7 +598,19 @@ export default {
         })
         .finally(() => {
           this.busy_login = false;
+          // Each CAPTCHA token works once.
+          this.$refs.captcha?.reset();
+          this.captcha_token = null;
         });
+    },
+
+    // A new code needs a new CAPTCHA token: go back to the phone step to solve it.
+    resendCode() {
+      if (this.sms_captcha_required) {
+        this.method = "request";
+        return;
+      }
+      this.requestSendCode();
     },
 
     loginVerify() {
@@ -691,6 +725,7 @@ export default {
       this.password = null;
       this.password_show = false;
       this.after_login = false;
+      this.captcha_token = null;
     },
   },
 };
