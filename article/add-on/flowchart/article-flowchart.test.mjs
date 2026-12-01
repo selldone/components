@@ -423,6 +423,10 @@ test("deep decision flows become a top-down tree with exits beside the question 
     ["correct", 1, 1],
     ["approve", 0, 2],
   ], "A step that loops back sits beside its check; the main path continues down.");
+  assert.equal(flowHelpers.sideLabelRoom({ ...retry, layout: "tree" }, retryTree), 144,
+    "The tree's column gap fits its longest label between row neighbours (Corrected details).");
+  assert.equal(flowHelpers.sideLabelRoom(decisions, layout), 57);
+  assert.equal(flowHelpers.sideLabelRoom(retry, flowHelpers.layoutFlow(retry)), 0, "Other layouts keep their gaps.");
   const parallel = flowHelpers.layoutFlow({
     ...flowHelpers.normalizeDocFlow(samples.find((sample) => sample.id === "parallel").flowchart),
     layout: "tree",

@@ -41,6 +41,7 @@
             '--doc-flow-step': `${steps[blockIndex]}s`,
             '--doc-flow-gutter': `${stageGutter(blockIndex)}px`,
             '--doc-flow-gap-extra': `${(layouts[blockIndex].stacked || 0) * 28}px`,
+            '--doc-flow-label-room': `${labelRoom(blockIndex)}px`,
           }"
         >
           <slot
@@ -250,6 +251,7 @@ import {
   narrowThreshold,
   compactRailColumns,
   motionStep,
+  sideLabelRoom,
   type ApiDocFlowBlock,
   type ApiDocFlowBox,
   type ApiDocFlowLayout,
@@ -502,6 +504,11 @@ export default defineComponent({
       const layout = this.layouts[index];
       return layout ? laneGutter(layout) : 0;
     },
+    /** Trees widen their column gap so a label between row neighbours never covers a tile. */
+    labelRoom(index: number): number {
+      const layout = this.layouts[index];
+      return layout ? sideLabelRoom(this.content[index], layout) : 0;
+    },
     measure() {
       this.content.forEach((block, index) => {
         if (block.type !== "flow") return;
@@ -684,7 +691,7 @@ export default defineComponent({
   &__stage--tree {
     grid-template-columns: repeat(var(--doc-flow-columns, 1), minmax(0, 300px));
     justify-content: center;
-    column-gap: clamp(48px, 10%, 88px);
+    column-gap: max(clamp(48px, 10%, 88px), var(--doc-flow-label-room, 0px));
     row-gap: calc(40px + var(--doc-flow-gap-extra, 0px));
   }
   &__stage--tree &__tile {

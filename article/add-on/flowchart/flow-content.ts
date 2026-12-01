@@ -430,6 +430,32 @@ function tree(block: ApiDocFlowBlock): ApiDocFlowLayout {
   };
 }
 
+/**
+ * Column gap a tree needs so the label of a link between row neighbours fits between the tiles: an 11px pill
+ * estimated per character plus its padding, capped so tiles keep readable widths. 0 for other layouts.
+ * The static Blog renderer (ArticleFlowchartSvg::labelRoom) uses the same estimate.
+ */
+export function sideLabelRoom(
+  block: ApiDocFlowBlock,
+  layout: ApiDocFlowLayout,
+): number {
+  if (layout.kind !== "tree") return 0;
+  const cell = new Map(layout.cells.map((item) => [item.id, item]));
+  const longest = Math.max(
+    0,
+    ...block.edges
+      .filter(
+        (edge) =>
+          edge.label &&
+          cell.get(edge.from)!.row === cell.get(edge.to)!.row &&
+          Math.abs(cell.get(edge.from)!.column - cell.get(edge.to)!.column) ===
+            1,
+      )
+      .map((edge) => Array.from(edge.label).length),
+  );
+  return longest ? Math.min(180, Math.ceil(longest * 6.2 + 38)) : 0;
+}
+
 /** Horizontal room a narrow stage reserves at its inline end for the bypass lanes of a layout. */
 export function laneGutter(layout: ApiDocFlowLayout): number {
   return layout.lanes ? LANE_INSET + layout.lanes * LANE_WIDTH : 0;
@@ -509,7 +535,10 @@ export function narrowThreshold(
   const layout = layoutFlow(block, false, preferredRailColumns);
   const columns = layout.columns;
   const tile = compact ? COMPACT_TILE : MIN_TILE;
-  const gap = compact ? COMPACT_GAP : MIN_GAP;
+  const gap = Math.max(
+    compact ? COMPACT_GAP : MIN_GAP,
+    sideLabelRoom(block, layout),
+  );
   return (
     Math.max(
       NARROW_STAGE,
