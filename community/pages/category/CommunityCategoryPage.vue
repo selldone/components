@@ -13,21 +13,99 @@
   -->
 
 <template>
-  <v-container class="--add-extra-top-header">
+  <div
+    :class="
+      modern ? 'c-community-category' : 'v-container --add-extra-top-header'
+    "
+  >
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Breadcrumb ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
     <c-breadcrumb
       v-model:show-edit="show_edit"
       v-model:show-report="show_report"
       :category="category"
+      :class="{ 'mb-6 breadcrumb-max-w': !modern }"
       :community="community"
+      :insights-days="insightsDays"
+      :modern="modern"
       :shop="shop"
-      class="mb-6 breadcrumb-max-w"
       has-edit
       has-report
+      @update:insights-days="(d) => $emit('update:insightsDays', d)"
     ></c-breadcrumb>
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Title ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-    <v-expand-transition>
+    <section v-if="modern" class="c-modern-hero -soft">
+      <div class="c-modern-wrap c-community-category__mast">
+        <div class="c-community-category__intro">
+          <p class="c-modern-eyebrow">
+            <span>{{ $t("community.page.category") }}</span>
+            <span class="-line"></span>
+            <b>{{ community.title }}</b>
+          </p>
+          <h1 class="c-modern-heading" dir="auto">{{ category.title }}</h1>
+          <p v-if="category.desc" class="c-modern-lead" dir="auto">
+            {{ category.desc }}
+          </p>
+          <div v-if="category.total_topics != null" class="c-modern-facts">
+            <span
+              ><i aria-hidden="true" class="c-ms -s18">topic</i
+              ><b>{{ numeralFormat(category.total_topics, "0,0") }}</b>
+              {{ $t("community.page.facts_topics") }}</span
+            >
+            <span v-if="category.total_posts != null"
+              ><i aria-hidden="true" class="c-ms -s18">article</i
+              ><b>{{ numeralFormat(category.total_posts, "0,0") }}</b>
+              {{ $t("community.page.facts_posts") }}</span
+            >
+            <span v-if="category.total_comments != null"
+              ><i aria-hidden="true" class="c-ms -s18">chat_bubble</i
+              ><b>{{ numeralFormat(category.total_comments, "0,0") }}</b>
+              {{ $t("community.page.facts_comments") }}</span
+            >
+          </div>
+          <div
+            v-if="can_add_topic || access.cross || show_login_cta"
+            class="c-modern-actions"
+          >
+            <v-btn
+              v-if="can_add_topic"
+              class="c-modern-btn -primary"
+              color="#4f46e5"
+              variant="flat"
+              @click="showAddTopic()"
+              ><i aria-hidden="true" class="c-ms">add</i
+              >{{ $t("community.topic.add_topic") }}
+            </v-btn>
+            <v-btn
+              v-if="access.cross"
+              :class="{ '-active': show_cross }"
+              class="c-modern-btn -outline"
+              variant="flat"
+              @click="showCrossTopic()"
+              ><i aria-hidden="true" class="c-ms">alt_route</i
+              >{{ $t("community.topic.add_cross") }}
+            </v-btn>
+            <v-btn
+              v-if="show_login_cta"
+              class="c-modern-btn -primary"
+              color="#4f46e5"
+              variant="flat"
+              @click="NeedLogin()"
+              ><i aria-hidden="true" class="c-ms">login</i
+              >{{ $t("global.actions.login_now") }}
+            </v-btn>
+          </div>
+        </div>
+        <div v-if="category.image" class="c-community-category__cover">
+          <c-image-view
+            :aspect-ratio="4 / 3"
+            :src="getShopImagePath(category.image)"
+            width="100%"
+          ></c-image-view>
+        </div>
+      </div>
+    </section>
+    <v-expand-transition v-else>
       <div v-if="!show_edit && !show_report" class="c-max-w">
         <h1 class="mx-2 fadeIn">{{ category.title }}</h1>
         <p class="mx-2 fadeIn delay_200 mb-3">
@@ -48,7 +126,21 @@
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Report ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
     <v-expand-transition>
-      <div v-if="show_report">
+      <community-insights-section
+        v-if="modern && show_report"
+        :days="insightsDays"
+        :subtitle="category.title"
+        :title="$t('community.page.category_insights')"
+      >
+        <c-category-analytics
+          :category-id="category.id"
+          :community="community"
+          :period-days="insightsDays"
+          modern
+          @busy="(v) => $emit('busy', v)"
+        ></c-category-analytics>
+      </community-insights-section>
+      <div v-else-if="show_report">
         <c-category-analytics
           :category-id="category.id"
           :community="community"
@@ -59,98 +151,110 @@
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Edit ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
     <v-expand-transition>
-      <div v-if="show_edit" class="c-max-w">
-        <c-category-edit
-          ref="editor"
-          v-model:category="category"
-          :class="{ 'pointer-event-none': !access.admin }"
-          :community="community"
-          @update:category="
-            (cat) => {
-              show_edit = false;
-              AddOrUpdateItemByID(categories, cat);
-            }
-          "
-        ></c-category-edit>
-
-        <s-widget-buttons v-if="access.admin" auto-fixed-position>
-          <v-btn
-            :loading="busy_edit"
-            color="primary"
-            size="x-large"
-            variant="elevated"
-            @click="
-              $refs.editor.save((val) => {
-                busy_edit = val;
-              })
+      <component
+        :is="modern ? 'community-panel-section' : 'div'"
+        v-if="show_edit"
+        v-bind="
+          modern
+            ? {
+                title: $t('community.page.edit_category'),
+                icon: 'edit',
+                card: true,
+              }
+            : { class: 'c-max-w' }
+        "
+        @close="show_edit = false"
+      >
+        <div>
+          <c-category-edit
+            ref="editor"
+            v-model:category="category"
+            :class="{ 'pointer-event-none': !access.admin }"
+            :community="community"
+            :modern="modern"
+            @update:category="
+              (cat) => {
+                show_edit = false;
+                AddOrUpdateItemByID(categories, cat);
+              }
             "
-          >
-            <v-icon start>save</v-icon>
-            {{ $t("global.actions.save") }}
-          </v-btn>
-        </s-widget-buttons>
+          ></c-category-edit>
 
-        <div class="text-end py-5">
-          <v-btn
-            class="m-2"
-            color="red"
-            variant="text"
-            @click="show_critic = !show_critic"
-          >
-            <v-icon class="me-1" size="small">warning</v-icon>
-            {{ $t("global.commons.critical_zone") }}
-          </v-btn>
-        </div>
-        <v-expand-transition>
-          <div v-if="show_critic">
-            <div class="widget-box mb-5">
-              <h2>
-                <v-icon class="me-1" size="small">warning</v-icon>
-                {{ $t("global.commons.critical_zone") }}
-              </h2>
-              <v-list-subheader>
-                {{ $t("community.category.remove_msg") }}
-              </v-list-subheader>
+          <s-widget-buttons v-if="access.admin" auto-fixed-position>
+            <v-btn
+              :loading="busy_edit"
+              color="primary"
+              size="x-large"
+              variant="elevated"
+              @click="
+                $refs.editor.save((val) => {
+                  busy_edit = val;
+                })
+              "
+            >
+              <v-icon start>save</v-icon>
+              {{ $t("global.actions.save") }}
+            </v-btn>
+          </s-widget-buttons>
 
-              <u-smart-verify
-                v-model="check_delete"
-                :true-description="
-                  $t('community.category.delete_dialog.message')
-                "
-                class="my-3"
-                color="red"
-                false-gray
-                true-title="Verify delete category"
-              >
-              </u-smart-verify>
+          <div class="text-end py-5">
+            <v-btn
+              class="m-2"
+              color="red"
+              variant="text"
+              @click="show_critic = !show_critic"
+            >
+              <v-icon class="me-1" size="small">warning</v-icon>
+              {{ $t("global.commons.critical_zone") }}
+            </v-btn>
+          </div>
+          <v-expand-transition>
+            <div v-if="show_critic">
+              <div class="widget-box mb-5">
+                <h2>
+                  <v-icon class="me-1" size="small">warning</v-icon>
+                  {{ $t("global.commons.critical_zone") }}
+                </h2>
+                <v-list-subheader>
+                  {{ $t("community.category.remove_msg") }}
+                </v-list-subheader>
 
-              <div class="widget-buttons">
-                <v-btn
-                  :class="{ disabled: !check_delete }"
-                  :loading="busy_delete"
+                <u-smart-verify
+                  v-model="check_delete"
+                  :true-description="
+                    $t('community.category.delete_dialog.message')
+                  "
+                  class="my-3"
                   color="red"
-                  size="x-large"
-                  variant="flat"
-                  @click="removeCategory()"
+                  false-gray
+                  true-title="Verify delete category"
                 >
-                  <v-icon class="me-1">delete</v-icon>
-                  {{ $t("global.actions.delete") }}
-                </v-btn>
+                </u-smart-verify>
+
+                <div class="widget-buttons">
+                  <v-btn
+                    :class="{ disabled: !check_delete }"
+                    :loading="busy_delete"
+                    color="red"
+                    size="x-large"
+                    variant="flat"
+                    @click="removeCategory()"
+                  >
+                    <v-icon class="me-1">delete</v-icon>
+                    {{ $t("global.actions.delete") }}
+                  </v-btn>
+                </div>
               </div>
             </div>
-          </div>
-        </v-expand-transition>
-      </div>
+          </v-expand-transition>
+        </div>
+      </component>
     </v-expand-transition>
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Add topic ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
-    <template
-      v-if="
-        access.topic && (!category.restrict || access.admin || access.moderator)
-      "
-    >
-      <div class="c-container -force-rounded p-3">
+    <template v-if="can_add_topic">
+      <div v-if="!modern" class="c-container -force-rounded p-3">
         <div
           :class="{ '-hover': !show_new_post }"
           class="c-widget d-flex text-black pp usn"
@@ -187,9 +291,23 @@
       </div>
 
       <v-expand-transition>
-        <div v-show="show_new_post && !show_report" class="c-max-w">
+        <component
+          :is="modern ? 'community-panel-section' : 'div'"
+          v-show="show_new_post && (modern || !show_report)"
+          v-bind="
+            modern
+              ? {
+                  title: $t('community.topic.add_topic'),
+                  subtitle: $t('community.topic.add_topic_desc'),
+                  icon: 'add_comment',
+                }
+              : { class: 'c-max-w' }
+          "
+          @close="show_new_post = false"
+        >
           <c-post-editor
             :category="category"
+            :class="{ 'c-modern-embedded': modern }"
             :community="community"
             topic-mode
             @add:topic="
@@ -206,13 +324,13 @@
                 })
             "
           ></c-post-editor>
-        </div>
+        </component>
       </v-expand-transition>
     </template>
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Show login to create topic! ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
     <div
-      v-else-if="!USER() && !category.restrict && category.stage !== 'PUBLIC'"
+      v-else-if="!modern && show_login_cta"
       class="d-flex flex-column mx-auto c-max-w p-3 mb-6"
     >
       <v-btn
@@ -235,7 +353,7 @@
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Cross topic ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
     <template v-if="access.cross">
-      <div class="c-container -force-rounded p-3">
+      <div v-if="!modern" class="c-container -force-rounded p-3">
         <div
           :class="{ '-hover': !show_cross }"
           class="c-widget d-flex text-black pp usn"
@@ -265,7 +383,16 @@
       </div>
 
       <v-expand-transition>
-        <div v-if="show_cross">
+        <component
+          :is="modern ? 'community-panel-section' : 'div'"
+          v-if="show_cross"
+          v-bind="
+            modern
+              ? { title: $t('community.topic.add_cross'), icon: 'alt_route' }
+              : {}
+          "
+          @close="show_cross = false"
+        >
           <div class="c-container -force-rounded p-3">
             <div class="c-widget p-3">
               <p class="mb-3">
@@ -331,11 +458,136 @@
               </s-widget-buttons>
             </div>
           </div>
-        </div>
+        </component>
       </v-expand-transition>
     </template>
 
-    <v-container class="c-max-w">
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Topics (modern) ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <section v-if="modern" class="c-modern-band">
+      <div class="c-modern-wrap c-community-category__layout">
+        <div class="c-community-category__main">
+          <nav
+            :aria-label="$t('community.commons.categories')"
+            class="c-community-category__rail"
+          >
+            <router-link
+              v-for="item in categories"
+              :key="item.id"
+              :class="{ '-current': item.id === category.id }"
+              :to="{
+                name: window.$community.routes.COMMUNITY_CATEGORY_PAGE,
+                params: {
+                  category_id: item.id,
+                  category_slug: Slugify.apply(item.title),
+                },
+              }"
+              >{{ item.title }}</router-link
+            >
+          </nav>
+
+          <p class="c-community-category__note">
+            <i aria-hidden="true" class="c-ms">{{
+              can_add_topic ? "info" : "lock"
+            }}</i>
+            <span>{{
+              can_add_topic
+                ? $t("community.topic.add_topic_desc")
+                : $t("community.page.topics_restricted")
+            }}</span>
+          </p>
+
+          <div class="c-community-category__list-head">
+            <h2>{{ $t("community.commons.topics") }}</h2>
+            <span>{{ $t("community.page.latest_activity") }}</span>
+          </div>
+
+          <div class="c-community-category__list">
+            <community-topic-card
+              v-for="(topic, i) in topics"
+              :key="topic.id"
+              :community="community"
+              :show-report="show_report"
+              :style="{ 'animation-delay': 50 * (i % itemsPerPage) + 'ms' }"
+              :topic="topic"
+              class="fadeInUp"
+              modern
+            ></community-topic-card>
+          </div>
+
+          <p v-if="!busy && !topics.length" class="c-community-category__empty">
+            {{ $t("community.page.no_topics") }}
+          </p>
+
+          <!-- Auto load more -->
+          <div
+            v-if="has_more"
+            v-intersect.quiet="
+              (isIntersecting) => {
+                if (isIntersecting) fetchTopics(page + 1);
+              }
+            "
+            class="c-community-category__more"
+          >
+            <u-loading-ellipsis v-if="busy" css-mode light></u-loading-ellipsis>
+          </div>
+        </div>
+
+        <aside class="c-community-category__side">
+          <div class="c-modern-pane">
+            <h3>{{ $t("community.page.posting_here") }}</h3>
+            <div class="c-modern-pane__row">
+              <span>{{ $t("community.page.start_topics") }}</span>
+              <b>{{
+                category.restrict
+                  ? $t("community.topic.admins_moderators")
+                  : stage_level
+                    ? $t(stage_level.name)
+                    : "-"
+              }}</b>
+            </div>
+            <div v-if="category.cross != null" class="c-modern-pane__row">
+              <span>{{ $t("community.page.cross_topics") }}</span>
+              <b>{{
+                category.cross
+                  ? $t("community.page.allowed")
+                  : $t("community.page.not_allowed")
+              }}</b>
+            </div>
+          </div>
+
+          <nav
+            :aria-label="$t('community.commons.categories')"
+            class="c-modern-pane c-community-category__nav"
+          >
+            <h3>{{ $t("community.commons.categories") }}</h3>
+            <router-link
+              v-for="item in categories"
+              :key="item.id"
+              :class="{ '-current': item.id === category.id }"
+              :to="{
+                name: window.$community.routes.COMMUNITY_CATEGORY_PAGE,
+                params: {
+                  category_id: item.id,
+                  category_slug: Slugify.apply(item.title),
+                },
+              }"
+            >
+              <v-avatar rounded="lg" size="28">
+                <v-img
+                  v-if="item.image"
+                  :src="getShopImagePath(item.image)"
+                  cover
+                ></v-img>
+                <i v-else aria-hidden="true" class="c-ms -s16">folder_open</i>
+              </v-avatar>
+              <span>{{ item.title }}</span>
+            </router-link>
+          </nav>
+        </aside>
+      </div>
+    </section>
+
+    <v-container v-else class="c-max-w">
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Topics ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
       <v-row align="start" justify="center">
@@ -367,7 +619,7 @@
         </v-col>
       </v-row>
     </v-container>
-  </v-container>
+  </div>
 </template>
 
 <script lang="ts">
@@ -385,12 +637,16 @@ import { Community } from "@selldone/core-js";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import AuthMixin from "@selldone/components-vue/mixin/auth/AuthMixin.ts";
 import { Slugify } from "@selldone/core-js/utils/slugify/slugify.ts";
+import CommunityInsightsSection from "../../statistics/CommunityInsightsSection.vue";
+import CommunityPanelSection from "../../layout/CommunityPanelSection.vue";
 
 export default {
   name: "CommunityCategoryPage",
   mixins: [AuthMixin],
 
   components: {
+    CommunityPanelSection,
+    CommunityInsightsSection,
     ULoadingEllipsis,
     SWidgetButtons,
     USmartVerify,
@@ -410,6 +666,16 @@ export default {
     categories: {
       required: true,
       type: Array,
+    },
+
+    /** Modern official design (set by CLayout). */
+    modern: Boolean,
+    /** Modern: admin Insights switch kept by CLayout across pages. */
+    insights: Boolean,
+    /** Modern: Insights period in days (kept by CLayout). */
+    insightsDays: {
+      type: Number,
+      default: 7,
     },
   },
 
@@ -464,8 +730,25 @@ export default {
     access() {
       return this.community.access;
     },
+    can_add_topic() {
+      return (
+        this.access.topic &&
+        (!this.category.restrict || this.access.admin || this.access.moderator)
+      );
+    },
+    show_login_cta() {
+      return (
+        !this.can_add_topic &&
+        !this.USER() &&
+        !this.category.restrict &&
+        this.category.stage !== "PUBLIC"
+      );
+    },
   },
   watch: {
+    show_report(value) {
+      if (this.modern) this.$emit("update:insights", value);
+    },
     "$route.query"(query) {
       // Set page by query if exist:
       this.page = parseInt(this.$route.query.page ? this.$route.query.page : 1);
@@ -483,6 +766,8 @@ export default {
     );
 
     this.search = this.$route.query.search ? this.$route.query.search : "";
+
+    if (this.modern && this.access.admin) this.show_report = this.insights;
 
     this.fetchTopics(1);
   },
@@ -676,4 +961,187 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+// ━━━━━━━━━━━━━━━━━━ Modern ━━━━━━━━━━━━━━━━━━
+.c-community-category__mast {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 380px);
+  align-items: center;
+  gap: 48px;
+
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+.c-community-category__cover {
+  padding: 8px;
+  border-radius: 26px;
+  background: #fff;
+  box-shadow:
+    0 24px 50px -26px rgba(18, 16, 42, 0.4),
+    0 0 0 1px var(--cm-line-2);
+
+  :deep(.v-img) {
+    border-radius: 20px;
+  }
+
+  @media (max-width: 960px) {
+    display: none;
+  }
+}
+
+.c-community-category__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  gap: 44px;
+
+  @media (max-width: 1024px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.c-community-category__main {
+  min-width: 0;
+}
+
+// Phone and tablet: categories as a horizontal rail (the side panel is hidden).
+.c-community-category__rail {
+  display: none;
+  gap: 8px;
+  margin-bottom: 18px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+
+  a {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: 36px;
+    padding-inline: 14px;
+    border: 1px solid var(--cm-line);
+    border-radius: 999px;
+    color: var(--cm-ink-2);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+
+    &.-current {
+      border-color: var(--cm-indigo-line);
+      background: var(--cm-indigo-soft);
+      color: var(--cm-indigo);
+    }
+  }
+
+  @media (max-width: 1024px) {
+    display: flex;
+  }
+}
+
+.c-community-category__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 22px;
+  padding: 12px 14px;
+  border: 1px solid var(--cm-line-2);
+  border-radius: 14px;
+  background: var(--cm-band);
+  color: var(--cm-ink-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+
+  .c-ms {
+    color: var(--cm-ink-2);
+  }
+}
+
+.c-community-category__list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px 14px;
+  color: var(--cm-muted);
+  font-size: 13px;
+
+  h2 {
+    margin: 0;
+    color: var(--cm-ink);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+}
+
+.c-community-category__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.c-community-category__empty {
+  padding: 32px 16px;
+  color: var(--cm-muted);
+  text-align: center;
+}
+
+.c-community-category__more {
+  min-height: 30vh;
+}
+
+.c-community-category__side {
+  position: sticky;
+  top: calc(var(--cm-header) + 80px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  @media (max-width: 1024px) {
+    display: none;
+  }
+}
+
+.c-community-category__nav {
+  a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-inline: -10px;
+    padding: 7px 10px;
+    border-radius: 10px;
+    color: var(--cm-ink-2);
+    font-size: 14px;
+    text-decoration: none;
+
+    .v-avatar {
+      background: var(--cm-cloud);
+      color: var(--cm-ink-2);
+    }
+
+    span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &:hover {
+      background: var(--cm-cloud);
+      color: var(--cm-ink);
+    }
+
+    &.-current {
+      background: var(--cm-indigo-soft);
+      color: var(--cm-indigo);
+      font-weight: 600;
+    }
+  }
+}
+
+.v-locale--is-rtl .c-community-category__list-head h2 {
+  letter-spacing: 0;
+}
+</style>

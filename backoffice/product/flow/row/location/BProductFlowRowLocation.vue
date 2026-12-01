@@ -48,7 +48,7 @@
       </v-list-item-subtitle>
 
       <v-chip
-        v-for="(zips, country) in locations"
+        v-for="country in countries"
         :key="country"
         class="ma-1"
         :color="modern ? undefined : '#fafafa'"
@@ -71,7 +71,12 @@
           :max-width="modern ? undefined : 360"
           :location="modern ? 'top' : 'bottom'"
         >
-          {{ modern ? $t('b_product_dashboard.flow.available_in', { locations: zips.join(', ') }) : `Available in ${zips.join(", ")}` }}
+          <div v-if="locations?.[country]">
+            {{ $t('b_product_dashboard.flow.available_in', { locations: locations[country].join(', ') }) }}
+          </div>
+          <div v-if="ruleCounts[country]">
+            {{ $t("product_location_restrictions.rules.count", { count: ruleCounts[country] }) }}
+          </div>
 
           <div v-if="!isValidLocation(country)" class="mt-2">
             <v-icon
@@ -154,7 +159,15 @@ export default {
       return this.$product.locations;
     },
     locations_count() {
-      return this.locations && Object.values(this.locations).length;
+      return this.countries.length;
+    },
+    countries() {
+      return [...new Set([...Object.keys(this.locations || {}), ...Object.keys(this.ruleCounts)])];
+    },
+    ruleCounts() {
+      const counts = {};
+      for (const { country } of this.$product.location_rules || []) counts[country] = (counts[country] || 0) + 1;
+      return counts;
     },
   },
 

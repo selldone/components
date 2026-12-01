@@ -58,7 +58,7 @@
       <!-- Where this product can be bought: its own rule, the store default or everywhere. -->
       <div class="b-product-info-refined__locations">
         <span class="b-product-info-refined__identity"><v-icon size="16" aria-hidden="true">mode_of_travel</v-icon>{{ $t('b_product_inventory.locations.title') }}</span>
-        <b-product-locations-summary :locations="product.locations" :countries="shop?.countries" />
+        <b-product-locations-summary :locations="product.locations" :rules="product.location_rules || []" :countries="shop?.countries" />
         <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#locations' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small b-product-info-refined__row-edit" append-icon="arrow_forward">{{ $t('global.actions.edit') }}</v-btn>
       </div>
 

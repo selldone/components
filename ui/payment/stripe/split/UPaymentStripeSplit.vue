@@ -199,12 +199,12 @@ export default {
         };
 
         const elements = stripe.elements({ appearance });
+        // Let Stripe choose which installment plans to show from the account's payment settings.
         const options = {
           amount: Math.round(
             this.price * (zeroDecimalCurrencies.includes(currency) ? 1 : 100),
           ),
           currency: currency,
-          paymentMethodTypes: ["klarna", "afterpay_clearpay", "affirm"],
           // the country that the end-buyer is in
           countryCode: this.country_code,
         };

@@ -31,9 +31,9 @@
         <div class="b-product-locations__heading">
           <b-product-edit-info-icon name="MapPin" />
           <h2>{{ $t("b_product_inventory.locations.title") }}</h2>
-          <!-- Add country sits under the list (or in the empty state); the heading keeps the profile menu. -->
+          <!-- Profiles and "Use store locations" live in this menu (vendors get only the latter). -->
           <u-smart-menu
-            v-if="locations && !IS_VENDOR_PANEL"
+            v-if="location_menu_items.length"
             :items="location_menu_items"
             class="b-product-locations__menu"
           />
@@ -42,23 +42,60 @@
           {{ $t("b_product_inventory.locations.subtitle") }}
         </p>
       </header>
-      <!-- Where the draft sells: the product rule, the store default or everywhere. -->
-      <div v-if="modern" class="b-product-locations__summary">
-        <b-product-locations-summary
-          :locations="locations"
-          :countries="shop.countries"
-          :limit="8"
-        />
-        <v-btn
-          v-if="!locations && !IS_VENDOR_PANEL"
-          :to="{ name: 'BPageShopSettingLocations' }"
-          variant="text"
-          color="primary"
-          class="sd-modern-button sd-modern-button--small"
-          append-icon="arrow_forward"
-          >{{ $t("product_flow.location.shop_locations") }}</v-btn
-        >
-      </div>
+      <!-- Which source decides where the draft sells: the store's locations until the product has its own rules. -->
+      <section
+        v-if="modern"
+        class="b-product-locations__source"
+        :aria-label="$t('product_location_restrictions.source.title')"
+      >
+        <p class="sd-modern-eyebrow">
+          {{ $t("product_location_restrictions.source.title") }}
+        </p>
+        <ul class="b-product-locations__sources">
+          <li
+            v-for="option in source_options"
+            :key="option.value"
+            class="b-product-locations__source-option"
+            :class="{
+              'b-product-locations__source-option--current':
+                option.value === location_source,
+            }"
+            :aria-current="option.value === location_source ? 'true' : undefined"
+          >
+            <v-icon size="20" aria-hidden="true">{{ option.icon }}</v-icon>
+            <div>
+              <strong>{{ $t(`product_location_restrictions.source.${option.value}`) }}</strong>
+              <span>{{ $t(`product_location_restrictions.source.${option.value}_hint`) }}</span>
+            </div>
+            <span
+              v-if="option.value === location_source"
+              class="sd-modern-status sd-modern-status--plain"
+            >
+              <i class="sd-modern-status__dot sd-modern-status__dot--success" aria-hidden="true" />
+              {{ $t("product_location_restrictions.source.in_use") }}
+            </span>
+          </li>
+        </ul>
+        <div class="b-product-locations__summary">
+          <p>{{ $t(`product_location_restrictions.source.${location_source_text}`) }}</p>
+          <!-- An empty exact-code list does not restrict sales (the checkout treats it as no list). -->
+          <b-product-locations-summary
+            :locations="has_countries ? locations : null"
+            :rules="location_rules"
+            :countries="shop.countries"
+            :limit="8"
+          />
+          <v-btn
+            v-if="location_source === 'store' && !IS_VENDOR_PANEL"
+            :to="{ name: 'BPageShopSettingLocations' }"
+            variant="text"
+            color="primary"
+            class="sd-modern-button sd-modern-button--small sd-modern-button--inline"
+            append-icon="arrow_forward"
+            >{{ $t("product_flow.location.shop_locations") }}</v-btn
+          >
+        </div>
+      </section>
       <div class="b-product-locations__details">
         <u-widget-header
           v-if="!modern"
@@ -71,18 +108,93 @@
         >
           <template v-slot:actions>
             <u-smart-menu
-              v-if="locations && !IS_VENDOR_PANEL"
+              v-if="!IS_VENDOR_PANEL"
               :items="location_menu_items"
               class="ms-2"
             >
             </u-smart-menu>
           </template>
         </u-widget-header>
-        <v-list-subheader>
-          {{ $t("product_location_restrictions.subtitle") }}
-        </v-list-subheader>
+        <b-product-location-rules
+          :key="product.id"
+          :model-value="location_rules"
+          :countries="shop.countries"
+          :exact-codes="has_countries"
+          :disabled="busy_save || busy_save_profile"
+          @update:model-value="updateLocationRules"
+        >
+          <!-- A saved profile is the other way to start (the ⋮ menu is hidden in the vendor panel). -->
+          <template v-if="modern" #empty-actions>
+            <v-btn
+              :disabled="busy_save || busy_save_profile"
+              class="sd-modern-button sd-modern-button--form"
+              prepend-icon="sim_card_download"
+              variant="text"
+              @click="dialog_load_profile = true"
+              >{{ $t("product_location_restrictions.import.title") }}</v-btn
+            >
+          </template>
+        </b-product-location-rules>
+
+        <!-- Postal code lists: the legacy exact-code map, shown as bulk "Sell here" codes per country. -->
+        <section v-if="modern" class="b-product-locations__lists">
+          <div class="b-product-locations__lists-head">
+            <h3>{{ $t("b_product_inventory.locations.lists.title") }}</h3>
+            <v-tooltip
+              location="top"
+              content-class="sd-modern-tooltip text-start"
+              :open-on-click="true"
+              :open-on-focus="true"
+            >
+              <template #activator="{ props }">
+                <v-btn
+                  v-bind="props"
+                  :aria-label="$t('b_product_inventory.locations.lists.how')"
+                  class="sd-modern-icon-button sd-modern-info-button"
+                  icon="info_outline"
+                  variant="text"
+                />
+              </template>
+              {{ $t("b_product_inventory.locations.lists.help") }}
+            </v-tooltip>
+            <v-btn
+              v-if="locations"
+              :disabled="busy_save || busy_save_profile"
+              class="sd-modern-button sd-modern-button--small b-product-locations__lists-remove"
+              prepend-icon="delete_outline"
+              variant="text"
+              @click="setPostalLists(false)"
+              >{{ $t("b_product_inventory.locations.lists.remove") }}</v-btn
+            >
+          </div>
+          <p class="b-product-locations__lists-subtitle">
+            {{ $t("b_product_inventory.locations.lists.subtitle") }}
+          </p>
+          <div v-if="!locations" class="b-product-locations__lists-empty">
+            <v-icon size="22" aria-hidden="true">pin_drop</v-icon>
+            <div>
+              <strong>{{ $t("b_product_inventory.locations.lists.empty_title") }}</strong>
+              <p>{{ $t("b_product_inventory.locations.lists.empty_text") }}</p>
+            </div>
+            <v-btn
+              :disabled="busy_save || busy_save_profile"
+              class="sd-modern-button sd-modern-button--form"
+              color="primary"
+              prepend-icon="add"
+              variant="text"
+              @click="setPostalLists(true)"
+              >{{ $t("b_product_inventory.locations.lists.add") }}</v-btn
+            >
+          </div>
+        </section>
+
+        <!-- Legacy layout keeps the original on/off switch for the exact-code list. -->
         <u-smart-toggle
+          v-if="!modern"
           v-model="has_location"
+          class="mt-4"
+          accessible
+          :disabled="busy_save || busy_save_profile"
           false-gray
           :true-description="
             $t(
@@ -109,7 +221,6 @@
             ></b-product-flow-errors-location>
 
             <v-table
-              v-if="!modern || has_countries"
               :class="
                 modern
                   ? 'sd-modern-table sd-modern-table--dense b-product-locations__table'
@@ -118,7 +229,7 @@
               density="compact"
             >
               <template v-slot:default>
-                <thead>
+                <thead v-if="!modern || has_countries">
                   <tr>
                     <th class="text-start">
                       {{ $t("global.commons.country") }}
@@ -137,11 +248,21 @@
                     :data-country="country"
                   >
                     <td>
-                      <!-- One line per country keeps the list dense. -->
+                      <!-- Country with its code count; an empty list sells nowhere in that country. -->
                       <div v-if="modern" class="b-product-locations__country">
                         <flag :iso="country" :squared="false" />
-                        <span>{{ getCountryName(country) }}</span>
-                        <small>{{ country }}</small>
+                        <div>
+                          <span>{{ getCountryName(country) }}</span>
+                          <small>{{
+                            zips?.length
+                              ? $t(
+                                  "b_product_inventory.locations.lists.count",
+                                  { count: zips.length },
+                                  zips.length,
+                                )
+                              : $t("b_product_inventory.locations.lists.no_codes")
+                          }}</small>
+                        </div>
                       </div>
                       <div v-else class="min-width-200">
                         <b class="d-block">
@@ -159,6 +280,7 @@
                         chips
                         clearable
                         closable-chips
+                        :disabled="busy_save || busy_save_profile"
                         :density="modern ? 'compact' : undefined"
                         flat
                         hide-details
@@ -198,6 +320,7 @@
                         "
                         :class="modern ? 'sd-modern-icon-button' : undefined"
                         :size="modern ? 'small' : undefined"
+                        :disabled="busy_save || busy_save_profile"
                         variant="text"
                         @click="deleteCountry(country)"
                       >
@@ -221,6 +344,7 @@
                         :model-value="null"
                         :filter="addable_countries"
                         item-value="alpha2"
+                        :disabled="busy_save || busy_save_profile"
                         :placeholder="
                           $t('b_product_inventory.locations.add_country')
                         "
@@ -241,20 +365,21 @@
               </template>
             </v-table>
 
+            <p
+              v-if="modern && !has_countries"
+              class="b-product-locations__lists-hint"
+            >
+              {{ $t("b_product_inventory.locations.lists.empty_list") }}
+            </p>
+
             <div
-              v-if="!Object.values(locations).some((v) => v.length)"
+              v-if="!modern && !Object.values(locations).some((v) => v.length)"
               class="py-5 text-center"
             >
-              <div
-                :class="
-                  modern
-                    ? 'sd-modern-notice b-product-locations__notice'
-                    : 'text-h4 font-weight-light text-muted'
-                "
-              >
+              <div class="text-h4 font-weight-light text-muted">
                 <v-icon class="me-1" size="large">wrong_location</v-icon>
 
-                <span :class="{ 'sd-modern-notice__content': modern }">{{
+                <span>{{
                   $t("product_location_restrictions.no_country_selected_error")
                 }}</span>
               </div>
@@ -263,6 +388,7 @@
                 <b-product-location-restrictions-input
                   v-model="selected_profile"
                   :shop="shop"
+                  :disabled="busy_save || busy_save_profile"
                   :label="
                     $t(
                       'product_location_restrictions.load_profile_dialog.select_input.title',
@@ -276,89 +402,53 @@
                   variant="solo"
                   @update:model-value="setProfile()"
                 ></b-product-location-restrictions-input>
-                <div v-if="!modern || !has_countries" class="pa-3 text-muted">
+                <div class="pa-3 text-muted">
                   {{ $t("global.commons.or") }}
                 </div>
-
-                <template v-if="modern">
-                  <s-country-select
-                    v-if="!has_countries"
-                    :model-value="null"
-                    :filter="addable_countries"
-                    item-value="alpha2"
-                    :label="$t('b_product_inventory.locations.add_country')"
-                    variant="solo"
-                    hide-details
-                    @update:model-value="addCountry"
-                  >
-                    <template #prepend-inner>
-                      <v-icon aria-hidden="true">add_location_alt</v-icon>
-                    </template>
-                  </s-country-select>
-                  <!-- What the profile picker above and the ⋮ menu do. -->
-                  <div class="b-product-locations__profiles text-start">
-                    <p class="sd-modern-eyebrow">
-                      {{ $t("b_product_inventory.locations.profiles_title") }}
-                    </p>
-                    <div class="b-product-locations__profile">
-                      <v-icon size="18" aria-hidden="true"
-                        >sim_card_download</v-icon
-                      >
-                      <span
-                        ><strong>{{
-                          $t("product_location_restrictions.import.title")
-                        }}</strong>
-                        {{
-                          $t("b_product_inventory.locations.profiles_load")
-                        }}</span
-                      >
-                    </div>
-                    <div
-                      v-if="!IS_VENDOR_PANEL"
-                      class="b-product-locations__profile"
-                    >
-                      <v-icon size="18" aria-hidden="true">save</v-icon>
-                      <span
-                        ><strong>{{
-                          $t("product_location_restrictions.export.title")
-                        }}</strong>
-                        {{
-                          $t("b_product_inventory.locations.profiles_save")
-                        }}</span
-                      >
-                    </div>
-                  </div>
-                </template>
-                <div
-                  v-else
-                  v-html="$t('product_location_restrictions.tips')"
-                ></div>
+                <div v-html="$t('product_location_restrictions.tips')"></div>
               </div>
             </div>
           </div>
         </v-expand-transition>
 
         <v-expand-transition>
-          <div v-if="setting_changed">
-            <v-list-subheader>
-              {{ $t("product_location_restrictions.need_save_message") }}
-            </v-list-subheader>
-            <div :class="modern ? 'sd-modern-form-actions' : 'widget-buttons'">
+          <div v-if="setting_changed" class="b-product-locations__save-wrap">
+            <!-- Modern: one quiet status beside Save instead of a paragraph. -->
+            <div v-if="modern" class="b-product-locations__save">
+              <span class="sd-modern-status sd-modern-status--plain" role="status">
+                <i
+                  class="sd-modern-status__dot sd-modern-status__dot--warning"
+                  aria-hidden="true"
+                />
+                {{ $t("b_product_inventory.locations.unsaved") }}
+              </span>
               <v-btn
-                :class="
-                  modern
-                    ? 'sd-modern-button sd-modern-button--form sd-modern-button--primary'
-                    : undefined
-                "
+                class="sd-modern-button sd-modern-button--form sd-modern-button--primary"
                 :loading="busy_save"
+                :disabled="busy_save_profile"
                 color="primary"
-                :size="modern ? undefined : 'x-large'"
+                prepend-icon="save"
                 @click="saveLocations"
+                >{{ $t("global.actions.save") }}</v-btn
               >
-                <v-icon start>save</v-icon>
-                {{ $t("global.actions.save") }}
-              </v-btn>
             </div>
+            <template v-else>
+              <v-list-subheader>
+                {{ $t("product_location_restrictions.need_save_message") }}
+              </v-list-subheader>
+              <div class="widget-buttons">
+                <v-btn
+                  :loading="busy_save"
+                  :disabled="busy_save_profile"
+                  color="primary"
+                  size="x-large"
+                  @click="saveLocations"
+                >
+                  <v-icon start>save</v-icon>
+                  {{ $t("global.actions.save") }}
+                </v-btn>
+              </div>
+            </template>
           </div>
         </v-expand-transition>
       </div>
@@ -559,6 +649,7 @@
             <b-product-location-restrictions-input
               v-model="selected_profile"
               :shop="shop"
+              :disabled="busy_save || busy_save_profile"
               class="my-5"
               :label="
                 $t(
@@ -596,7 +687,7 @@
                 disabled: !selected_profile,
                 'sd-modern-button sd-modern-button--form': modern,
               }"
-              :disabled="modern && !selected_profile"
+              :disabled="!selected_profile || busy_save || busy_save_profile"
               color="primary"
               :size="modern ? undefined : 'x-large'"
               variant="elevated"
@@ -621,6 +712,7 @@ import USmartMenu from "../../../../../ui/smart/menu/USmartMenu.vue";
 import BProductLocationRestrictionsInput from "../../../../product/location/restrictions/input/BProductLocationRestrictionsInput.vue";
 import BProductFlowErrorsLocation from "../../../../product/flow/errors/location/BProductFlowErrorsLocation.vue";
 import BProductLocationsSummary from "../../summary/BProductLocationsSummary.vue";
+import BProductLocationRules from "./BProductLocationRules.vue";
 import BProductEditInfoIcon from "../../../edit/info/BProductEditInfoIcon.vue";
 import { getCodes } from "@selldone/core-js/models/general/country/country-helper.ts";
 
@@ -632,6 +724,7 @@ export default {
   components: {
     BProductEditInfoIcon,
     BProductLocationsSummary,
+    BProductLocationRules,
     BProductFlowErrorsLocation,
     BProductLocationRestrictionsInput,
     USmartMenu,
@@ -653,6 +746,7 @@ export default {
   },
   data: () => ({
     locations: null,
+    location_rules: [],
 
     has_location: false,
 
@@ -672,28 +766,59 @@ export default {
   }),
   computed: {
     location_menu_items() {
-      return [
-        {
+      const actions = [];
+      // Saved profiles are shop-level, so the vendor panel never listed them.
+      if (!this.IS_VENDOR_PANEL) {
+        actions.push({
           title: this.$t("product_location_restrictions.import.title"),
           subtitle: this.$t("product_location_restrictions.import.subtitle"),
           icon: "sim_card_download",
           click: () => {
             this.dialog_load_profile = true;
           },
-        },
-        {
-          title: this.$t("product_location_restrictions.export.title"),
-          subtitle: this.$t("product_location_restrictions.export.subtitle"),
-          icon: "save",
-          click: () => {
-            this.profile_title_input = this.selected_profile?.title;
-            this.dialog_save_profile = true;
-          },
-        },
-      ];
+        });
+        if (this.locations || this.location_rules.length) {
+          actions.push({
+            title: this.$t("product_location_restrictions.export.title"),
+            subtitle: this.$t("product_location_restrictions.export.subtitle"),
+            icon: "save",
+            click: () => {
+              this.profile_title_input = this.selected_profile?.title;
+              this.dialog_save_profile = true;
+            },
+          });
+        }
+      }
+      // Back to the store's locations: clears every product rule and list after a confirmation.
+      if (this.modern && this.location_source === "product") {
+        actions.push({
+          title: this.$t("product_location_restrictions.source.use_store"),
+          subtitle: this.$t("product_location_restrictions.source.use_store_subtitle"),
+          icon: "restart_alt",
+          click: () => this.useStoreLocations(),
+        });
+      }
+      return actions;
     },
     has_countries() {
       return !!this.locations && Object.keys(this.locations).length > 0;
+    },
+    // Product::isAvailableForLocation: no rules → store locations; inclusions or exact codes → only matches; exclusions alone → store minus them.
+    location_source() {
+      return this.has_countries || this.location_rules.length ? "product" : "store";
+    },
+    location_source_text() {
+      if (this.location_source === "store") return "store_text";
+      return this.has_countries ||
+        this.location_rules.some((rule) => rule.effect === "include")
+        ? "include_text"
+        : "exclude_text";
+    },
+    source_options() {
+      return [
+        { value: "store", icon: "storefront" },
+        { value: "product", icon: "rule" },
+      ];
     },
     // Countries the store sells to that the rule does not list yet.
     addable_countries() {
@@ -736,6 +861,61 @@ export default {
         : null;
 
       this.has_location = !!this.product.locations;
+      this.location_rules = this.product.location_rules?.map((rule) => ({ ...rule })) || [];
+      this.selected_profile = null;
+      this.setting_changed = false;
+    },
+
+    // The modern form of the legacy switch: adding restores the saved list (or starts empty), removing clears it.
+    setPostalLists(on) {
+      this.has_location = on;
+      this.locations = on ? Object.assign({}, this.product.locations) : null;
+      this.setting_changed = true;
+      if (on) this.focusAddCountry();
+    },
+
+    // "Add a country…" stays disabled until the shared country list loads, so focus it once it can take input.
+    focusAddCountry() {
+      const focus = () => {
+        // The clicked button is gone, so focus sits on the body; never take it back from another field.
+        const active = this.$el.ownerDocument?.activeElement;
+        if (active && active !== this.$el.ownerDocument.body) return;
+        this.$el.querySelector?.(".b-product-locations__add-row input")?.focus();
+      };
+      if (this.$store.getters.getCountries?.length) return this.$nextTick(focus);
+
+      const stop = this.$watch(
+        () => this.$store.getters.getCountries?.length,
+        (count) => {
+          if (!count) return;
+          stop();
+          this.$nextTick(focus); // After the field re-renders enabled.
+        },
+      );
+    },
+
+    // Confirmed reset of the draft to the store's locations; like every edit here, Save applies it.
+    useStoreLocations() {
+      if (this.busy_save || this.busy_save_profile || this.location_source === "store") return;
+      const { product } = this;
+      NotificationService.openDangerAlert(
+        this.$t("product_location_restrictions.source.use_store_title"),
+        this.$t("product_location_restrictions.source.use_store_message", {
+          rules: this.location_rules.length,
+          lists: Object.keys(this.locations || {}).length,
+        }),
+        this.$t("product_location_restrictions.source.use_store_accept"),
+        () => {
+          if (this.product !== product || this.busy_save || this.busy_save_profile) return;
+          this.location_rules = [];
+          this.setPostalLists(false);
+        },
+      );
+    },
+
+    updateLocationRules(rules) {
+      this.location_rules = rules;
+      this.setting_changed = true;
     },
 
     addCountry(iso = this.country_input) {
@@ -760,18 +940,23 @@ export default {
     },
 
     saveLocations() {
+      if (this.busy_save || this.busy_save_profile) return;
       this.busy_save = true;
+      const { product } = this;
 
-      axios
+      return axios
         .put(
-          window.API.PUT_SET_PRODUCT_LOCATIONS(this.shop.id, this.product.id),
+          window.API.PUT_SET_PRODUCT_LOCATIONS(this.shop.id, product.id),
           {
             locations: this.locations,
+            location_rules: this.location_rules.length ? this.location_rules : null,
           },
         )
         .then(({ data }) => {
+          if (this.product !== product) return;
           if (!data.error) {
-            this.product.locations = data.locations;
+            product.locations = data.locations;
+            product.location_rules = data.location_rules;
             this.setting_changed = false;
             NotificationService.showSuccessAlert(
               null,
@@ -790,12 +975,14 @@ export default {
     },
 
     saveProfile() {
+      if (this.busy_save || this.busy_save_profile) return;
       this.busy_save_profile = true;
 
-      axios
+      return axios
         .post(window.API.POST_ADD_PRODUCT_LOCATIONS_SAVES(this.shop.id), {
           title: this.profile_title_input,
           locations: this.locations,
+          location_rules: this.location_rules.length ? this.location_rules : null,
         })
         .then(({ data }) => {
           if (!data.error) {
@@ -817,9 +1004,13 @@ export default {
     },
 
     setProfile() {
-      if (!this.selected_profile) return;
+      if (!this.selected_profile || this.busy_save || this.busy_save_profile) return;
 
-      this.locations = Object.assign({}, this.selected_profile.locations);
+      this.locations = Object.keys(this.selected_profile.locations || {}).length
+        ? Object.assign({}, this.selected_profile.locations)
+        : null;
+      this.has_location = !!this.locations;
+      this.location_rules = this.selected_profile.location_rules?.map((rule) => ({ ...rule })) || [];
       this.dialog_load_profile = false;
       this.setting_changed = true; // A loaded profile is a draft until saved.
       NotificationService.showSuccessAlert(
@@ -870,21 +1061,82 @@ export default {
     font-size: 12px;
     line-height: 19px;
   }
+  // Source track: the current source is raised like a selected segment; both stay readable.
+  .b-product-locations__source {
+    margin-block-start: 20px;
+  }
+  .b-product-locations__source > .sd-modern-eyebrow {
+    margin-block-end: 8px;
+    font-size: 11px;
+  }
+  .b-product-locations__sources {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    border-radius: 14px;
+    background: var(--sd-modern-inset);
+    border: 1px solid var(--sd-modern-border);
+  }
+  .b-product-locations__source-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 14px;
+    border-radius: 10px;
+    color: var(--sd-modern-muted);
+  }
+  .b-product-locations__source-option > .v-icon {
+    flex: 0 0 auto;
+    margin-block-start: 1px;
+  }
+  .b-product-locations__source-option > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .b-product-locations__source-option strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .b-product-locations__source-option > div > span {
+    display: block;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .b-product-locations__source-option > .sd-modern-status {
+    flex: 0 0 auto;
+    margin-block-start: 1px;
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .b-product-locations__source-option--current {
+    color: rgb(var(--v-theme-on-surface));
+    background: rgb(var(--v-theme-surface));
+    box-shadow: var(--sd-modern-selected-shadow);
+  }
   .b-product-locations__summary {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-    margin-block-start: 16px;
-    padding: 10px 14px;
-    border-radius: 10px;
-    background: var(--sd-modern-inset);
+    gap: 6px 16px;
+    margin-block-start: 12px;
+    padding-inline: 4px;
     font-size: 13px;
     line-height: 20px;
   }
+  .b-product-locations__summary > p {
+    flex: 1 1 100%;
+    margin: 0;
+  }
   .b-product-locations__details {
-    margin-block-start: 16px;
+    margin-block-start: 24px;
     min-width: 0;
   }
   .b-product-locations__details :deep(.v-list-subheader__text) {
@@ -915,17 +1167,22 @@ export default {
   .b-product-locations__country {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-width: 150px;
+    gap: 10px;
+    min-width: 160px;
     font-size: 14px;
     font-weight: 500;
     line-height: 20px;
     white-space: nowrap;
   }
+  .b-product-locations__country > div {
+    display: flex;
+    flex-direction: column;
+  }
   .b-product-locations__country small {
     color: var(--sd-modern-muted);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 400;
+    line-height: 17px;
   }
   // The add row reads as an action: primary icon and placeholder, quiet hover.
   .b-product-locations__add-row :deep(.v-field__prepend-inner > .v-icon),
@@ -939,47 +1196,94 @@ export default {
   .b-product-locations__add-row:hover > td {
     background: var(--sd-modern-inset);
   }
-  // Load/Save profile guide under the empty state's pickers.
-  .b-product-locations__profiles {
-    display: grid;
-    gap: 8px;
-    margin-block-start: 16px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    background: var(--sd-modern-inset);
+  // Postal code lists: same heading rhythm and empty state as the Location rules above.
+  .b-product-locations__lists {
+    margin-block-start: 32px;
+  }
+  .b-product-locations__lists-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+  }
+  .b-product-locations__lists-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  .b-product-locations__lists-remove {
+    margin-inline-start: auto;
+  }
+  .b-product-locations__lists-subtitle,
+  .b-product-locations__lists-hint {
+    margin: 2px 0 0;
+    color: var(--sd-modern-muted);
     font-size: 13px;
     line-height: 20px;
   }
-  .b-product-locations__profiles .sd-modern-eyebrow {
-    margin: 0;
+  .b-product-locations__lists-hint {
+    margin: 0 0 8px;
+    padding-inline: 12px;
   }
-  .b-product-locations__profile {
+  .b-product-locations__lists-empty {
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    align-items: center;
+    gap: 14px;
+    margin-block-start: 14px;
+    padding: 16px;
+    border: 1px dashed var(--sd-modern-border);
+    border-radius: 12px;
   }
-  .b-product-locations__profile > .v-icon {
-    margin-block-start: 1px;
+  .b-product-locations__lists-empty > .v-icon {
+    flex: 0 0 auto;
     color: var(--sd-modern-muted);
   }
-  .b-product-locations__profile strong {
-    font-weight: 500;
+  .b-product-locations__lists-empty > div {
+    flex: 1;
+    min-width: 0;
   }
-  .b-product-locations__notice {
+  .b-product-locations__lists-empty strong {
+    display: block;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+  .b-product-locations__lists-empty p {
+    margin: 2px 0 0;
+    color: var(--sd-modern-muted);
     font-size: 13px;
     line-height: 20px;
-    text-align: start;
   }
-  .b-product-locations__notice > .v-icon {
-    font-size: 18px;
+  // The animated wrapper stays spacing-free; the row carries the gap and divider.
+  .b-product-locations__save-wrap {
+    display: flow-root;
   }
-  .sd-modern-form-actions {
+  .b-product-locations__save {
     display: flex;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-start: 28px;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    font-size: 13px;
   }
   @media (max-width: 639px) {
     .b-product-locations__widget {
       padding: 18px;
+    }
+    .b-product-locations__sources {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .b-product-locations__lists-empty {
+      flex-wrap: wrap;
+    }
+    .b-product-locations__lists-empty > .v-btn,
+    .b-product-locations__save > .v-btn {
+      flex: 1 1 100%;
+      min-height: 44px;
     }
     .b-product-locations__table :deep(thead) {
       display: none;

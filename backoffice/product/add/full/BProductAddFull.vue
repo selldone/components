@@ -1244,9 +1244,13 @@ export default {
       return this.$product.product_variants?.filter((variant) => !variant.deleted_at).length || 0;
     },
     sidebarLocationCountries() {
-      return this.$product.locations ? Object.keys(this.$product.locations) : null;
+      const { locations, location_rules } = this.$product;
+      if (!locations && !location_rules?.length) return null;
+      return [...new Set([...Object.keys(locations || {}), ...(location_rules || []).map((rule) => rule.country)])];
     },
     sidebarLocationLabel() {
+      if (this.$product?.location_rules?.length)
+        return this.$t("product_location_restrictions.rules.count", { count: this.$product.location_rules.length });
       const countries = this.sidebarLocationCountries || [];
       return countries.length
         ? this.$t('b_product_inventory.locations.sold_only_in', { countries: countries.map((iso) => this.getCountryName(iso)).join(', ') })

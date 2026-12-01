@@ -14,8 +14,17 @@
 
 <template>
   <div>
+    <!-- Modern: shows its own loading and error states. -->
+    <community-insights-panel
+      v-if="modern"
+      :load-error="load_error"
+      :loading="busy"
+      :time-series="timeSeries"
+      level="category"
+      @retry="fetchCategoryInfo"
+    ></community-insights-panel>
     <community-statistic-view
-      v-if="timeSeries && category"
+      v-else-if="timeSeries && category"
       :category="category"
       :community="community"
       :timeSeries="timeSeries"
@@ -28,7 +37,7 @@
       v-else
     ></community-statistic-view-skeleton>
 
-    <div style="height: 5vh"></div>
+    <div v-if="!modern" style="height: 5vh"></div>
   </div>
 </template>
 
@@ -38,18 +47,29 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 import CommunityStatisticView from "../../../community/statistics/CommunityStatisticView.vue";
 import { TimeSeries } from "@selldone/core-js/timeserie/TimeSeries.ts";
 import CommunityStatisticViewSkeleton from "../../../community/statistics/CommunityStatisticViewSkeleton.vue";
-
+import CommunityInsightsPanel from "../../statistics/CommunityInsightsPanel.vue";
 
 export default {
   name: "CCategoryAnalytics",
   mixins: [],
-  components: { CommunityStatisticViewSkeleton, CommunityStatisticView },
+  components: {
+    CommunityInsightsPanel,
+    CommunityStatisticViewSkeleton,
+    CommunityStatisticView,
+  },
   props: {
     community: {
       required: true,
       type: Object,
     },
     categoryId: { required: true },
+    /** Modern official design. */
+    modern: Boolean,
+    /** Modern: Insights period chosen in the community bar. */
+    periodDays: {
+      type: Number,
+      default: 7,
+    },
   },
 
   data() {
@@ -57,6 +77,7 @@ export default {
       category: null,
       data: null,
       busy: false,
+      load_error: false,
 
       timeSeries: null,
       // ---------------------
@@ -65,7 +86,13 @@ export default {
     };
   },
 
+  watch: {
+    periodDays(value) {
+      if (this.modern) this.fetchCallback(0, value);
+    },
+  },
   created() {
+    if (this.modern) this.days = this.periodDays;
     this.fetchCategoryInfo();
   },
   methods: {
@@ -82,6 +109,7 @@ export default {
 
     fetchCategoryInfo() {
       this.busy = true;
+      this.load_error = false;
       this.$emit("busy", true);
 
       axios
@@ -119,6 +147,7 @@ export default {
           } else this.timeSeries = null;
         })
         .catch((error) => {
+          this.load_error = true;
           NotificationService.showLaravelError(error);
         })
         .finally(() => {

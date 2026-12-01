@@ -22,6 +22,7 @@ vm.runInNewContext(transpile("export default " + options), {
   exports, URL, ProductEmbedHelper: helperExports.ProductEmbedHelper,
   DateMixin: {}, ProductMixin: {}, UChipDiscount: {}, UAvatarFolder: {}, BProductBreadcrumbs: {}, SFilesGroup: {},
   BProductTagsInput: {}, BNoteDialog: {}, SCountrySelect: {}, BProductVariantsTable: {}, UTimeProgressBar: {}, SWidgetBox: {},
+  BProductLocationsSummary: {},
   ProductType: {}, ProductStatus: {}, MapHelper: {}, defineAsyncComponent: (loader) => loader,
 });
 const component = exports.default;

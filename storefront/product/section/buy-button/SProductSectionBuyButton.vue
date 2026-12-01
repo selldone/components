@@ -15,8 +15,62 @@
 <template>
   <div v-scroll="onScroll" class="mt-2">
     <!-- ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ Product Locations ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -->
+    <v-sheet
+      v-if="canBuy && has_location_rules"
+      class="s-product-sales-location border rounded-lg pa-3 mx-sm-2 mb-3"
+      role="group"
+      :aria-label="$t('buy_button.sales_location')"
+      :aria-busy="busy_location"
+    >
+      <p class="font-weight-medium mb-2">{{ $t("buy_button.sales_location") }}</p>
+      <div class="s-product-sales-location__fields">
+        <s-country-select
+          :model-value="selected_country"
+          :label="$t('buy_button.sales_location_country')"
+          :filter="$shop.countries?.length ? $shop.countries : null"
+          :disabled="busy_location"
+          item-value="alpha2"
+          variant="outlined"
+          hide-details
+          @update:model-value="changeLocationCountry"
+        />
+        <v-autocomplete
+          v-if="needs_location_state"
+          v-model="selected_state"
+          :items="location_states"
+          :label="$t('buy_button.sales_location_state')"
+          :disabled="busy_location"
+          item-title="name"
+          item-value="code"
+          variant="outlined"
+          hide-details
+        />
+        <v-text-field
+          v-if="needs_location_postal"
+          v-model.trim="selected_postal"
+          :label="$t('buy_button.sales_location_postal')"
+          :disabled="busy_location"
+          autocomplete="postal-code"
+          maxlength="32"
+          variant="outlined"
+          hide-details
+          @keydown.enter.prevent="confirmLocation"
+        />
+      </div>
+      <div class="d-flex align-center flex-wrap ga-2 mt-2">
+        <v-btn
+          :disabled="!location_is_complete || location_is_saved"
+          :loading="busy_location"
+          variant="outlined"
+          @click="confirmLocation"
+        >{{ $t("buy_button.sales_location_use") }}</v-btn>
+        <span v-if="location_is_saved" role="status" class="text-body-2">
+          {{ $t("buy_button.sales_location_saved") }}
+        </span>
+      </div>
+    </v-sheet>
     <div
-      v-if="canBuy && has_product_locations_restriction"
+      v-else-if="canBuy && has_product_locations_restriction"
       class="widget-buttons mx-n2 mx-sm-2 pa-1"
     >
       <v-sheet
@@ -33,16 +87,17 @@
           flat
           hide-details
           item-value="alpha2"
-          placeholder="Select a country..."
+          :placeholder="$t('buy_button.sales_location_country')"
           persistent-placeholder
           rounded="lg"
           transparent
           variant="solo"
+          @update:model-value="selected_postal = null"
         ></s-country-select>
         <v-autocomplete
           v-model="selected_postal"
           :disabled="!locations[selected_country]"
-          :items="locations[selected_country]"
+          :items="legacy_postal_codes"
           :no-data-text="$t('buy_button.zip_pin_not_available_msg')"
           :placeholder="$t('buy_button.zip_pin_placeholder')"
           bg-color="transparent"
@@ -56,14 +111,6 @@
             <span class="small me-2 single-line" style="line-height: normal"
               >{{ $t("buy_button.zip_pin_input") }}
             </span>
-          </template>
-          <template v-slot:append-inner>
-            <v-icon
-              v-if="selected_country && !selected_postal"
-              class="blink-me-linear"
-              color="primary"
-              >touch_app
-            </v-icon>
           </template>
         </v-autocomplete>
 
@@ -206,6 +253,7 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 
 import SShopBuyButton from "../../../../storefront/product/button/SShopBuyButton.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
+import type { Product } from "@selldone/core-js/models/shop/product/product.model";
 import SShopProductFilesList from "../../../../storefront/product/file/SShopProductFilesList.vue";
 import SCountrySelect from "../../../../ui/country/select/SCountrySelect.vue";
 
@@ -252,6 +300,7 @@ export default {
     //-------------------------
     selected_country: null,
     selected_postal: null,
+    selected_state: null,
     busy_location: false,
   }),
 
@@ -288,7 +337,7 @@ export default {
 
     corresponding_basket_item() {
       if (!this.basket) return null;
-      return this.basket.items.find(
+      return this.basket.items?.find(
         (item) =>
           item.product_id === this.$product.id &&
           item.variant_id ===
@@ -300,27 +349,55 @@ export default {
     locations() {
       return this.$product?.locations;
     },
+    legacy_postal_codes() {
+      return this.locations?.[this.selected_country]?.map(String) ?? [];
+    },
+    location_rules(): Product.LocationRule[] {
+      return this.$product?.location_rules ?? [];
+    },
+    has_location_rules() {
+      return this.location_rules.length > 0;
+    },
     has_product_locations_restriction() {
-      return !!this.locations;
+      return this.has_location_rules || Object.keys(this.locations ?? {}).length > 0;
+    },
+    country_location_rules() {
+      return this.location_rules.filter((rule) => rule.country === this.selected_country);
+    },
+    location_states() {
+      const country = this.$store.getters.getCountries?.find(
+        (entry) => entry.alpha2 === this.selected_country,
+      );
+      return Array.isArray(country?.states) ? country.states : [];
+    },
+    needs_location_state() {
+      return this.country_location_rules.some((rule) => rule.kind === "state");
+    },
+    needs_location_postal() {
+      return !!this.locations?.[this.selected_country] || this.country_location_rules.some(
+        (rule) => rule.kind === "postal" || rule.kind === "range" || rule.kind === "prefix",
+      );
+    },
+    location_is_complete() {
+      return !!this.selected_country &&
+        (!this.needs_location_state || !!this.selected_state) &&
+        (!this.needs_location_postal || !!this.selected_postal?.trim());
+    },
+    location_is_saved() {
+      const location = this.basket?.receiver_info;
+      return this.location_is_complete &&
+        location?.country === this.selected_country &&
+        (!this.needs_location_state || location.state_code === this.selected_state) &&
+        (!this.needs_location_postal || location.postal === this.selected_postal);
     },
     is_available_location() {
-      const receiver_info = this.basket?.receiver_info;
-      const my_country = this.selected_country
-        ? this.selected_country
-        : receiver_info?.country;
-      const my_postal = this.selected_postal
-        ? this.selected_postal
-        : receiver_info?.postal;
-      const locations = this.locations;
+      if (!this.has_product_locations_restriction) return true;
+      if (this.busy_location) return false;
+      if (this.has_location_rules) return this.location_is_saved;
 
-      return (
-        !this.has_product_locations_restriction ||
-        (my_country &&
-          my_postal &&
-          locations[my_country] &&
-          Array.isArray(locations[my_country]) &&
-          locations[my_country].includes(my_postal))
-      );
+      return this.legacy_postal_codes.includes(this.selected_postal) &&
+        this.basket?.receiver_info?.country === this.selected_country &&
+        this.basket?.receiver_info?.postal === this.selected_postal;
     },
     theme() {
       return this.$shop.theme;
@@ -334,6 +411,9 @@ export default {
   watch: {
     $product() {
       this.init();
+    },
+    basket(basket, previous) {
+      if (basket && !previous && !this.busy_location) this.init();
     },
   },
   created() {
@@ -350,47 +430,53 @@ export default {
     },
 
     init() {
-      if (this.has_product_locations_restriction) {
-        // Set initial selected location:
-        const receiver_info = this.basket?.receiver_info;
-        if (receiver_info) {
-          this.selected_country = receiver_info.country;
-          this.selected_postal = receiver_info.postal;
-        }
+      const location = this.basket?.receiver_info;
+      this.selected_country = location?.country ?? null;
+      this.selected_postal = location?.postal == null ? null : String(location.postal);
+      this.selected_state = location?.state_code ?? null;
 
-        // Check selected country is valid:
-        if (this.selected_country && !this.locations[this.selected_country]) {
-          this.selected_country = null;
-        }
-
-        // Auto select first country:
-        if (
-          !this.selected_country &&
-          this.locations &&
-          Object.keys(this.locations).length
-        ) {
-          // Auto select first country:
-          this.selected_country = Object.keys(this.locations)[0];
-        }
+      if (!this.has_location_rules && !this.locations?.[this.selected_country]) {
+        this.selected_country = Object.keys(this.locations ?? {})[0] ?? null;
+        this.selected_postal = null;
       }
     },
 
-    setMyLocation() {
-      if (!this.selected_country) return;
+    changeLocationCountry(country) {
+      if (country === this.selected_country) return;
+      this.selected_country = country;
+      const location = this.basket?.receiver_info;
+      this.selected_state = location?.country === country ? location.state_code ?? null : null;
+      this.selected_postal = location?.country === country && location.postal != null
+        ? String(location.postal)
+        : null;
+    },
 
+    confirmLocation() {
+      if (this.location_is_complete && !this.location_is_saved) this.setMyLocation();
+    },
+
+    setMyLocation() {
+      if (!this.selected_country || this.busy_location) return;
+
+      const isAdvanced = this.has_location_rules;
+      const params = {
+        country: this.selected_country,
+        ...(!isAdvanced || this.needs_location_postal ? { postal: this.selected_postal } : {}),
+        ...(isAdvanced && this.needs_location_state ? { state_code: this.selected_state } : {}),
+      };
       this.busy_location = true;
 
       axios
         .post(
           window.XAPI.POST_SET_MY_LOCATION(this.$shop.name, this.$product.type),
-          {
-            country: this.selected_country,
-            postal: this.selected_postal,
-          },
+          params,
         )
         .then(({ data }) => {
           if (!data.error) {
-            this.setBasket(this.basket);
+            if (data.basket) {
+              this.setBasket(data.basket);
+              this.init();
+            }
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
           }
@@ -407,7 +493,7 @@ export default {
     //―――――――――――――――――――――― External Function ▶ Buy ―――――――――――――――――――――
     //█████████████████████████████████████████████████████████████
     triggerBuyButton(count = 1) {
-      this.$refs.buy_button.physicalBuyAction(count);
+      this.$refs.buy_button?.physicalBuyAction(count);
     },
 
     onIntersect(isIntersecting) {
@@ -418,6 +504,12 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.s-product-sales-location__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 8px;
+}
+
 .sticky-buy-widget {
   --max-width: 460px;
   --bottom: 8px;

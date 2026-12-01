@@ -254,9 +254,18 @@ export default {
         help: this.$t(`b_product_dashboard.flow.help.${id}`),
       });
       const steps = [step("purchase", "global.commons.purchase", "add_shopping_cart")];
-      // The product's own country/ZIP rule is checked before the item can enter a cart.
+      // Product location rules are checked before the item can enter a cart.
       const locations = this.$product.locations;
-      if (locations) {
+      const locationRules = this.$product.location_rules || [];
+      if (locationRules.length) {
+        const location = step("locations", "b_product_inventory.locations.title", "mode_of_travel");
+        steps.push({
+          ...location,
+          flags: [...new Set([...Object.keys(locations || {}), ...locationRules.map((rule) => rule.country)])],
+          note: this.$t("product_location_restrictions.rules.count", { count: locationRules.length }),
+          help: this.$t("product_location_restrictions.rules.priority"),
+        });
+      } else if (locations) {
         const countries = Object.keys(locations);
         const places = countries.map((country) => this.$t("b_product_dashboard.flow.location_place", { country: this.getCountryName(country), count: locations[country]?.length || 0 }));
         const location = step("locations", "b_product_inventory.locations.title", "mode_of_travel");

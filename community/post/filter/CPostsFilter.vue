@@ -13,7 +13,92 @@
   -->
 
 <template>
-  <v-col class="c-max-w" cols="12">
+  <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Modern ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+  <div v-if="modern" class="c-posts-filter">
+    <div
+      :aria-label="$t('community.page.posts_filter')"
+      class="c-posts-filter__seg"
+      role="group"
+    >
+      <button
+        :aria-pressed="filter === 'posts' ? 'true' : 'false'"
+        type="button"
+        @click="$emit('update:filter', 'posts')"
+      >
+        <i aria-hidden="true" class="c-ms -s18">forum</i>
+        {{ $t("community.filter.all_posts") }}
+      </button>
+      <button
+        :aria-pressed="filter === 'media' ? 'true' : 'false'"
+        type="button"
+        @click="$emit('update:filter', 'media')"
+      >
+        <i aria-hidden="true" class="c-ms -s18">perm_media</i>
+        {{ $t("community.filter.media_only") }}
+      </button>
+    </div>
+
+    <label class="c-posts-filter__search">
+      <i aria-hidden="true" class="c-ms -s18">search</i>
+      <input
+        :placeholder="$t('community.page.search_topic')"
+        :value="search"
+        type="search"
+        @input="(e) => $emit('update:search', e.target.value)"
+      />
+    </label>
+
+    <v-menu location="bottom end">
+      <template v-slot:activator="{ props }">
+        <button
+          :aria-busy="loadingSort ? 'true' : 'false'"
+          class="c-posts-filter__sort"
+          type="button"
+          v-bind="props"
+        >
+          {{ sort.text }}
+          <v-progress-circular
+            v-if="loadingSort"
+            indeterminate
+            size="14"
+            width="2"
+          ></v-progress-circular>
+          <i v-else aria-hidden="true" class="c-ms -s18">expand_more</i>
+        </button>
+      </template>
+      <v-list class="text-start" density="compact">
+        <v-list-item
+          v-for="(item, index) in sorts"
+          :key="index"
+          :active="sort === item"
+          @click="
+            sort = item;
+            $emit('update:sort', item);
+          "
+        >
+          <v-list-item-title>{{ item.text }}</v-list-item-title>
+        </v-list-item>
+      </v-list>
+    </v-menu>
+
+    <button
+      :aria-label="$t('community.page.focus_mode')"
+      :aria-pressed="opxActive ? 'true' : 'false'"
+      class="c-posts-filter__focus"
+      type="button"
+      @click="$emit('update:opxActive', !opxActive)"
+    >
+      <i aria-hidden="true" class="c-ms">{{
+        opxActive ? "view_headline" : "wysiwyg"
+      }}</i>
+      <v-tooltip activator="parent" location="top">
+        {{ $t("community.page.focus_mode") }}
+      </v-tooltip>
+    </button>
+  </div>
+
+  <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Classic ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+  <v-col v-else class="c-max-w" cols="12">
     <div class="bg-white c-widget nopx">
       <div class="d-flex border-between">
         <v-btn
@@ -123,6 +208,8 @@ export default {
       type: Boolean,
       default: false,
     },
+    /** Modern official design. */
+    modern: Boolean,
   },
 
   data() {
@@ -160,4 +247,107 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+// ━━━━━━━━━━━━━━━━━━ Modern ━━━━━━━━━━━━━━━━━━
+.c-posts-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px; // Same column as the post cards.
+  margin: 28px auto 14px;
+  text-align: start;
+}
+
+.c-posts-filter__seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--cm-cloud);
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding-inline: 12px;
+    border-radius: 999px;
+    color: var(--cm-ink-2);
+    font-size: 13px;
+    font-weight: 500;
+
+    &[aria-pressed="true"] {
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(18, 16, 42, 0.14);
+      color: var(--cm-ink);
+    }
+  }
+}
+
+.c-posts-filter__search {
+  display: flex;
+  flex: 1 1 160px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  padding-inline: 12px;
+  border: 1px solid var(--cm-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--cm-muted);
+
+  input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--cm-ink);
+    font-size: 13.5px;
+  }
+
+  &:focus-within {
+    border-color: var(--cm-indigo-line);
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+  }
+}
+
+.c-posts-filter__sort,
+.c-posts-filter__focus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 36px;
+  border: 1px solid var(--cm-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--cm-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+
+  .c-ms {
+    color: var(--cm-muted);
+  }
+}
+
+.c-posts-filter__sort {
+  padding-inline: 14px 10px;
+}
+
+.c-posts-filter__focus {
+  width: 36px;
+
+  &[aria-pressed="true"] {
+    border-color: var(--cm-indigo-line);
+    background: var(--cm-indigo-soft);
+
+    .c-ms {
+      color: var(--cm-indigo);
+    }
+  }
+}
+</style>

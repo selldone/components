@@ -37,15 +37,30 @@
           <img :src="getUserAvatar(post.user_id)" alt="User" />
         </v-avatar>
         <div class="flex-grow-1 ps-3 pe-2 overflow-hidden">
-          <b class="d-block single-line text-capitalize"
+          <b
+            :class="{ 'c-post-name': modern }"
+            class="d-block single-line text-capitalize"
             >{{ post.profile.name }}
+            <i
+              v-if="modern && post.profile.verified"
+              :title="$t('community.page.verified')"
+              aria-hidden="true"
+              class="c-ms -fill -s18 c-post-name__verified"
+              >verified</i
+            >
             <v-icon
-              v-if="post.profile.verified"
+              v-else-if="post.profile.verified"
               class="ms-1"
               color="blue"
               size="small"
               >verified
             </v-icon>
+            <span
+              v-if="modern && role_label"
+              :class="avatar_class"
+              class="c-post-role"
+              >{{ role_label }}</span
+            >
           </b>
           <small class="d-block single-line">{{
             post.profile.description
@@ -74,8 +89,8 @@
         </div>
       </div>
 
-      <!-- Topic header -->
-      <div v-if="question" class="mx-4 mt-1">
+      <!-- Topic header (the modern topic masthead already shows the title) -->
+      <div v-if="question && !modern" class="mx-4 mt-1">
         <small>{{ $t("community.commons.topic_title") }}</small>
         <h1>
           {{ topic.title }}
@@ -199,7 +214,63 @@
 
       <!-- Reactions & Insights -->
 
-      <div v-if="!simpleMode" class="mx-4 py-2 d-flex">
+      <div v-if="!simpleMode && modern" class="c-post-summary">
+        <button
+          v-if="reactions.length"
+          class="c-post-summary__reactions"
+          type="button"
+          @click="showCommunityPostReactions(post, reactions[0].act.code)"
+        >
+          <span class="c-post-summary__faces">
+            <img
+              v-for="item in reactions.slice(0, 3)"
+              :key="item.act.code"
+              :alt="$t(item.act.name)"
+              :src="item.act.image"
+              height="20"
+              width="20"
+            />
+          </span>
+          <span :title="$t('community.commons.reactions')">{{
+            numeralFormat(reactions_sum, "0.[0]a")
+          }}</span>
+        </button>
+        <span v-if="post.views" class="c-post-summary__item"
+          ><i aria-hidden="true" class="c-ms -s16">play_arrow</i
+          >{{ numeralFormat(post.views, "0.[0]a") }}</span
+        >
+        <button
+          v-if="post.reports"
+          class="c-post-summary__item -alert"
+          type="button"
+          @click="showCommunityPostReportsMenu(post)"
+        >
+          <i aria-hidden="true" class="c-ms -s16">flag</i
+          >{{ numeralFormat(post.reports, "0.[0]a") }}
+        </button>
+        <span class="c-post-summary__space"></span>
+        <button
+          v-if="post.total_comments"
+          class="c-post-summary__item"
+          type="button"
+          :title="$t('community.commons.comments')"
+          @click="show_comments = !show_comments"
+        >
+          <i aria-hidden="true" class="c-ms -s16">chat_bubble</i
+          >{{ numeralFormat(post.total_comments, "0.[0]a") }}
+        </button>
+        <button
+          v-if="access.admin && !showInsights"
+          class="c-post-summary__item -link"
+          type="button"
+          @click="showCommunityPostInsights(post)"
+        >
+          <i aria-hidden="true" class="c-ms -s16">insights</i
+          >{{ $t("community.commons.view_insight") }}
+        </button>
+      </div>
+
+      <div v-else-if="!simpleMode" class="mx-4 py-2 d-flex">
         <div class="single-line text-subtitle-2">
           <!-- Show reports to admin -->
           <span
@@ -255,7 +326,7 @@
 
         <v-spacer></v-spacer>
         <v-btn
-          v-if="access.admin"
+          v-if="access.admin && !showInsights"
           color="blue"
           variant="text"
           @click="showCommunityPostInsights(post)"
@@ -264,11 +335,52 @@
         </v-btn>
       </div>
 
-      <hr v-if="!simpleMode" class="opx" />
+      <!-- Modern: inline admin insights (Insights switch) -->
+      <div
+        v-if="!simpleMode && showInsights && access.admin"
+        class="c-post-insights"
+      >
+        <div class="c-post-insights__head">
+          <span class="c-modern-flag"
+            ><i aria-hidden="true" class="c-ms -s14">insights</i
+            >{{ $t("community.page.post_insights") }}</span
+          >
+          <span>{{ $t("community.page.since_published") }}</span>
+        </div>
+        <dl class="c-post-insights__grid">
+          <div v-for="item in insight_items" :key="item.code">
+            <dt>{{ $t(item.name) }}</dt>
+            <dd :class="{ '-alert': item.code === 'reports' && post.reports }">
+              {{ numeralFormat(post[item.code] || 0, "0.[0]a") }}
+            </dd>
+          </div>
+        </dl>
+        <template v-if="reactions.length">
+          <div aria-hidden="true" class="c-post-insights__stack">
+            <i
+              v-for="item in reactions"
+              :key="item.act.code"
+              :style="{
+                width: (item.value / reactions_total) * 100 + '%',
+                background: reaction_colors[item.act.code],
+              }"
+            ></i>
+          </div>
+          <div class="c-post-insights__legend">
+            <span v-for="item in reactions" :key="item.act.code"
+              ><i :style="{ background: reaction_colors[item.act.code] }"></i
+              >{{ $t(item.act.name) }}
+              <b>{{ numeralFormat(item.value, "0.[0]a") }}</b></span
+            >
+          </div>
+        </template>
+      </div>
+
+      <hr v-if="!simpleMode && !modern" class="opx" />
 
       <!-- User actions -->
 
-      <div v-if="!simpleMode">
+      <div v-if="!simpleMode" :class="{ 'c-post-actions': modern }">
         <v-menu
           close-delay="300ms"
           close-on-content-click
@@ -291,7 +403,8 @@
                 {{ $t(reaction.name) }}
               </template>
               <template v-else>
-                <v-icon class="me-1">thumb_up_off_alt</v-icon>
+                <i v-if="modern" aria-hidden="true" class="c-ms">thumb_up</i>
+                <v-icon v-else class="me-1">thumb_up_off_alt</v-icon>
                 {{ $t("community.commons.like") }}
               </template>
             </v-btn>
@@ -315,7 +428,14 @@
         </v-menu>
 
         <v-btn tile variant="text" @click="show_comments = !show_comments">
-          <v-icon class="me-1"
+          <i
+            v-if="modern"
+            :class="{ '-fill': show_comments }"
+            aria-hidden="true"
+            class="c-ms"
+            >chat_bubble</i
+          >
+          <v-icon v-else class="me-1"
             >{{ show_comments ? "chat_bubble" : "chat_bubble_outline" }}
           </v-icon>
           {{ $t("community.commons.comment") }}
@@ -326,7 +446,8 @@
         </v-btn>
 
         <v-btn tile variant="text" @click="share">
-          <v-icon class="me-1">share</v-icon>
+          <i v-if="modern" aria-hidden="true" class="c-ms">share</i>
+          <v-icon v-else class="me-1">share</v-icon>
           {{ $t("community.commons.share") }}
         </v-btn>
       </div>
@@ -362,7 +483,7 @@ import CPostPoll from "../../../community/post/poll/CPostPoll.vue";
 import CProductView from "../../../community/product/view/CProductView.vue";
 import CAttachViewer from "../../../community/attach/viewer/CAttachViewer.vue";
 import { VideoHelper } from "@selldone/core-js/helper/video/VideoHelper.ts";
-import { CommunityPostReaction } from "@selldone/core-js";
+import { CommunityPost, CommunityPostReaction } from "@selldone/core-js";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import AuthMixin from "@selldone/components-vue/mixin/auth/AuthMixin.ts";
 import CommunityMixin from "@selldone/components-vue/mixin/community/CommunityMixin.ts";
@@ -412,6 +533,11 @@ export default {
       type: Boolean,
       default: false,
     },
+
+    /** Modern official design: the topic masthead shows the title. */
+    modern: Boolean,
+    /** Modern: show admin post insights inline (Insights switch). */
+    showInsights: Boolean,
   },
 
   data() {
@@ -427,6 +553,22 @@ export default {
       busy_poll: false,
 
       force_show: false,
+
+      insight_items: [
+        CommunityPost.PostActions.impressions,
+        { code: "views", name: "community.page.media_views" },
+        CommunityPost.PostActions.saves,
+        CommunityPost.PostActions.shares,
+        CommunityPost.PostActions.embeds,
+        CommunityPost.PostActions.reports,
+      ],
+      reaction_colors: {
+        LIKE: "#4f46e5",
+        CLAP: "#7c74ee",
+        IDEA: "#1baf7a",
+        SMILE: "#eda100",
+        DISAGREE: "#e34948",
+      },
     };
   },
 
@@ -443,7 +585,7 @@ export default {
         return "-owner";
       } else if (
         this.community.moderators_list &&
-        this.community.admins_list.includes(this.post.user_id)
+        this.community.moderators_list.includes(this.post.user_id)
       ) {
         return "-moderator";
       } else if (this.topic.user_id === this.post.user_id) {
@@ -485,6 +627,19 @@ export default {
     is_trend() {
       return this.question && this.topic && this.topic.trend;
     },
+    role_label() {
+      return {
+        "-owner": this.$t("community.page.role_admin"),
+        "-moderator": this.$t("community.page.role_moderator"),
+        "-starter": this.$t("community.page.role_starter"),
+      }[this.avatar_class];
+    },
+    reactions_sum() {
+      return this.reactions.reduce((sum, item) => sum + item.value, 0);
+    },
+    reactions_total() {
+      return this.reactions.reduce((sum, item) => sum + item.value, 0) || 1;
+    },
   },
 
   mounted() {},
@@ -498,7 +653,12 @@ export default {
     },
 
     smartText(text) {
-      return SmartConvertTextToHtmlHashtags(text, false, true,'/community'/*Search in community!*/);
+      return SmartConvertTextToHtmlHashtags(
+        text,
+        false,
+        true,
+        "/community" /*Search in community!*/,
+      );
     },
     share(e) {
       this.showCommunitySharePost(e.target, this.shop, this.topic, this.post);
@@ -584,6 +744,210 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+// ━━━━━━━━━━━━━━━━━━ Modern post card ━━━━━━━━━━━━━━━━━━
+.c-post-name {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+}
 
+.c-post-name__verified {
+  color: #1d9bf0;
+}
 
+.c-post-role {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f3f2fc;
+  color: #4c4661;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: none;
+
+  &.-owner {
+    background: #eef0ff;
+    color: #4f46e5;
+  }
+
+  &.-moderator {
+    background: #e6f4fb;
+    color: #0b6a94;
+  }
+
+  &.-starter {
+    background: #e6f6ee;
+    color: #0f8a4f;
+  }
+}
+
+.c-post-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 16px;
+  padding-block: 12px;
+  color: #4c4661;
+  font-size: 13px;
+  text-align: start;
+}
+
+.c-post-summary__reactions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+
+  &:hover {
+    color: #12102a;
+  }
+}
+
+.c-post-summary__faces {
+  display: inline-flex;
+
+  img {
+    width: 22px;
+    height: 22px;
+    padding: 1px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: #fff;
+
+    & + img {
+      margin-inline-start: -7px;
+    }
+  }
+}
+
+.c-post-summary__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+
+  &.-alert {
+    color: #c53030;
+  }
+
+  &.-link {
+    color: #4f46e5;
+    font-weight: 600;
+  }
+}
+
+.c-post-summary__space {
+  flex: 1 1 auto;
+}
+
+// Equal-width Like / Comment / Share, as in the mockup.
+.c-post-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid #efedf6;
+
+  :deep(.v-btn) {
+    width: 100%;
+    height: 48px;
+    color: #4c4661;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+
+    .c-ms {
+      margin-inline-end: 8px;
+    }
+  }
+}
+
+// ━━━━━━━━━━━━━━━━━━ Modern inline insights ━━━━━━━━━━━━━━━━━━
+.c-post-insights {
+  margin: 0 16px 12px;
+  padding: 12px 14px 14px;
+  border: 1px dashed #e3e0ef;
+  border-radius: 14px;
+  background: #fbfbfe;
+  text-align: start;
+}
+
+.c-post-insights__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: #8e88a3;
+  font-size: 11.5px;
+}
+
+.c-post-insights__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+
+  dt {
+    overflow: hidden;
+    color: #8e88a3;
+    font-size: 11.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  dd {
+    margin: 0;
+    color: #12102a;
+    font-size: 15.5px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+
+    &.-alert {
+      color: #c53030;
+    }
+  }
+
+  @media (max-width: 600px) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.c-post-insights__stack {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 12px 0 8px;
+  overflow: hidden;
+  border-radius: 999px;
+
+  i {
+    display: block;
+    height: 100%;
+  }
+}
+
+.c-post-insights__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: #4c4661;
+  font-size: 12px;
+
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  i {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+  }
+
+  b {
+    color: #12102a;
+    font-weight: 600;
+  }
+}
 </style>

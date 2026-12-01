@@ -13,13 +13,57 @@
   -->
 
 <template>
-  <div class="text-start overflow-hidden min-height-100vh">
+  <div
+    :class="modern ? 'c-modern' : 'overflow-hidden'"
+    class="text-start min-height-100vh"
+  >
     <!-- Loading -->
     <u-loading-progress v-if="busy"></u-loading-progress>
+
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Modern search (opened from the community bar or hero) ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+
+    <section
+      v-if="modern && in_search"
+      :aria-label="$t('global.commons.search')"
+      class="c-layout-search"
+    >
+      <div class="c-modern-wrap -narrow c-layout-search__row">
+        <v-text-field
+          v-model="search"
+          :loading="busy_search"
+          :placeholder="$t('community.page.search_placeholder')"
+          autofocus
+          class="c-layout-search__field"
+          flat
+          hide-details
+          rounded
+          single-line
+          variant="solo"
+          @keydown.enter="searchPosts(1)"
+          @keydown.esc="closeSearch()"
+        >
+          <template v-slot:prepend-inner>
+            <i aria-hidden="true" class="c-ms">search</i>
+          </template>
+        </v-text-field>
+        <v-btn
+          :aria-label="$t('global.actions.close')"
+          icon
+          variant="text"
+          @click="closeSearch()"
+        >
+          <i aria-hidden="true" class="c-ms">close</i>
+          <v-tooltip activator="parent" location="top">
+            {{ $t("global.actions.close") }}
+          </v-tooltip>
+        </v-btn>
+      </div>
+    </section>
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Header ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
     <div
+      v-if="!modern"
       :class="{ 'justify-center': in_search, 'justify-end': !in_search }"
       class="d-flex p-2"
     >
@@ -48,19 +92,30 @@
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Main view ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
     <v-fade-transition>
-      <router-view
-        v-if="community"
-        v-show="!in_search"
-        v-model:categories="categories"
-        v-model:community="community"
-        :communityTimeSeries="community_timeseries"
-        :data="data"
-        :shop="shop"
-        @busy="(val) => (busy = val)"
-      ></router-view>
+      <router-view v-if="community" v-show="!in_search" v-slot="{ Component }">
+        <!-- Modern pages link between categories, so re-create the page per path. -->
+        <component
+          :is="Component"
+          :key="modern ? $route.path : undefined"
+          v-model:categories="categories"
+          v-model:community="community"
+          :communityTimeSeries="community_timeseries"
+          :data="data"
+          :shop="shop"
+          :modern="modern"
+          :insights="insights"
+          :insights-days="days"
+          @update:insights="(val) => (insights = val)"
+          @update:insights-days="(val) => fetchCallback(0, val)"
+          @busy="(val) => (busy = val)"
+        ></component>
+      </router-view>
     </v-fade-transition>
 
-    <v-container v-if="in_search">
+    <v-container
+      v-if="in_search"
+      :class="{ 'c-modern-wrap -narrow c-layout-search__results': modern }"
+    >
       <router-link
         v-for="(post, i) in posts"
         :key="post.id"
@@ -74,7 +129,10 @@
           },
         }"
         style="color: #111"
-        @click="search = null"
+        @click="
+          search = null;
+          search_open = false;
+        "
       >
         <c-post-widget
           :community="community"
@@ -151,7 +209,9 @@ import CommunityCommentReportsDialog from "../../community/global/CommunityComme
 import { TimeSeries } from "@selldone/core-js/timeserie/TimeSeries";
 import CPostWidget from "../post/widget/CPostWidget.vue";
 import { debounce } from "lodash-es";
-import {Slugify} from "@selldone/core-js/utils/slugify/slugify.ts";
+import { Slugify } from "@selldone/core-js/utils/slugify/slugify.ts";
+import { EventBus } from "@selldone/components-vue/utils/events/EventBus.ts";
+import { loadCommunityIcons } from "../style/CommunityIcons.ts";
 
 export default {
   name: "CLayout",
@@ -169,6 +229,8 @@ export default {
   },
   props: {
     shop: {},
+    /** Modern official design (edge-to-edge bands, community bar, inline insights). */
+    modern: Boolean,
   },
   data() {
     return {
@@ -180,6 +242,8 @@ export default {
       data: null,
 
       focus: false,
+      search_open: false, // Modern: search panel opened from the bar or hero
+      insights: false, // Modern: admin Insights switch, kept across community pages
 
       busy: false,
 
@@ -201,6 +265,7 @@ export default {
 
   computed: {
     in_search() {
+      if (this.modern) return this.search_open || !!this.search;
       return this.focus || this.search;
     },
   },
@@ -212,16 +277,45 @@ export default {
   },
 
   created() {
-
     this.search = this.$route.query.search ? this.$route.query.search : "";
-    if(this.$route.query.hashtag){
-      this.search = '#'+this.$route.query.hashtag;
+    if (this.$route.query.hashtag) {
+      this.search = "#" + this.$route.query.hashtag;
     }
     this.fetchCommunity();
+
+    if (this.modern) {
+      loadCommunityIcons();
+      EventBus.$on("community:open-search", this.openSearch);
+      document.addEventListener("keydown", this.onSlashKey);
+    }
   },
   mounted() {},
+  beforeUnmount() {
+    EventBus.$off("community:open-search", this.openSearch);
+    document.removeEventListener("keydown", this.onSlashKey);
+  },
 
   methods: {
+    openSearch() {
+      this.search_open = true;
+      window.scrollTo({ top: 0 });
+    },
+    // "/" opens search, unless the visitor is typing somewhere.
+    onSlashKey(event) {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey)
+        return;
+      const target = event.target;
+      if (target?.closest?.("input, textarea, select, [contenteditable]"))
+        return;
+      event.preventDefault();
+      this.openSearch();
+    },
+    closeSearch() {
+      this.search = "";
+      this.search_open = false;
+      this.last_search = null;
+    },
+
     fetchCallback: function (offset, days) {
       if (this.offset === offset && this.days === days) return; // No change!
 
@@ -331,5 +425,35 @@ export default {
 .search-e {
   max-width: 480px;
   margin: 4vh auto;
+}
+
+// Modern search panel: sits below the fixed official header.
+.c-layout-search {
+  margin-top: var(--cm-header);
+  padding-block: 40px 12px;
+  border-bottom: 1px solid var(--cm-line);
+  background:
+    radial-gradient(circle at 14% 0%, rgba(37, 99, 235, 0.08), transparent 36%),
+    linear-gradient(180deg, #f9f8ff, #fff);
+
+  &__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__field {
+    flex: 1 1 auto;
+
+    :deep(.v-field) {
+      min-height: 56px;
+      border: 1px solid var(--cm-line);
+      box-shadow: 0 12px 30px -18px rgba(79, 70, 229, 0.45);
+    }
+  }
+
+  &__results {
+    padding-block: 24px 48px;
+  }
 }
 </style>

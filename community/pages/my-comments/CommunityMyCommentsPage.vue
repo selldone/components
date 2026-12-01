@@ -13,24 +13,52 @@
   -->
 
 <template>
-  <v-container
-    :class="{ 'opx-active': opx_active }"
-    style="margin-bottom: 20vh"
+  <div
+    :class="[
+      modern ? 'c-community-stream' : 'v-container',
+      { 'opx-active': opx_active },
+    ]"
+    :style="modern ? null : 'margin-bottom: 20vh'"
   >
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Breadcrumb ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
     <c-breadcrumb
+      :class="{ 'breadcrumb-max-w mb-12': !modern }"
       :community="community"
+      :modern="modern"
+      :page-title="$t('community.page.replies_title')"
       :shop="shop"
-      class="breadcrumb-max-w mb-12"
     ></c-breadcrumb>
 
-    <v-container class="c-max-w">
-      <v-row align="start" justify="center">
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Masthead (modern) ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <section v-if="modern" class="c-modern-hero -soft">
+      <div class="c-modern-wrap -narrow">
+        <p class="c-modern-eyebrow">
+          <span>{{ $t("community.page.community") }}</span>
+          <span class="-line"></span>
+          <b>{{ community.title }}</b>
+        </p>
+        <h1 class="c-modern-heading">
+          {{ $t("community.page.replies_title") }}
+        </h1>
+        <p class="c-modern-lead">{{ $t("community.page.replies_subtitle") }}</p>
+      </div>
+    </section>
+
+    <!-- Modern: centered reading column. Classic: same DOM as v-container/v-row. -->
+    <div :class="modern ? 'c-modern-band' : 'v-container c-max-w'">
+      <div
+        :class="
+          modern
+            ? 'c-modern-wrap -narrow c-community-stream__list c-modern-embedded'
+            : 'v-row align-start justify-center'
+        "
+      >
         <c-comment-widget
           v-for="comment in comments"
           :key="comment.id"
           :comment="comment"
           :community="community"
+          :modern="modern"
           :shop="shop"
         >
         </c-comment-widget>
@@ -49,9 +77,15 @@
         >
           <u-loading-ellipsis v-if="busy" css-mode light></u-loading-ellipsis>
         </v-col>
-      </v-row>
-    </v-container>
-  </v-container>
+        <p
+          v-if="modern && !busy && !comments.length"
+          class="c-community-stream__empty"
+        >
+          {{ $t("community.page.no_replies") }}
+        </p>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script lang="ts">
@@ -61,10 +95,9 @@ import CBreadcrumb from "../../../community/breadcrumb/CBreadcrumb.vue";
 import CCommentWidget from "../../../community/comment/widget/CCommentWidget.vue";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 
-
 export default {
   name: "CommunityMyCommentsPage",
-  mixins:[],
+  mixins: [],
 
   components: {
     ULoadingEllipsis,
@@ -84,6 +117,9 @@ export default {
       required: true,
       type: Array,
     },
+
+    /** Modern official design (set by CLayout). */
+    modern: Boolean,
   },
 
   data() {
@@ -164,4 +200,16 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+// ━━━━━━━━━━━━━━━━━━ Modern ━━━━━━━━━━━━━━━━━━
+.c-community-stream__list {
+  display: flex;
+  flex-direction: column;
+}
+
+.c-community-stream__empty {
+  padding: 40px 16px;
+  color: var(--cm-muted);
+  text-align: center;
+}
+</style>

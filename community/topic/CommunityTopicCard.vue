@@ -13,7 +13,125 @@
   -->
 
 <template>
+  <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Modern ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+  <div v-if="modern" class="c-modern-tray c-topic-card">
+    <router-link
+      :to="{
+        name: window.$community.routes.COMMUNITY_TOPIC_PAGE,
+        params: {
+          category_slug:
+            $route.params
+              .category_slug /*BUG in VUe3 Route. Not replace 'category_slug' optional params*/,
+          topic_id: topic.id,
+          topic_slug: Slugify.apply(topic.title),
+        },
+      }"
+      class="c-modern-raised c-topic-card__link"
+    >
+      <div class="c-topic-card__main">
+        <div class="c-topic-card__media">
+          <c-image-view
+            v-if="topic.image"
+            :src="getShopImagePath(topic.image)"
+            height="100%"
+            width="100%"
+          ></c-image-view>
+          <i v-else aria-hidden="true" class="c-ms c-topic-card__glyph"
+            >forum</i
+          >
+        </div>
+
+        <div class="c-topic-card__body">
+          <div
+            v-if="
+              topic.pin ||
+              topic.trend ||
+              topic.private ||
+              is_cross ||
+              subscription
+            "
+            class="c-topic-card__badges"
+          >
+            <span v-if="topic.pin" class="c-modern-badge -pin"
+              ><i aria-hidden="true" class="c-ms -s14">push_pin</i
+              >{{ $t("community.page.pinned") }}</span
+            >
+            <span v-if="topic.trend" class="c-modern-badge -trend"
+              ><i aria-hidden="true" class="c-ms -s14">trending_up</i
+              >{{ $t("community.commons.trend") }}</span
+            >
+            <span v-if="topic.private" class="c-modern-badge -private"
+              ><i aria-hidden="true" class="c-ms -s14">lock</i
+              >{{ $t("community.commons.private") }}</span
+            >
+            <span v-if="is_cross" class="c-modern-badge -cross"
+              ><i aria-hidden="true" class="c-ms -s14">alt_route</i
+              >{{ $t("community.page.cross_topic") }}</span
+            >
+            <span v-if="subscription" class="c-modern-badge -paid"
+              ><i aria-hidden="true" class="c-ms -s14">workspace_premium</i
+              ><u-price
+                :amount="topic.price"
+                :currency="topic.currency"
+              ></u-price>
+              / {{ subscription_title
+              }}<template v-if="trial_title">
+                · {{ trial_title }}</template
+              ></span
+            >
+          </div>
+
+          <h3 dir="auto">{{ topic.title }}</h3>
+          <p v-if="topic.desc" dir="auto">{{ topic.desc }}</p>
+
+          <div class="c-topic-card__foot">
+            <u-dense-circles-users
+              v-if="topic.contributors?.length"
+              :ids="topic.contributors"
+              :size="26"
+            ></u-dense-circles-users>
+            <span :title="$t('community.commons.posts')"
+              ><i aria-hidden="true" class="c-ms -s16">article</i
+              ><b>{{
+                numeralFormat(topic.total_posts || 0, "0.[0]a")
+              }}</b></span
+            >
+            <span :title="$t('community.commons.comments')"
+              ><i aria-hidden="true" class="c-ms -s16">chat_bubble</i
+              ><b>{{
+                numeralFormat(topic.total_comments || 0, "0.[0]a")
+              }}</b></span
+            >
+            <span v-if="topic.total_polls"
+              ><i aria-hidden="true" class="c-ms -s16">poll</i
+              ><b>{{ numeralFormat(topic.total_polls, "0.[0]a") }}</b></span
+            >
+            <span v-if="todayData?.posts" class="c-modern-badge -today">{{
+              $t("community.page.plus_today", { count: todayData.posts })
+            }}</span>
+            <span
+              v-if="topic.updated_at"
+              class="c-topic-card__time"
+              :title="getLocalTimeString(topic.updated_at)"
+              ><i aria-hidden="true" class="c-ms -s16">schedule</i
+              >{{ getFromNowString(topic.updated_at) }}</span
+            >
+          </div>
+        </div>
+      </div>
+
+      <community-insights-mini
+        v-if="showReport && show_reports && timeSeries"
+        :items="keys"
+        :time-series="timeSeries"
+        wide
+      ></community-insights-mini>
+    </router-link>
+  </div>
+
+  <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Classic ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
   <v-col
+    v-else
     :class="{ 'border-top-thick -red': topic.private }"
     class="c-container -force-rounded"
     cols="12"
@@ -185,10 +303,14 @@ import TrendSparkline from "../statistics/TrendSparkline.vue";
 import { TimeSeries } from "@selldone/core-js/timeserie/TimeSeries";
 import { CommunityTopic } from "@selldone/core-js";
 import { Slugify } from "@selldone/core-js/utils/slugify/slugify.ts";
+import CommunityInsightsMini from "../statistics/CommunityInsightsMini.vue";
+import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 export default {
   name: "CommunityTopicCard",
+  mixins: [DateMixin],
   components: {
+    CommunityInsightsMini,
     TrendSparkline,
     URibbon,
     CImageView,
@@ -203,6 +325,10 @@ export default {
       type: Object,
       required: true,
     },
+    /** Modern official design. */
+    modern: Boolean,
+    /** Modern: show the admin insights strip (Insights switch). */
+    showReport: Boolean,
   },
 
   data() {
@@ -225,6 +351,9 @@ export default {
     },
     show_reports() {
       return this.access && (this.access.admin || this.access.moderator);
+    },
+    is_cross() {
+      return this.topic.community_id !== this.community.id;
     },
 
     todayData() {
@@ -255,6 +384,107 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+// ━━━━━━━━━━━━━━━━━━ Modern ━━━━━━━━━━━━━━━━━━
+.c-topic-card__main {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+
+  @media (max-width: 600px) {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+}
+
+.c-topic-card__media {
+  display: grid;
+  place-items: center;
+  min-height: 132px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #eef0ff, #d9dcff);
+  color: #3b35b4;
+
+  @media (max-width: 600px) {
+    min-height: 96px;
+  }
+}
+
+.c-topic-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 15px 20px;
+
+  h3 {
+    margin: 0;
+    color: var(--cm-ink);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--cm-ink-2);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+
+  @media (max-width: 600px) {
+    padding: 12px 14px;
+
+    p {
+      -webkit-line-clamp: 2;
+    }
+  }
+}
+
+.c-topic-card__glyph {
+  font-size: 34px;
+}
+
+.c-topic-card__time {
+  margin-inline-start: auto;
+}
+
+.c-topic-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.c-topic-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 6px;
+  color: var(--cm-muted);
+  font-size: 12.5px;
+
+  > span:not(.c-modern-badge) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  b {
+    color: var(--cm-ink-2);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+}
+
+.v-locale--is-rtl .c-topic-card__body h3 {
+  letter-spacing: 0;
+}
+
+// ━━━━━━━━━━━━━━━━━━ Classic ━━━━━━━━━━━━━━━━━━
 .badge-circle {
   background-color: red;
   color: #fff;

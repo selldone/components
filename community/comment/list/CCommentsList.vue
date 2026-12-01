@@ -144,8 +144,8 @@
                   </span>
                 </div>
 
-                <!-- actions -->
-                <div class="d-flex">
+                <!-- actions (wrap on narrow nested replies) -->
+                <div class="d-flex flex-wrap">
                   <v-btn
                     :disabled="show_replies_id === com.id"
                     variant="text"

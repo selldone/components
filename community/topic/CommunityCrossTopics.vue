@@ -13,54 +13,92 @@
   -->
 
 <template>
-  <v-col class="c-max-w d-flex align-center" cols="12">
-    <v-btn
-      color="success"
-      icon
-      size="small"
-      variant="flat"
-      @click="show_cross = true"
-    >
-      <v-icon>add</v-icon>
-    </v-btn>
-
-    <v-row class="flex-grow-1" justify="end" no-gutters>
-      <v-btn
-        v-if="main_community"
-        key="m"
-        :href="getUrl(main_community)"
-        :title="main_community.title"
-        class="m-2"
-        icon
-        variant="text"
-        size="large"
-        target="_blank"
+  <component
+    :is="modern ? 'div' : 'v-col'"
+    :class="modern ? 'c-cross-strip' : 'c-max-w d-flex align-center'"
+    :cols="modern ? undefined : 12"
+  >
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Modern ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <template v-if="modern">
+      <span class="c-cross-strip__text"
+        ><i aria-hidden="true" class="c-ms -s18">alt_route</i
+        >{{ $t("community.page.cross_shared") }}</span
       >
-        <v-avatar>
-          <img :src="getShopImagePath(main_community.image)" />
-        </v-avatar>
+      <div class="c-cross-strip__avatars">
+        <a
+          v-for="item in main_community
+            ? [main_community, ...(cross_communities || [])]
+            : cross_communities || []"
+          :key="item.id"
+          :href="getUrl(item)"
+          :title="item.title"
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          <v-avatar size="30">
+            <img :alt="item.title" :src="getShopImagePath(item.image)" />
+          </v-avatar>
+        </a>
+      </div>
+      <v-btn
+        class="c-modern-btn -outline c-cross-strip__code"
+        variant="flat"
+        @click="show_cross = true"
+        ><i aria-hidden="true" class="c-ms -s18">content_copy</i
+        >{{ $t("community.page.cross_code") }}
+      </v-btn>
+    </template>
+
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Classic ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <template v-else>
+      <v-btn
+        color="success"
+        icon
+        size="small"
+        variant="flat"
+        @click="show_cross = true"
+      >
+        <v-icon>add</v-icon>
       </v-btn>
 
-      <v-btn
-        v-for="item in cross_communities"
-        :key="item.id"
-        :href="getUrl(item)"
-        :title="item.title"
-        class="m-2"
-        icon
-        variant="text"
-        size="large"
-        target="_blank"
-      >
-        <v-avatar>
-          <img :src="getShopImagePath(item.image)" />
-        </v-avatar>
-      </v-btn>
-    </v-row>
+      <v-row class="flex-grow-1" justify="end" no-gutters>
+        <v-btn
+          v-if="main_community"
+          key="m"
+          :href="getUrl(main_community)"
+          :title="main_community.title"
+          class="m-2"
+          icon
+          variant="text"
+          size="large"
+          target="_blank"
+        >
+          <v-avatar>
+            <img :src="getShopImagePath(main_community.image)" />
+          </v-avatar>
+        </v-btn>
 
-    <v-btn v-if="false" icon variant="text">
-      <v-icon>more_horiz</v-icon>
-    </v-btn>
+        <v-btn
+          v-for="item in cross_communities"
+          :key="item.id"
+          :href="getUrl(item)"
+          :title="item.title"
+          class="m-2"
+          icon
+          variant="text"
+          size="large"
+          target="_blank"
+        >
+          <v-avatar>
+            <img :src="getShopImagePath(item.image)" />
+          </v-avatar>
+        </v-btn>
+      </v-row>
+
+      <v-btn v-if="false" icon variant="text">
+        <v-icon>more_horiz</v-icon>
+      </v-btn>
+    </template>
 
     <!-- ------------------------------------ Cross Dialog ------------------------------------ -->
     <v-dialog
@@ -89,7 +127,7 @@
         <v-card-actions></v-card-actions>
       </v-card>
     </v-dialog>
-  </v-col>
+  </component>
 </template>
 
 <script lang="ts">
@@ -105,6 +143,8 @@ export default {
     topic: {
       required: true,
     },
+    /** Modern official design. */
+    modern: Boolean,
   },
 
   data() {
@@ -129,4 +169,48 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+// ━━━━━━━━━━━━━━━━━━ Modern ━━━━━━━━━━━━━━━━━━
+.c-cross-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  width: 100%;
+  max-width: 680px; // Same column as the post cards (.c-container).
+  margin: 0 auto 18px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--cm-line-2);
+  border-radius: 16px;
+  background: var(--cm-band);
+  text-align: start;
+}
+
+.c-cross-strip__text {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--cm-ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.c-cross-strip__avatars {
+  display: flex;
+
+  a + a {
+    margin-inline-start: -6px;
+  }
+
+  .v-avatar {
+    border: 2px solid #fff;
+    background: var(--cm-cloud);
+  }
+}
+
+.c-cross-strip__code.v-btn {
+  height: 36px;
+  font-size: 13px;
+}
+</style>

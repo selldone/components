@@ -240,3 +240,453 @@
     }
   }
 }
+
+//-------------------------------------------------------------
+// Modern community (opt-in through CLayout `modern`, used by the official Selldone community).
+// Edge-to-edge bands like the official blog; posts keep the classic tray + raised card above.
+.c-modern {
+  --cm-ink: #12102a;
+  --cm-ink-2: #4c4661;
+  --cm-muted: #8e88a3;
+  --cm-line: #e7e3f5;
+  --cm-line-2: #efedf6;
+  --cm-cloud: #f3f2fc;
+  --cm-band: #f8f7fc;
+  --cm-tray: #f2f1f7;
+  --cm-indigo: #4f46e5;
+  --cm-indigo-soft: #eef0ff;
+  --cm-indigo-line: #d9dcff;
+  --cm-success: #0f8a4f;
+  --cm-success-soft: #e6f6ee;
+  --cm-gradient: linear-gradient(115deg, #2563eb 0%, #6d5ae6 48%, #a855f7 100%);
+  --cm-header: 66px; // Fixed official header height
+
+  color: var(--cm-ink);
+  text-align: start;
+  overflow-x: clip; // Not hidden: the community bar must stay sticky.
+}
+
+.c-modern-wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 24px;
+
+  &.-narrow {
+    max-width: 808px;
+  }
+
+  @media (max-width: 600px) {
+    padding-inline: 16px;
+  }
+}
+
+.c-modern-band {
+  padding-block: 48px;
+
+  &.-cloud {
+    background: var(--cm-band);
+    border-block: 1px solid var(--cm-line-2);
+  }
+
+  &.-tight {
+    padding-block: 28px 0;
+  }
+
+  @media (max-width: 600px) {
+    padding-block: 32px;
+  }
+}
+
+.c-modern-hero {
+  padding-block: 56px 44px;
+  border-bottom: 1px solid var(--cm-line);
+  background:
+    radial-gradient(circle at 12% 4%, rgba(37, 99, 235, 0.1), transparent 31%),
+    radial-gradient(circle at 86% 14%, rgba(168, 85, 247, 0.09), transparent 29%),
+    #fff;
+
+  &.-soft {
+    background:
+      radial-gradient(circle at 10% 0%, rgba(37, 99, 235, 0.08), transparent 34%),
+      radial-gradient(circle at 92% 30%, rgba(168, 85, 247, 0.08), transparent 30%),
+      linear-gradient(180deg, #f9f8ff, #fff);
+  }
+
+  @media (max-width: 600px) {
+    padding-block: 32px 28px;
+  }
+}
+
+.c-modern-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 20px;
+  color: var(--cm-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  text-transform: uppercase;
+
+  &::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--cm-gradient);
+    box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.09);
+  }
+
+  .-line {
+    flex: none;
+    width: 42px;
+    height: 1px;
+    background: var(--cm-line);
+  }
+
+  b {
+    overflow: hidden;
+    color: var(--cm-indigo);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.c-modern-display,
+.c-modern-heading {
+  margin: 0;
+  color: var(--cm-ink);
+  font-weight: 800;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.c-modern-display {
+  font-size: clamp(36px, 5.2vw, 64px);
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+
+  span {
+    background: var(--cm-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+  }
+}
+
+.c-modern-heading {
+  font-size: clamp(30px, 3.8vw, 46px);
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.c-modern-lead {
+  max-width: 62ch;
+  margin: 16px 0 0;
+  color: var(--cm-ink-2);
+  font-size: clamp(16px, 1.6vw, 17.5px);
+  line-height: 1.65;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+
+.c-modern-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 20px;
+  color: var(--cm-ink-2);
+  font-size: 14px;
+
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  b {
+    color: var(--cm-ink);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .v-icon {
+    color: var(--cm-muted);
+  }
+}
+
+.c-modern-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+
+  @media (max-width: 600px) {
+    .c-modern-btn {
+      flex: 1 1 auto;
+    }
+  }
+}
+
+.c-modern-btn.v-btn {
+  height: 44px;
+  padding-inline: 18px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+
+  &.-primary {
+    background-image: var(--cm-gradient);
+    box-shadow: 0 10px 22px -10px rgba(79, 70, 229, 0.7);
+    color: #fff;
+  }
+
+  &.-outline {
+    border: 1px solid var(--cm-line);
+    background: #fff;
+    color: var(--cm-ink);
+  }
+
+  &.-active {
+    border-color: var(--cm-indigo-line);
+    background: var(--cm-indigo-soft);
+    color: var(--cm-indigo);
+  }
+
+  .c-ms {
+    margin-inline-end: 8px;
+  }
+}
+
+// The classic look kept for cards: an inset tray holding a raised white card.
+.c-modern-tray {
+  min-width: 0;
+  padding: 9px;
+  border-radius: 24px;
+  background: var(--cm-tray);
+  box-shadow: inset 0 2px 8px rgba(18, 16, 42, 0.08);
+}
+
+.c-modern-raised {
+  display: block;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow:
+    0 14px 28px -14px rgba(18, 16, 42, 0.28),
+    0 2px 6px rgba(18, 16, 42, 0.05);
+  color: inherit !important;
+  text-decoration: none;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+
+  &:is(a):hover {
+    transform: translateY(-2px);
+    box-shadow:
+      0 22px 38px -14px rgba(18, 16, 42, 0.34),
+      0 2px 6px rgba(18, 16, 42, 0.06);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--cm-indigo);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &:is(a):hover {
+      transform: none;
+    }
+  }
+}
+
+.c-modern-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+
+  h2 {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 750;
+    letter-spacing: -0.03em;
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--cm-muted);
+    font-size: 14px;
+  }
+}
+
+.c-modern-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  background: var(--cm-cloud);
+  color: var(--cm-ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+
+  .v-icon {
+    font-size: 14px;
+  }
+
+  &.-pin {
+    background: #fff4e5;
+    color: #9a4b05;
+  }
+
+  &.-private {
+    background: #fdecec;
+    color: #c53030;
+  }
+
+  &.-cross {
+    background: #e8f7f0;
+    color: #0b6b45;
+  }
+
+  &.-paid {
+    background: var(--cm-indigo-soft);
+    color: #3b35b4;
+  }
+
+  &.-trend {
+    background: #fdeef6;
+    color: #a01d63;
+  }
+
+  &.-today {
+    background: var(--cm-success-soft);
+    color: var(--cm-success);
+  }
+}
+
+.c-modern-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cm-indigo);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.c-modern-pane {
+  padding: 18px;
+  border: 1px solid var(--cm-line-2);
+  border-radius: 18px;
+  background: #fff;
+
+  h3 {
+    margin: 0 0 10px;
+    color: var(--cm-muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+}
+
+.c-modern-pane__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--cm-line-2);
+  color: var(--cm-ink-2);
+  font-size: 13.5px;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  b {
+    color: var(--cm-ink);
+    font-weight: 600;
+    text-align: end;
+  }
+}
+
+// Rounded outline icons of the modern community (glyphs listed in CommunityIcons.ts).
+.c-ms {
+  display: inline-block;
+  flex: none;
+  width: 1em; // Keeps the layout steady while the icon font loads.
+  overflow: hidden;
+  direction: ltr;
+  font-family: "Material Symbols Rounded";
+  font-size: 20px;
+  font-style: normal;
+  font-weight: normal;
+  font-feature-settings: "liga";
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 20;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: normal;
+  line-height: 1;
+  text-transform: none;
+  user-select: none;
+  white-space: nowrap;
+
+  &.-fill {
+    font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 20;
+  }
+
+  &.-s14 {
+    font-size: 14px;
+  }
+
+  &.-s16 {
+    font-size: 16px;
+  }
+
+  &.-s18 {
+    font-size: 18px;
+  }
+
+  &.-s24 {
+    font-size: 24px;
+    font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+  }
+}
+
+// Classic components inside the modern reading columns (posts, composer, filter,
+// comments) show their Material icons in the same rounded outline style.
+.c-modern .c-modern-embedded .v-icon.material-icons {
+  font-family: "Material Symbols Rounded" !important;
+  font-feature-settings: "liga";
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+}
+
+// Direction arrows point the reading way.
+.v-locale--is-rtl .c-ms.-dir {
+  transform: scaleX(-1);
+}
+
+// Letter spacing breaks joined scripts such as Persian and Arabic.
+.v-locale--is-rtl {
+  .c-modern-eyebrow,
+  .c-modern-display,
+  .c-modern-heading,
+  .c-modern-section-head h2,
+  .c-modern-pane h3 {
+    letter-spacing: 0;
+  }
+}

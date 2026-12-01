@@ -1,7 +1,5 @@
 <!--
-  Where a product can be bought, in one compact line: its own country/ZIP rule, the store's
-  country list when the product has no rule, or everywhere. Each product country lists its
-  ZIP codes on hover, focus or tap.
+  Where a product can be bought: its own location rules, store defaults, or everywhere.
 -->
 <template>
   <span class="b-product-locations-summary">
@@ -13,24 +11,24 @@
       v-for="country in shown"
       :key="country"
       class="b-product-locations-summary__country"
-      :tabindex="locations ? 0 : undefined"
+      :tabindex="source === 'product' ? 0 : undefined"
     >
       <flag :iso="country" :squared="false" />{{ getCountryName(country) }}
       <v-tooltip
-        v-if="locations"
+        v-if="source === 'product'"
         activator="parent"
         location="top"
         open-on-click
         :open-on-focus="true"
         content-class="sd-modern-tooltip text-start"
       >
-        {{
-          $t("b_product_inventory.locations.zip_codes", {
-            count: locations[country]?.length || 0,
-          })
-        }}<template v-if="locations[country]?.length"
-          >: {{ locations[country].join(", ") }}</template
-        >
+        <div v-if="locations?.[country]">
+          {{ $t("b_product_inventory.locations.zip_codes", { count: locations[country].length }) }}
+          <template v-if="locations[country].length">· {{ locations[country].join(", ") }}</template>
+        </div>
+        <div v-if="rulesByCountry[country]">
+          {{ $t("product_location_restrictions.rules.count", { count: rulesByCountry[country] }) }}
+        </div>
       </v-tooltip>
     </span>
     <span
@@ -62,6 +60,7 @@ export default {
   props: {
     /** The product's own rule `{ ISO: [zip, …] }`, or null when it has none. */
     locations: { type: Object, default: null },
+    rules: { type: Array, default: () => [] },
     /** The store's accepted countries, or null when it accepts every country. */
     countries: { type: Array, default: null },
     limit: { type: Number, default: 4 },
@@ -69,7 +68,7 @@ export default {
   computed: {
     // product: own rule · store: the store's country list · everywhere: no restriction.
     source() {
-      if (this.locations) return "product";
+      if (this.locations || this.rules.length) return "product";
       return this.countries ? "store" : "everywhere";
     },
     // A store list covering most of the world reads better as the few countries it leaves out.
@@ -81,9 +80,15 @@ export default {
       return excluded.length < this.countries.length ? excluded : null;
     },
     list() {
-      if (this.source === "product") return Object.keys(this.locations);
+      if (this.source === "product")
+        return [...new Set([...Object.keys(this.locations || {}), ...Object.keys(this.rulesByCountry)])];
       if (this.source === "store") return this.excluded || this.countries;
       return [];
+    },
+    rulesByCountry() {
+      const counts = {};
+      for (const { country } of this.rules) counts[country] = (counts[country] || 0) + 1;
+      return counts;
     },
     shown() {
       return this.list.slice(0, this.limit);
@@ -92,6 +97,8 @@ export default {
       return this.list.slice(this.limit);
     },
     label() {
+      if (this.rules.length)
+        return this.$t("product_location_restrictions.rules.count", { count: this.rules.length });
       let key = this.source;
       if (this.excluded)
         key = this.excluded.length ? "store_except" : "store_all";

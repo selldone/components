@@ -89,7 +89,9 @@ export default defineComponent({
     },
     no_location_error() {
       return (
-        this.has_location && !Object.values(this.$product.locations).length
+        this.has_location &&
+        !this.$product.location_rules?.length &&
+        !Object.values(this.$product.locations).length
       );
     },
     invalid_location_error() {

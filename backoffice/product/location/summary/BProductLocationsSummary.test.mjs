@@ -29,6 +29,7 @@ const options = exports.default;
 function summary(props) {
   const state = {
     locations: null,
+    rules: [],
     countries: null,
     limit: 4,
     ...props,
@@ -102,4 +103,19 @@ test("without a product rule the store default or everywhere applies", () => {
     hidden: [],
     dot: "sd-modern-status__dot--error",
   });
+});
+
+test("an exclusion-only product uses its own rules and identifies their country", () => {
+  assert.deepEqual(
+    summary({
+      rules: [{ effect: "exclude", country: "US", kind: "state", value: "WA" }],
+      countries: ["DE", "US"],
+    }),
+    {
+      label: "count",
+      shown: ["US"],
+      hidden: [],
+      dot: "b-product-locations-summary__rule-dot",
+    },
+  );
 });

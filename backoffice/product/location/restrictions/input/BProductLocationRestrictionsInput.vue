@@ -16,6 +16,7 @@
   <v-autocomplete
     v-model:search="search"
     :items="profiles"
+    :disabled="disabled"
     :label="label"
     :loading="busy"
     :model-value="modelValue"
@@ -39,7 +40,7 @@
         <b class="me-2">{{ item.raw.title }}</b>
 
         <flag
-          v-for="(val, country) in item.raw.locations"
+          v-for="country in profileCountries(item.raw)"
           :key="country"
           :iso="country"
           :squared="false"
@@ -59,7 +60,7 @@
       >
         <div>
           <flag
-            v-for="(val, country) in item.raw.locations"
+            v-for="country in profileCountries(item.raw)"
             :key="country"
             :iso="country"
             :squared="false"
@@ -82,6 +83,7 @@ export default {
   components: {},
   emits: ["update:modelValue", "click:clear"],
   props: {
+    disabled: Boolean,
     shop: {
       require: true,
       type: Object,
@@ -118,6 +120,12 @@ export default {
   },
 
   methods: {
+    profileCountries(profile) {
+      return [...new Set([
+        ...Object.keys(profile.locations || {}),
+        ...(profile.location_rules || []).map((rule) => rule.country),
+      ])];
+    },
     getProfiles() {
       this.busy = true;
 
