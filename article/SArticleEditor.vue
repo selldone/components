@@ -1007,17 +1007,10 @@ export default defineComponent({
 
     processAfterChangeBody() {
       setTimeout(() => {
-        console.log("🍯 Re-render body | Assign fullscreen images");
         $(
           `#${this.MASTER_ID} ` +
             ".review-style .medium-insert-images-mediumImage>figure",
-        ).click(
-          this.showFullscreen,
-          // Deprecated:
-          /* function () {
-                                $(this).toggleClass("fullscreen");
-                              }*/
-        );
+        ).on("click", this.showFullscreen);
       }, 1000);
     },
 
@@ -1032,7 +1025,6 @@ export default defineComponent({
     reRenderAll() {
       if (this._addonUnmounted) return;
       this.pruneAddonApps();
-      console.log("🍯 Re-render all contents.");
 
       this.$nextTick(() => {
         if (this._addonUnmounted) return;
@@ -1340,11 +1332,6 @@ export default defineComponent({
     //――――――――――――――――――――――― Update page ―――――――――――――――――――――――
 
     async refresh() {
-      console.log(
-        "☀ Refresh editor   only view=" + this.onlyView,
-        "no tools",
-        this.noMediumInsert,
-      );
       // Keep the workspace import state and monotonic generation across editor refreshes.
       if (!this.stagedWordImport) this.resetToDefault();
 

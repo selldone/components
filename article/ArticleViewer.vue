@@ -1484,7 +1484,7 @@ export default {
     SArticleComments,
     SArticleWorkspaceComments,
   },
-  inject: ["$shop"],
+  inject: { $shop: { default: null } },
   emits: ["request-auto-translate", "update-article", "delete", "get-data", "workspace-preview", "workspace-edit", "workspace-dirty", "workspace-busy", "help-reader-state"],
   props: {
     workspace: { type: Boolean, default: false },

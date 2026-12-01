@@ -779,36 +779,31 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
      */
 
     Core.prototype.events = function () {
-      const that = this;
-
       this.$el
         .on("dragover drop", function (e: Event) {
           e.preventDefault();
         })
-        .on("keyup click", $.proxy(this, "toggleButtons"))
+        .on("keyup click", this.toggleButtons.bind(this))
         .on(
           "selectstart mousedown",
           ".medium-insert, .medium-insert-buttons",
-          $.proxy(this, "disableSelection"),
+          this.disableSelection.bind(this),
         )
         .on(
           "click",
           ".medium-insert-buttons-show",
-          $.proxy(this, "toggleAddons"),
+          this.toggleAddons.bind(this),
         )
-        .on("click", ".medium-insert-action", $.proxy(this, "addonAction"))
+        .on("click", ".medium-insert-action", this.addonAction.bind(this))
         .on(
           "paste",
           ".medium-insert-caption-placeholder",
-          function (e: ClipboardEvent) {
-            $.proxy(
-              that,
-              "removeCaptionPlaceholder",
-            )($(e.target as HTMLElement));
+          (e: ClipboardEvent) => {
+            this.removeCaptionPlaceholder($(e.target as HTMLElement));
           },
         );
 
-      $(window).on("resize", $.proxy(this, "positionButtons", null));
+      $(window).on("resize", this.positionButtons.bind(this, null));
     };
 
     /**
@@ -1297,7 +1292,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
         this.$el
           .find(".medium-insert-buttons")
           .find('button[data-addon="images"]')
-          .click();
+          .trigger("click");
         return;
       }
 
@@ -1539,7 +1534,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
     Embeds.prototype.init = function () {
       const $embeds = this.$el.find(".medium-insert-embeds");
 
-      $embeds.attr("contenteditable", false);
+      $embeds.attr("contenteditable", "false");
       $embeds.each(function () {
         if ($(this).find(".medium-insert-embeds-overlay").length === 0) {
           $(this).append($("<div />").addClass("medium-insert-embeds-overlay"));
@@ -1558,38 +1553,38 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
 
     Embeds.prototype.events = function () {
       $(document)
-        .on("click", $.proxy(this, "unselectEmbed"))
-        .on("keydown", $.proxy(this, "removeEmbed"))
+        .on("click", this.unselectEmbed.bind(this))
+        .on("keydown", this.removeEmbed.bind(this))
         .on(
           "click",
           ".medium-insert-embeds-toolbar .medium-editor-action",
-          $.proxy(this, "toolbarAction"),
+          this.toolbarAction.bind(this),
         )
         .on(
           "click",
           ".medium-insert-embeds-toolbar2 .medium-editor-action",
-          $.proxy(this, "toolbar2Action"),
+          this.toolbar2Action.bind(this),
         );
 
       this.$el
-        .on("keyup click paste", $.proxy(this, "togglePlaceholder"))
-        .on("keydown", $.proxy(this, "processLink"))
+        .on("keyup click paste", this.togglePlaceholder.bind(this))
+        .on("keydown", this.processLink.bind(this))
         .on(
           "click",
           ".medium-insert-embeds-overlay",
-          $.proxy(this, "selectEmbed"),
+          this.selectEmbed.bind(this),
         )
         .on(
           "contextmenu",
           ".medium-insert-embeds-placeholder",
-          $.proxy(this, "fixRightClickOnPlaceholder"),
+          this.fixRightClickOnPlaceholder.bind(this),
         );
 
       if (this.options.parseOnPaste) {
-        this.$el.on("paste", $.proxy(this, "processPasted"));
+        this.$el.on("paste", this.processPasted.bind(this));
       }
 
-      $(window).on("resize", $.proxy(this, "autoRepositionToolbars"));
+      $(window).on("resize", this.autoRepositionToolbars.bind(this));
     };
 
     /**
@@ -1672,7 +1667,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
 
       this.togglePlaceholder({ target: $place.get(0) });
 
-      $place.click();
+      $place.trigger("click");
       this.core.hideButtons();
     };
 
@@ -1817,7 +1812,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
         console.log(
           "🟤 Insert > It's not a url, so we parse it as custom HTML code.",
         );
-        $.proxy(that, "convertBadEmbed", url)();
+        that.convertBadEmbed(url);
         return;
       }
 
@@ -1847,14 +1842,14 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
 
           if (!html) {
             // Prevent render empty embed.
-            $.proxy(that, "convertBadEmbed", url)();
+            that.convertBadEmbed(url);
             return;
           }
 
           if (pasted) {
-            $.proxy(that, "embed", html, url)();
+            that.embed(html, url);
           } else {
-            $.proxy(that, "embed", html)();
+            that.embed(html);
           }
         },
         error: function (jqXHR, textStatus, errorThrown: any) {
@@ -1882,7 +1877,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
             );
           }
 
-          $.proxy(that, "convertBadEmbed", url)();
+          that.convertBadEmbed(url);
         },
       });
     };
@@ -1912,7 +1907,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
           ].join("|"),
         ).test(url)
       ) {
-        $.proxy(this, "convertBadEmbed", url)();
+        this.convertBadEmbed(url);
         return false;
       }
 
@@ -1947,7 +1942,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
       }
 
       if (/<("[^"]*"|'[^']*'|[^'">])*>/.test(html) === false) {
-        $.proxy(this, "convertBadEmbed", url)();
+        this.convertBadEmbed(url);
         return false;
       }
 
@@ -2478,7 +2473,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
       const $images = this.$el.find(".medium-insert-images");
 
       $images.find("figcaption").attr("contenteditable", true);
-      $images.find("figure").attr("contenteditable", false);
+      $images.find("figure").attr("contenteditable", "false");
 
       this.events();
       this.backwardsCompatibility();
@@ -2493,26 +2488,26 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
 
     Images.prototype.events = function () {
       $(document)
-        .on("click", $.proxy(this, "unselectImage"))
-        .on("keydown", $.proxy(this, "removeImage"))
+        .on("click", this.unselectImage.bind(this))
+        .on("keydown", this.removeImage.bind(this))
         .on(
           "click",
           ".medium-insert-images-toolbar .medium-editor-action",
-          $.proxy(this, "toolbarAction"),
+          this.toolbarAction.bind(this),
         )
         .on(
           "click",
           ".medium-insert-images-toolbar2 .medium-editor-action",
-          $.proxy(this, "toolbar2Action"),
+          this.toolbar2Action.bind(this),
         );
 
       this.$el.on(
         "click",
         ".medium-insert-images img",
-        $.proxy(this, "selectImage"),
+        this.selectImage.bind(this),
       );
 
-      $(window).on("resize", $.proxy(this, "autoRepositionToolbars"));
+      $(window).on("resize", this.autoRepositionToolbars.bind(this));
     };
 
     /**
@@ -2578,10 +2573,10 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
         } = {
           dataType: "json",
           add: function (e: any, data: any) {
-            $.proxy(that, "uploadAdd", e, data)();
+            that.uploadAdd(e, data);
           },
           done: function (e: any, data: any) {
-            $.proxy(that, "uploadDone", e, data)();
+            that.uploadDone(e, data);
           },
         };
 
@@ -2591,7 +2586,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
       // what-is-the-best-way-to-check-for-xhr2-file-upload-support
       if (new XMLHttpRequest().upload) {
         fileUploadOptions.progress = function (e: any, data: any) {
-          $.proxy(that, "uploadProgress", e, data)();
+          that.uploadProgress(e, data);
         };
 
         fileUploadOptions.progressall = function (
@@ -2602,7 +2597,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
             bitrate: number;
           },
         ) {
-          $.proxy(that, "uploadProgressall", e, data)();
+          that.uploadProgressall(e, data);
         };
       }
 
@@ -2610,7 +2605,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
         $.extend(true, {}, this.options.fileUploadOptions, fileUploadOptions),
       );
 
-      $file.click();
+      $file.trigger("click");
     };
 
     /**
@@ -2694,7 +2689,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
             const previewUrl = objectURL.createObjectURL(data.files[0]);
             previewImg.src = previewUrl;
             previewImg.onload = function () {
-              $.proxy(that, "showImage", this.src, data)();
+              that.showImage(this.src, data);
               setTimeout(function () {
                 objectURL.revokeObjectURL(previewUrl);
               });
@@ -2780,7 +2775,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
      */
 
     Images.prototype.uploadDone = function (e: any, data: any) {
-      $.proxy(this, "showImage", data.result.files[0].url, data)();
+      this.showImage(data.result.files[0].url, data);
 
       this.core.clean();
       this.sorting();
@@ -2798,7 +2793,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
       let domImage;
 
       // Hide editor's placeholder
-      $place.click();
+      $place.trigger("click");
 
       // If preview is allowed and preview image already exists,
       // replace it with uploaded image
@@ -3309,7 +3304,7 @@ function factory($: JQuery, Handlebars: any, MediumEditor: IMediumEditor) {
      */
 
     Images.prototype.sorting = function () {
-      $.proxy(this.options.sorting, this)();
+      this.options.sorting.call(this);
     };
 
     /** Plugin initialization */

@@ -94,21 +94,19 @@ window.jQuery = $;
 
   CustomAddon.prototype.events = function () {
     $(document)
-      .on("delete", $.proxy(this, "deleteAction"))
+      .on("delete", this.deleteAction.bind(this))
 
       //.on('click', $.proxy(this, 'unselectImage'))
-      .on("keydown", RootClassName, $.proxy(this, "keydownAction"))
-      .on("keyup", RootClassName, $.proxy(this, "keydownAction"))
-      .on("keypress", RootClassName, $.proxy(this, "keydownAction"))
+      .on("keydown keyup keypress", RootClassName, this.keydownAction.bind(this))
 
       .on(
         "click",
         ".medium-insert-images-toolbar2 .medium-editor-action",
-        $.proxy(this, "toolbar2Action"),
+        this.toolbar2Action.bind(this),
       )
 
-      .on("click", $.proxy(this, "unselectAction"));
-    this.$el.on("click", RootClassName, $.proxy(this, "selectAction"));
+      .on("click", this.unselectAction.bind(this));
+    this.$el.on("click", RootClassName, this.selectAction.bind(this));
 
     // .on('paste', $.proxy(this, 'pastAction'))
   };
