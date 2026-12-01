@@ -99,9 +99,16 @@
             type="button"
             class="api-doc-content__tile"
             :data-node-id="node.id"
-            :class="{
-              'api-doc-content__tile--target': arrivals[blockIndex]?.[node.id],
-            }"
+            :class="[
+              node.kind ? `api-doc-content__tile--${node.kind}` : null,
+              {
+                'api-doc-content__tile--target':
+                  arrivals[blockIndex]?.[node.id],
+                // Captions and outcomes line up with the label after the shared icon.
+                'api-doc-content__tile--indent':
+                  node.icon && !$slots['node-icon'],
+              },
+            ]"
             :style="tileStyle(blockIndex, node.id)"
             :aria-describedby="
               node.description ? `${uid}-${blockIndex}-${index}` : undefined
@@ -164,7 +171,7 @@
               aria-hidden="true"
               :style="{
                 left: `${wire.mid.x}px`,
-                top: `${wire.horizontal ? wire.mid.y - 16 : wire.mid.y}px`,
+                top: `${wire.horizontal ? wire.mid.y + (wire.below ? 16 : -16) : wire.mid.y}px`,
               }"
               >{{ wire.label }}</span
             >
@@ -255,6 +262,7 @@ interface Wire {
   horizontal: boolean;
   length: number;
   align?: "end";
+  below?: boolean;
   label: string;
   stage: number;
   travel: number;
@@ -556,22 +564,30 @@ export default defineComponent({
           w: Math.max(1, Math.round(rect.width)),
           h: Math.max(1, Math.round(rect.height)),
         };
+        const layout = this.layouts[index];
         this.wires[index] = block.edges.flatMap((edge, edgeIndex) => {
           const from = boxes[edge.from];
           const to = boxes[edge.to];
           if (!from || !to) return [];
+          // Two opposite links between the same tiles run on either side of the centre line.
+          const reverse = block.edges.findIndex(
+            (other) => other.from === edge.to && other.to === edge.from,
+          );
           const connector = connectorPath(from, to, {
             rtl,
-            layered: this.layouts[index].kind === "layered",
-            lane: this.layouts[index].edgeLanes?.[edgeIndex] ?? -1,
-            stack: this.layouts[index].edgeStacks?.[edgeIndex] ?? 0,
+            layered: layout.kind === "layered",
+            lane: layout.edgeLanes?.[edgeIndex] ?? -1,
+            stack: layout.edgeStacks?.[edgeIndex] ?? 0,
             railBoxes:
               !this.compact &&
               block.nodes.length > 6 &&
-              this.layouts[index].kind === "rail" &&
-              this.layouts[index].columns > 1
+              layout.kind === "rail" &&
+              layout.columns > 1
                 ? Object.values(boxes)
                 : undefined,
+            detour: layout.detours?.[edgeIndex],
+            boxes: layout.kind === "tree" ? Object.values(boxes) : undefined,
+            offset: reverse < 0 ? 0 : reverse > edgeIndex ? -5 : 5,
           });
           return [
             {
@@ -664,6 +680,16 @@ export default defineComponent({
   &__stage--layered &__tile {
     align-self: center;
   }
+  // A top-down tree: readable tile widths centred in the stage, short straight links between rows.
+  &__stage--tree {
+    grid-template-columns: repeat(var(--doc-flow-columns, 1), minmax(0, 300px));
+    justify-content: center;
+    column-gap: clamp(48px, 10%, 88px);
+    row-gap: calc(40px + var(--doc-flow-gap-extra, 0px));
+  }
+  &__stage--tree &__tile {
+    min-height: 0;
+  }
   // Compact runtime rails: icon over a two-line label, the step number in a corner, short gaps.
   &__flow--compact {
     padding: 16px 14px 14px;
@@ -684,16 +710,18 @@ export default defineComponent({
   }
   &__stage--compact &__tile-head {
     flex-direction: column;
+    align-items: center;
     gap: 7px;
     width: 100%;
     strong {
       flex: none;
       display: -webkit-box;
       width: 100%;
+      padding: 0;
       font-size: 12px;
       font-weight: 500;
       line-height: 16px;
-      white-space: normal;
+      overflow: hidden;
       overflow-wrap: break-word;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -703,12 +731,16 @@ export default defineComponent({
     position: absolute;
     top: 5px;
     inset-inline-start: 8px;
+    padding: 0;
   }
   &__stage--compact &__tile-caption,
   &__stage--compact &__outcome {
     justify-content: center;
     max-width: 100%;
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   &__stage--compact &__tile-caption {
     font-size: 11px;
@@ -776,9 +808,10 @@ export default defineComponent({
       outline-offset: 2px;
     }
   }
+  // Labels, captions and outcomes wrap in full: a tile grows with its text instead of cutting it.
   &__tile-head {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     min-width: 0;
     strong {
@@ -787,9 +820,7 @@ export default defineComponent({
       font-size: 13px;
       font-weight: 600;
       line-height: 18px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      overflow-wrap: anywhere;
     }
   }
   &__icon {
@@ -802,6 +833,7 @@ export default defineComponent({
   }
   &__index {
     flex: none;
+    padding-top: 2px;
     font-size: 10px;
     line-height: 14px;
     color: rgba(var(--v-theme-on-surface), 0.5);
@@ -811,24 +843,54 @@ export default defineComponent({
     font-size: 11.5px;
     line-height: 16px;
     color: rgba(var(--v-theme-on-surface), 0.68);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     direction: ltr;
     text-align: start;
     unicode-bidi: plaintext;
   }
   &__outcome {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     min-width: 0;
     font-size: 10.5px;
     line-height: 14px;
     color: rgba(var(--v-theme-on-surface), 0.68);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+  }
+  &__outcome &__dot {
+    align-self: center;
+  }
+  &__stage:not(.api-doc-content__stage--compact)
+    &__tile--indent
+    > &__tile-caption,
+  &__stage:not(.api-doc-content__stage--compact) &__tile--indent > &__outcome {
+    // The 18px icon plus the head gap.
+    padding-inline-start: 26px;
+  }
+  // Node kinds: a question gets a diamond badge, where the flow starts or ends gets a capsule.
+  &__tile--decision &__icon {
+    position: relative;
+    z-index: 0;
+    font-size: 13px !important;
+    background: none;
+    &::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: -2px;
+      border-radius: 3px;
+      background: rgba(var(--doc-flow-accent-rgb), 0.14);
+      transform: rotate(45deg);
+    }
+  }
+  &__tile--start,
+  &__tile--end {
+    border-radius: 999px;
+    padding-inline: 16px;
+  }
+  &__tile--start {
+    border-color: rgba(var(--doc-flow-accent-rgb), 0.5);
   }
   // Outcome tone is carried by a small dot beside readable text, never by a coloured surface.
   &__dot {

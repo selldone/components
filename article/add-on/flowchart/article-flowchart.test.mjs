@@ -317,6 +317,187 @@ test("strict definitions match server defaults, retain cycles, and never mutate 
     assert.equal(helpers.canUseArticleFlowchart(type), false);
 });
 
+test("optional layout and node kinds round-trip while their defaults keep older definitions byte-identical", () => {
+  const legacy = helpers.createArticleFlowchart();
+  const canonical = helpers.serializeArticleFlowchart(legacy);
+  const defaults = {
+    ...legacy,
+    layout: "auto",
+    nodes: legacy.nodes.map((node) => ({ ...node, kind: "step" })),
+  };
+  assert.equal(helpers.serializeArticleFlowchart(defaults), canonical);
+  assert.equal(Object.hasOwn(helpers.parseArticleFlowchart(defaults), "layout"), false);
+
+  const shaped = {
+    ...legacy,
+    layout: "tree",
+    nodes: legacy.nodes.map((node, index) => ({
+      ...node,
+      kind: ["start", "decision", "end", "step"][index],
+    })),
+  };
+  const parsed = helpers.parseArticleFlowchart(shaped);
+  assert.equal(parsed.layout, "tree");
+  assert.deepEqual(plain(parsed.nodes.map((node) => node.kind ?? null)), [
+    "start",
+    "decision",
+    "end",
+    null,
+  ]);
+  // Same key order as the server canonical JSON, so saving never reorders a stored definition.
+  assert.deepEqual(Object.keys(parsed), ["type", "title", "description", "nodes", "edges", "animated", "layout"]);
+  assert.deepEqual(Object.keys(parsed.nodes[1]), ["id", "label", "description", "icon", "caption", "outcome", "kind"]);
+  const marker = dom.window.document.createElement("div");
+  marker.innerHTML = helpers.serializeArticleFlowchart(shaped);
+  assert.deepEqual(plain(helpers.parseArticleFlowchartElement(marker.firstElementChild)), plain(parsed));
+  for (const layout of ["rail", "columns"])
+    assert.equal(helpers.parseArticleFlowchart({ ...legacy, layout }).layout, layout);
+
+  for (const invalid of [
+    { ...legacy, layout: "grid" },
+    { ...legacy, layout: null },
+    { ...legacy, nodes: [{ ...legacy.nodes[0], kind: "diamond" }, ...legacy.nodes.slice(1)] },
+    { ...legacy, nodes: [{ ...legacy.nodes[0], kind: ["decision"] }, ...legacy.nodes.slice(1)] },
+  ])
+    assert.equal(helpers.parseArticleFlowchart(invalid), null);
+  const decision = samples.find((sample) => sample.id === "decision").flowchart;
+  assert.equal(helpers.parseArticleFlowchart(decision).layout, "tree");
+});
+
+test("deep decision flows become a top-down tree with exits beside the question that decides them", () => {
+  const node = (id, label) => ({ id, label });
+  const edge = (from, to, label = "") => ({ from, to, label });
+  const decisions = flowHelpers.normalizeDocFlow({
+    type: "flow",
+    title: "How Selldone checks a product's location rules",
+    nodes: [
+      node("location", "Buyer's location"),
+      node("has_rules", "Does the product have rules or postal code lists?"),
+      node("store", "Follow your store locations"),
+      node("blocked", "Does a Don't sell here rule match?"),
+      node("unavailable", "Unavailable in this location"),
+      node("has_include", "Any Sell here rule or listed postal code?"),
+      node("store_except", "Sell wherever the store sells"),
+      node("match", "Does the buyer match one of them?"),
+      node("available", "Available to buy"),
+    ],
+    edges: [
+      edge("location", "has_rules"),
+      edge("has_rules", "store", "No"),
+      edge("has_rules", "blocked", "Yes"),
+      edge("blocked", "unavailable", "Yes"),
+      edge("blocked", "has_include", "No"),
+      edge("has_include", "store_except", "No"),
+      edge("has_include", "match", "Yes"),
+      edge("match", "available", "Yes"),
+      edge("match", "unavailable", "No"),
+    ],
+  });
+  const layout = flowHelpers.layoutFlow(decisions);
+  assert.equal(layout.kind, "tree", "Branching deeper than four columns no longer wraps into a crossing rail.");
+  assert.deepEqual([layout.columns, layout.rows], [2, 6]);
+  assert.deepEqual(plain(Object.fromEntries(layout.cells.map((cell) => [cell.id, [cell.column, cell.row]]))), {
+    location: [0, 0],
+    has_rules: [0, 1],
+    store: [1, 1],
+    blocked: [0, 2],
+    unavailable: [1, 2],
+    has_include: [0, 3],
+    store_except: [1, 3],
+    match: [0, 4],
+    available: [0, 5],
+  });
+  assert.deepEqual(plain(layout.detours), [-1, -1, -1, -1, -1, -1, -1, -1, 0]);
+  assert.equal(flowHelpers.laneGutter(layout), 34);
+  assert.deepEqual(plain(flowHelpers.edgeStages(decisions, layout)), [0, 1, 1, 2, 2, 3, 3, 4, 4]);
+  assert.equal(flowHelpers.layoutFlow(decisions, true).columns, 1, "Narrow stages still stack into one column.");
+  assert.equal(flowHelpers.layoutFlow({ ...decisions, layout: "rail" }).kind, "rail");
+  assert.equal(flowHelpers.layoutFlow({ ...decisions, layout: "columns" }).kind, "layered");
+
+  const retry = flowHelpers.normalizeDocFlow(samples.find((sample) => sample.id === "retry").flowchart);
+  assert.equal(flowHelpers.layoutFlow(retry).kind, "rail", "Cycles keep their authored rail by default.");
+  const retryTree = flowHelpers.layoutFlow({ ...retry, layout: "tree" });
+  assert.deepEqual(plain(retryTree.cells.map((cell) => [cell.id, cell.column, cell.row])), [
+    ["submit", 0, 0],
+    ["review", 0, 1],
+    ["correct", 1, 1],
+    ["approve", 0, 2],
+  ], "A step that loops back sits beside its check; the main path continues down.");
+  const parallel = flowHelpers.layoutFlow({
+    ...flowHelpers.normalizeDocFlow(samples.find((sample) => sample.id === "parallel").flowchart),
+    layout: "tree",
+  });
+  assert.deepEqual(plain(parallel.cells.filter((cell) => cell.row === 1).map((cell) => cell.id)), ["catalog", "payments", "delivery"],
+    "Branches that rejoin sit side by side below their source.");
+  for (const sample of samples) {
+    const flow = flowHelpers.normalizeDocFlow(sample.flowchart);
+    const expected = { linear: "rail", branching: "layered", retry: "rail", parallel: "layered", complex: "rail", decision: "tree" };
+    assert.equal(flowHelpers.layoutFlow(flow).kind, expected[sample.id], `${sample.id} keeps its arrangement`);
+  }
+});
+
+test("tree detours route around rows and through an outer lane while opposite neighbours stay apart", () => {
+  const box = (column, row) => ({ x: column * 380, y: row * 120, w: 300, h: 76 });
+  const boxes = [box(0, 0), box(0, 1), box(1, 1), box(0, 2), box(1, 2), box(0, 4)];
+  const lane = flowHelpers.connectorPath(boxes[5], boxes[4], { detour: 0, boxes });
+  assert.equal(
+    lane.d,
+    "M300,518 L682,518 Q692,518 692,508 L692,284 Q692,278 686,278 L680,278",
+    "An open side leaves and enters through the outer lane at the inline end.",
+  );
+  assert.deepEqual(plain(lane.mid), { x: 496, y: 518 });
+  assert.equal(lane.horizontal, true, "The label sits above the empty cell beside the source.");
+  const mirrored = flowHelpers.connectorPath(
+    { ...boxes[5], x: 380 },
+    { ...boxes[4], x: 0 },
+    { detour: 0, rtl: true, boxes: boxes.map((item) => ({ ...item, x: 380 - item.x })) },
+  );
+  assert.match(mirrored.d, /^M380,518 L-2,518/, "In RTL the lane runs at the left.");
+  const blocked = flowHelpers.connectorPath(boxes[1], boxes[5], { detour: 1, boxes });
+  assert.match(blocked.d, /^M150,196 L150,/, "A side taken by another tile leaves through the gap below the row.");
+  const under = flowHelpers.connectorPath(box(0, 0), box(2, 0), { detour: -2, boxes: [box(0, 0), box(1, 0), box(2, 0), box(0, 1)] });
+  assert.match(under.d, /^M150,76 L150,/, "A skip inside one row runs under the row.");
+  assert.equal(under.horizontal, false);
+  const forward = flowHelpers.connectorPath(box(0, 1), box(1, 1), { offset: -5 });
+  const back = flowHelpers.connectorPath(box(1, 1), box(0, 1), { offset: 5 });
+  assert.match(forward.d, /^M300,153 /);
+  assert.match(back.d, /^M380,163 /);
+  assert.equal(back.below, true, "The lower of two opposite links carries its label under the line.");
+  assert.equal(forward.below, undefined);
+});
+
+test("the shared renderer draws node kinds, full labels and the tree stage", async () => {
+  const block = helpers.parseArticleFlowchart(samples.find((sample) => sample.id === "decision").flowchart);
+  const app = configure(Vue.createApp(SharedFlow, { block }));
+  const state = app.mount(dom.window.document.getElementById("app"));
+  await Vue.nextTick();
+  const stage = dom.window.document.querySelector(".api-doc-content__stage");
+  assert(stage.classList.contains("api-doc-content__stage--tree"));
+  assert.equal(state.layouts[0].kind, "tree");
+  const tiles = [...dom.window.document.querySelectorAll(".api-doc-content__tile")];
+  assert.deepEqual(
+    tiles.map((tile) => ["start", "decision", "end"].find((kind) => tile.classList.contains(`api-doc-content__tile--${kind}`)) ?? "step"),
+    plain(block.nodes.map((node) => node.kind ?? "step")),
+  );
+  assert(tiles.every((tile) => tile.classList.contains("api-doc-content__tile--indent")), "Captions line up with labels after the shared icon.");
+  assert.deepEqual(tiles.map((tile) => tile.querySelector("strong").textContent), plain(block.nodes.map((node) => node.label)));
+  app.unmount();
+
+  const css = (
+    await compileStyleAsync({
+      source: parse(readFileSync(new URL("./SArticleFlow.vue", import.meta.url), "utf8")).descriptor.styles[0].content,
+      filename: "SArticleFlow.vue",
+      id: "flow",
+      scoped: true,
+      preprocessLang: "scss",
+    })
+  ).code;
+  const strong = css.match(/\.api-doc-content__tile-head strong\[data-v-flow\]\s*\{([^}]*)\}/)[1];
+  assert.doesNotMatch(strong, /text-overflow|nowrap/, "Labels wrap in full instead of being cut with an ellipsis.");
+  assert.match(css, /\.api-doc-content__stage--compact \.api-doc-content__tile-head strong\[data-v-flow\]\s*\{[^}]*-webkit-line-clamp: 2/,
+    "Compact product rails keep their two-line labels.");
+});
+
 test("malformed or executable definitions fail closed without silently dropping nodes or edges", () => {
   const sample = helpers.createArticleFlowchart();
   const cases = [
@@ -1598,7 +1779,7 @@ test("unsupported article types never open the authoring dialog and closed callb
 test("sample actions load editable JSON and responsive preview modes preserve the draft", async () => {
   const fixture = dialogApp();
   await Vue.nextTick();
-  assert.equal(dom.window.document.querySelectorAll("[data-sample]").length, 5);
+  assert.equal(dom.window.document.querySelectorAll("[data-sample]").length, 6);
   for (const sample of samples) {
     dom.window.document.querySelector(`[data-sample="${sample.id}"]`).click();
     await Vue.nextTick();
@@ -1608,8 +1789,10 @@ test("sample actions load editable JSON and responsive preview modes preserve th
   }
   const draft = fixture.dialog.code;
   await fixture.dialog.copyPrompt();
-  assert.match(copied.at(-1), /From checkout to delivery/);
+  assert.match(copied.at(-1), /Can the order ship today\?/);
   assert.match(copied.at(-1), /2–24 nodes/);
+  assert.match(copied.at(-1), /layout\?: "auto" \| "rail" \| "columns" \| "tree"/);
+  assert.match(copied.at(-1), /kind\?: "step" \| "decision" \| "start" \| "end"/);
   dom.window.document.querySelector('[data-preview-mode="mobile"]').click();
   await Vue.nextTick();
   assert(dom.window.document.querySelector(".a-article-flowchart-dialog__preview-frame--mobile"));

@@ -132,5 +132,36 @@
         { "from": "track", "to": "exception", "label": "Delivery exception" }
       ]
     }
+  },
+  {
+    "id": "decision",
+    "title": "Decision tree",
+    "description": "Yes/no questions run down the main path; every answer that ends the flow leaves sideways.",
+    "flowchart": {
+      "type": "flow",
+      "title": "Can the order ship today?",
+      "description": "Answer each question in order. The first answer that ends the flow decides what happens to the parcel.",
+      "animated": true,
+      "layout": "tree",
+      "nodes": [
+        { "id": "ready", "label": "Order is packed", "description": "All items are packed and the shipping label is printed.", "icon": "inventory_2", "caption": "Label printed", "kind": "start" },
+        { "id": "paid", "label": "Is the payment confirmed?", "description": "Unpaid orders wait until the payment arrives.", "icon": "payments", "kind": "decision" },
+        { "id": "hold", "label": "Hold the parcel", "description": "The order stays on hold until the payment is confirmed.", "icon": "hourglass_empty", "outcome": { "label": "On hold", "tone": "warning" }, "kind": "end" },
+        { "id": "address", "label": "Is the delivery address complete?", "description": "The carrier needs a full delivery address.", "icon": "home", "kind": "decision" },
+        { "id": "ask", "label": "Ask the customer for the address", "description": "Send a message asking for the missing address details.", "icon": "mail", "outcome": { "label": "Needs details", "tone": "warning" }, "kind": "end" },
+        { "id": "cutoff", "label": "Is it before the carrier's cut-off time?", "description": "Parcels handed over after the cut-off leave on the next working day.", "icon": "schedule", "kind": "decision" },
+        { "id": "today", "label": "Hand the parcel to the carrier", "description": "The parcel leaves today.", "icon": "local_shipping", "outcome": { "label": "Ships today", "tone": "success" }, "kind": "end" },
+        { "id": "tomorrow", "label": "Ship on the next working day", "description": "The parcel waits for the next pickup.", "icon": "event", "outcome": { "label": "Ships tomorrow", "tone": "neutral" }, "kind": "end" }
+      ],
+      "edges": [
+        { "from": "ready", "to": "paid" },
+        { "from": "paid", "to": "hold", "label": "No" },
+        { "from": "paid", "to": "address", "label": "Yes" },
+        { "from": "address", "to": "ask", "label": "No" },
+        { "from": "address", "to": "cutoff", "label": "Yes" },
+        { "from": "cutoff", "to": "today", "label": "Yes" },
+        { "from": "cutoff", "to": "tomorrow", "label": "No" }
+      ]
+    }
   }
 ]

@@ -3,7 +3,12 @@ import type {
   ApiDocFlowNode,
   ApiDocFlowEdge,
 } from "./flow-content";
-import { MAX_FLOW_NODES, MAX_FLOW_EDGES } from "./flow-content";
+import {
+  MAX_FLOW_NODES,
+  MAX_FLOW_EDGES,
+  FLOW_LAYOUTS,
+  FLOW_NODE_KINDS,
+} from "./flow-content";
 
 export const FLOWCHART_TAG = "article-flowchart";
 export const MAX_FLOWCHART_BYTES = 65_536;
@@ -62,7 +67,15 @@ export function parseArticleFlowchart(value: unknown): ApiDocFlowBlock | null {
     if (
       !shape(
         value,
-        ["type", "title", "description", "nodes", "edges", "animated"],
+        [
+          "type",
+          "title",
+          "description",
+          "nodes",
+          "edges",
+          "animated",
+          "layout",
+        ],
         ["type", "title", "nodes", "edges"],
       ) ||
       value.type !== "flow" ||
@@ -71,7 +84,10 @@ export function parseArticleFlowchart(value: unknown): ApiDocFlowBlock | null {
       value.nodes.length > MAX_FLOW_NODES ||
       !Array.isArray(value.edges) ||
       value.edges.length > MAX_FLOW_EDGES ||
-      (Object.hasOwn(value, "animated") && typeof value.animated !== "boolean")
+      (Object.hasOwn(value, "animated") &&
+        typeof value.animated !== "boolean") ||
+      (Object.hasOwn(value, "layout") &&
+        !(FLOW_LAYOUTS as readonly unknown[]).includes(value.layout))
     )
       return null;
     const title = text(value.title, 160, false);
@@ -86,9 +102,11 @@ export function parseArticleFlowchart(value: unknown): ApiDocFlowBlock | null {
       if (
         !shape(
           input,
-          ["id", "label", "description", "icon", "caption", "outcome"],
+          ["id", "label", "description", "icon", "caption", "outcome", "kind"],
           ["id", "label"],
-        )
+        ) ||
+        (Object.hasOwn(input, "kind") &&
+          !(FLOW_NODE_KINDS as readonly unknown[]).includes(input.kind))
       )
         return null;
       const id = text(input.id, 60, false);
@@ -134,7 +152,18 @@ export function parseArticleFlowchart(value: unknown): ApiDocFlowBlock | null {
           return null;
         outcome = { label: outcomeLabel, tone };
       }
-      nodes.push({ id, label, description: detail, icon, caption, outcome });
+      // Defaults of the optional shape fields stay out of the canonical JSON, so older markers are unchanged.
+      nodes.push({
+        id,
+        label,
+        description: detail,
+        icon,
+        caption,
+        outcome,
+        ...(input.kind && input.kind !== "step"
+          ? { kind: input.kind as ApiDocFlowNode["kind"] }
+          : {}),
+      });
     }
     const edges: ApiDocFlowEdge[] = [];
     for (const input of value.edges) {
@@ -160,6 +189,9 @@ export function parseArticleFlowchart(value: unknown): ApiDocFlowBlock | null {
       nodes,
       edges,
       animated: value.animated === true,
+      ...(value.layout && value.layout !== "auto"
+        ? { layout: value.layout as ApiDocFlowBlock["layout"] }
+        : {}),
     };
     return new TextEncoder().encode(JSON.stringify(flow)).length <=
       MAX_FLOWCHART_BYTES
@@ -249,14 +281,16 @@ export const ARTICLE_FLOWCHART_SCHEMA = `type Flow = {
   title: string; // required, 1–160 characters
   description?: string; // 0–2000 characters, default ""
   animated?: boolean; // default false; one automatic story under 4 seconds
-  nodes: { // 2–${MAX_FLOW_NODES} nodes; unique IDs
+  layout?: "auto" | "rail" | "columns" | "tree"; // default "auto": rail for steps in sequence, columns for short branches, tree for deeper branching. tree = main path top to bottom, branches leave sideways; good for yes/no decisions
+  nodes: { // 2–${MAX_FLOW_NODES} nodes in reading order; unique IDs
     id: string; // /^[A-Za-z][A-Za-z0-9_-]{0,59}$/
-    label: string; // required, 1–160 characters
+    label: string; // required, 1–160 characters; shown in full, keep it short
     description?: string; // 0–500 characters, default ""
     icon?: string; // Material icon /^[a-z][a-z0-9_]{0,39}$/, default "circle"
     caption?: string; // 0–90 characters, default ""
     outcome?: null | { label: string; tone: "success" | "error" | "warning" | "neutral" }; // label 1–80 characters
+    kind?: "step" | "decision" | "start" | "end"; // default "step"; decision = a question (diamond badge), start/end = capsule tile
   }[];
-  edges: { from: string; to: string; label?: string }[]; // 0–${MAX_FLOW_EDGES} edges; existing distinct node IDs; label 0–240 characters
+  edges: { from: string; to: string; label?: string }[]; // 0–${MAX_FLOW_EDGES} edges; existing distinct node IDs; label 0–240 characters, e.g. "Yes"/"No" after a decision
 };
 Only these fields are accepted. Use plain text without HTML, SVG or control characters. No URL, href, action, script or style fields. Cycles are supported. Maximum JSON size: 65536 UTF-8 bytes. Maximum eight diagrams per article. Return one JSON object, without Markdown fences or HTML.`;
