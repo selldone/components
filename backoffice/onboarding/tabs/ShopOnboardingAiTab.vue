@@ -1,109 +1,20 @@
 <template>
+  <!-- Connecting an AI agent, as the Launch plan's connected path; the picture above it lives in the plan. -->
   <section class="s-onboarding-ai text-start">
-    <h4>{{ $t("onboarding.modern.ai.title") }}</h4>
-    <p class="s-onboarding-ai__intro">
-      {{ $t("onboarding.modern.ai.description") }}
-    </p>
-
-    <figure class="sd-modern-illustration s-onboarding-ai__illustration">
-      <div class="s-onboarding-ai__stage" aria-hidden="true">
-        <div class="s-onboarding-ai__chat">
-          <div class="s-onboarding-ai__brands">
-            <img
-              :src="'/assets/img/mcp-agents/chatgpt.svg'"
-              width="23"
-              height="23"
-              alt=""
-            />
-            <img
-              :src="'/assets/img/mcp-agents/claude.svg'"
-              width="23"
-              height="23"
-              alt=""
-            />
-            <span>{{ $t("onboarding.modern.ai.your_agent") }}</span>
-          </div>
-          <p>{{ $t("onboarding.modern.ai.example_prompt") }}</p>
-          <span class="sd-modern-illustration__action">{{
-            $t("onboarding.modern.ai.example_action")
-          }}</span>
-        </div>
-        <svg
-          class="s-onboarding-ai__wire"
-          viewBox="0 0 48 24"
-          fill="none"
-          focusable="false"
+    <ol class="s-onboarding-ai__steps">
+      <li class="s-onboarding-ai__point" :class="{ 'is-done': connected }">
+        <span class="s-onboarding-ai__mark" aria-hidden="true"
+          ><svg v-if="connected" viewBox="0 0 24 24" width="14" height="14">
+            <path d="M5.5 12.5l4.2 4.2 8.8-9.2" /></svg
+          ><template v-else>1</template></span
         >
-          <path d="M1 12 C15 12 33 12 47 12" pathLength="1" />
-        </svg>
-        <div class="s-onboarding-ai__bridge">
-          <svg
-            class="sd-modern-illustration__icon"
-            viewBox="0 0 24 24"
-            focusable="false"
-          >
-            <path
-              d="M9 15 15 9M8 17l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0M16 7l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"
-              transform="translate(1 0) scale(.9)"
-            />
-          </svg>
-          <strong>Selldone MCP</strong>
-          <span>OAuth</span>
-        </div>
-        <svg
-          class="s-onboarding-ai__wire s-onboarding-ai__wire--result"
-          viewBox="0 0 48 24"
-          fill="none"
-          focusable="false"
-        >
-          <path d="M1 12 C15 12 33 12 47 12" pathLength="1" />
-        </svg>
-        <div class="s-onboarding-ai__results">
-          <span v-for="item in capabilities" :key="item.key">
-            <svg
-              class="sd-modern-illustration__icon"
-              viewBox="0 0 24 24"
-              focusable="false"
-            >
-              <path :d="item.path" />
-            </svg>
-            {{ $t("onboarding.modern.ai." + item.key) }}
-          </span>
-        </div>
-      </div>
-      <figcaption>
-        <span>{{ $t("onboarding.modern.ai.illustration") }}</span>
-        {{ $t("onboarding.modern.ai.illustration_summary") }}
-      </figcaption>
-    </figure>
-
-    <div
-      class="s-onboarding-ai__providers"
-      role="group"
-      :aria-label="$t('onboarding.modern.ai.choose_agent')"
-    >
-      <button
-        v-for="item in providers"
-        :key="item.code"
-        type="button"
-        :aria-pressed="provider === item.code"
-        @click="provider = item.code"
-      >
-        <img
-          :src="'/assets/img/mcp-agents/' + item.code + '.svg'"
-          width="22"
-          height="22"
-          alt=""
-        />
-        {{ item.label }}
-      </button>
-    </div>
-
-    <ol class="sd-modern-steps s-onboarding-ai__steps">
-      <li class="sd-modern-step">
-        <span class="sd-modern-step__number" aria-hidden="true">1</span>
         <div class="s-onboarding-ai__step-content">
-          <h5>{{ $t("onboarding.modern.ai.copy_title") }}</h5>
+          <h5>
+            {{ $t("onboarding.modern.ai.copy_title")
+            }}<span v-if="connected" class="d-sr-only">
+              · {{ $t("onboarding.modern.plan.status.done") }}</span
+            >
+          </h5>
           <div v-if="mcp_url" class="s-onboarding-ai__endpoint">
             <label :for="'onboarding-mcp-url-' + shop.id">{{
               $t("onboarding.modern.ai.server_url")
@@ -160,14 +71,44 @@
           </p>
         </div>
       </li>
-      <li class="sd-modern-step">
-        <span class="sd-modern-step__number" aria-hidden="true">2</span>
+
+      <li class="s-onboarding-ai__point" :class="{ 'is-done': connected }">
+        <span class="s-onboarding-ai__mark" aria-hidden="true"
+          ><svg v-if="connected" viewBox="0 0 24 24" width="14" height="14">
+            <path d="M5.5 12.5l4.2 4.2 8.8-9.2" /></svg
+          ><template v-else>2</template></span
+        >
         <div class="s-onboarding-ai__step-content">
           <h5>
             {{
-              $t("onboarding.modern.ai.add_title", { provider: provider_label })
-            }}
+              $t("onboarding.modern.ai.add_title", {
+                provider: provider_label,
+              })
+            }}<span v-if="connected" class="d-sr-only">
+              · {{ $t("onboarding.modern.plan.status.done") }}</span
+            >
           </h5>
+          <div
+            class="s-onboarding-ai__providers"
+            role="group"
+            :aria-label="$t('onboarding.modern.ai.choose_agent')"
+          >
+            <button
+              v-for="item in providers"
+              :key="item.code"
+              type="button"
+              :aria-pressed="provider === item.code"
+              @click="provider = item.code"
+            >
+              <img
+                :src="'/assets/img/mcp-agents/' + item.code + '.svg'"
+                width="22"
+                height="22"
+                alt=""
+              />
+              {{ item.label }}
+            </button>
+          </div>
           <p>{{ $t("onboarding.modern.ai.add_" + provider) }}</p>
           <v-btn
             :href="provider_guide"
@@ -185,15 +126,63 @@
           </v-btn>
         </div>
       </li>
-      <li class="sd-modern-step">
-        <span class="sd-modern-step__number" aria-hidden="true">3</span>
+
+      <li class="s-onboarding-ai__point" :class="{ 'is-done': connected }">
+        <span class="s-onboarding-ai__mark" aria-hidden="true"
+          ><svg v-if="connected" viewBox="0 0 24 24" width="14" height="14">
+            <path d="M5.5 12.5l4.2 4.2 8.8-9.2" /></svg
+          ><template v-else>3</template></span
+        >
         <div class="s-onboarding-ai__step-content">
-          <h5>{{ $t("onboarding.modern.ai.authorize_title") }}</h5>
+          <h5>
+            {{ $t("onboarding.modern.ai.authorize_title")
+            }}<span v-if="connected" class="d-sr-only">
+              · {{ $t("onboarding.modern.plan.status.done") }}</span
+            >
+          </h5>
           <p>{{ $t("onboarding.modern.ai.authorize_description") }}</p>
+          <div class="s-onboarding-ai__status" :aria-busy="loading">
+            <p role="status" :class="{ 'is-on': connected }">
+              <i aria-hidden="true" />{{
+                $t(
+                  error
+                    ? "onboarding.modern.ai.refresh_error"
+                    : connected
+                      ? "onboarding.modern.ai.connected"
+                      : "onboarding.modern.ai.check_connection",
+                )
+              }}
+            </p>
+            <v-btn
+              class="sd-modern-button sd-modern-button--inline"
+              color="primary"
+              variant="text"
+              prepend-icon="refresh"
+              :loading="loading"
+              @click="$emit('refresh')"
+              >{{ $t("onboarding.modern.ai.refresh") }}</v-btn
+            >
+          </div>
+          <v-btn
+            :to="{
+              name: 'BPageShopDashboard',
+              params: { shop_id: shop.id },
+              query: { dashboard: 'ai-agents' },
+            }"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="sd-modern-button sd-modern-button--inline"
+            color="primary"
+            variant="text"
+          >
+            {{ $t("onboarding.modern.ai.manage")
+            }}<v-icon end size="15">north_east</v-icon>
+          </v-btn>
         </div>
       </li>
-      <li class="sd-modern-step">
-        <span class="sd-modern-step__number" aria-hidden="true">4</span>
+
+      <li class="s-onboarding-ai__point">
+        <span class="s-onboarding-ai__mark" aria-hidden="true">4</span>
         <div class="s-onboarding-ai__step-content">
           <h5>{{ $t("onboarding.modern.ai.layout_title") }}</h5>
           <p>{{ $t("onboarding.modern.ai.layout_description") }}</p>
@@ -311,49 +300,6 @@
         </div>
       </li>
     </ol>
-
-    <div class="s-onboarding-ai__status" :aria-busy="loading">
-      <p role="status">
-        <v-icon
-          :icon="connected ? 'check_circle_outline' : 'link'"
-          size="17"
-          aria-hidden="true"
-        />
-        {{
-          $t(
-            error
-              ? "onboarding.modern.ai.refresh_error"
-              : connected
-                ? "onboarding.modern.ai.connected"
-                : "onboarding.modern.ai.check_connection",
-          )
-        }}
-      </p>
-      <v-btn
-        class="sd-modern-button sd-modern-button--inline"
-        color="primary"
-        variant="text"
-        prepend-icon="refresh"
-        :loading="loading"
-        @click="$emit('refresh')"
-        >{{ $t("onboarding.modern.ai.refresh") }}</v-btn
-      >
-    </div>
-    <v-btn
-      :to="{
-        name: 'BPageShopDashboard',
-        params: { shop_id: shop.id },
-        query: { dashboard: 'ai-agents' },
-      }"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="sd-modern-button sd-modern-button--inline"
-      color="primary"
-      variant="text"
-    >
-      {{ $t("onboarding.modern.ai.manage")
-      }}<v-icon end size="15">north_east</v-icon>
-    </v-btn>
   </section>
 </template>
 
@@ -375,15 +321,6 @@ export default {
     prompt_request: 0,
     disposed: false,
     offer_facts: ["offer_layout", "offer_stores", "offer_hosting"],
-    capabilities: [
-      {
-        key: "products",
-        path: "m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm-8 4.5 8 4.5 8-4.5M12 12v9M8 5.2l8 4.5",
-      },
-      { key: "orders", path: "M6 8h14l-2 9H8L5 3H2M9 21h.01M17 21h.01M10 5h7" },
-      { key: "content", path: "M5 3h10l4 4v14H5V3Zm10 0v5h4M8 12h8M8 16h6" },
-      { key: "reports", path: "M4 3v17h17M8 15v-4M13 15V7M18 15V5" },
-    ],
   }),
   computed: {
     providers() {
@@ -530,12 +467,6 @@ export default {
   min-width: 0;
   font-size: 13px;
   line-height: 1.6;
-  h4 {
-    font: inherit;
-    font-size: 19px;
-    font-weight: 500;
-    margin: 0 0 6px;
-  }
   h5 {
     font: inherit;
     font-weight: 500;
@@ -544,120 +475,16 @@ export default {
   p {
     margin: 0;
   }
-  &__intro,
   &__step-content > p,
-  figcaption,
   &__feedback,
   &__local-note {
     color: var(--sd-modern-muted);
-  }
-  &__illustration {
-    margin: 22px 0;
-  }
-  &__stage {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 32px 104px 32px minmax(0, 1fr);
-    align-items: center;
-    padding: 22px 18px;
-    border-radius: 18px;
-    background: rgba(var(--sd-modern-illustration-accent-rgb), 0.035);
-  }
-  &__chat,
-  &__bridge,
-  &__results {
-    min-width: 0;
-    background: rgb(var(--v-theme-surface));
-    border: 1px solid var(--sd-modern-border);
-  }
-  &__chat {
-    border-radius: 18px;
-    padding: 16px;
-  }
-  &__brands {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 11px;
-  }
-  &__brands img {
-    object-fit: contain;
-  }
-  &__chat p {
-    margin: 16px 0 12px;
-    font-size: 12px;
-  }
-  &__chat .sd-modern-illustration__action {
-    display: inline-block;
-    padding: 5px 10px;
-    font-size: 11px;
-  }
-  &__bridge {
-    border-radius: 14px;
-    padding: 16px 6px;
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-    text-align: center;
-    strong {
-      font-size: 11px;
-      font-weight: 500;
-    }
-    span {
-      font-size: 10px;
-      color: var(--sd-modern-muted);
-    }
-    svg {
-      width: 23px;
-      height: 23px;
-      color: rgb(var(--sd-modern-illustration-accent-rgb));
-    }
-  }
-  &__wire {
-    width: 100%;
-    height: 24px;
-    color: rgba(var(--sd-modern-illustration-accent-rgb), 0.6);
-    path {
-      stroke: currentColor;
-      stroke-width: 1.6;
-      stroke-linecap: round;
-      stroke-dasharray: 1;
-      animation: s-onboarding-ai-connect 0.8s 0.4s both;
-    }
-  }
-  &__wire--result path {
-    animation-delay: 1.2s;
-  }
-  &__results {
-    display: grid;
-    gap: 12px;
-    padding: 16px;
-    border-radius: 14px;
-    animation: s-onboarding-ai-reveal 0.6s 2s both;
-    span {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 11px;
-    }
-    svg {
-      width: 18px;
-      height: 18px;
-      color: rgb(var(--sd-modern-illustration-accent-rgb));
-    }
-  }
-  figcaption {
-    font-size: 11px;
-    margin-block-start: 9px;
-    span {
-      font-weight: 500;
-      margin-inline-end: 8px;
-    }
   }
   &__providers {
     display: flex;
     flex-wrap: wrap;
     gap: 9px;
-    margin: 24px 0;
+    margin: 6px 0 10px;
   }
   &__providers button {
     display: flex;
@@ -682,17 +509,74 @@ export default {
       object-fit: contain;
     }
   }
+  // The Launch plan's path: points joined by one line, green once the agent is connected.
   &__steps {
-    h5 {
-      line-height: 28px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  &__point {
+    --point-line: rgba(var(--v-theme-on-surface), 0.12);
+    position: relative;
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    column-gap: 16px;
+    padding-bottom: 26px;
+    &:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      inset-inline-start: 14px;
+      top: 32px;
+      bottom: 2px;
+      width: 2px;
+      border-radius: 1px;
+      background: var(--point-line);
     }
-    .sd-modern-step__number {
-      font-size: 12px;
-      font-weight: 400;
+    &:last-child {
+      padding-bottom: 0;
+    }
+    &.is-done {
+      --point-line: color-mix(
+        in srgb,
+        var(--lp-paid, #17a05d) 45%,
+        transparent
+      );
+    }
+  }
+  &__mark {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgb(var(--v-theme-surface));
+    box-shadow: inset 0 0 0 1.5px rgba(var(--v-theme-on-surface), 0.45);
+    font-size: 12px;
+    font-weight: 600;
+    path {
+      fill: none;
+      stroke: #fff;
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .is-done > & {
+      background: var(--lp-paid, #17a05d);
+      box-shadow: none;
     }
   }
   &__step-content {
     min-width: 0;
+    padding-top: 4px;
+    h5 {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.4;
+      margin: 0 0 4px;
+    }
+    > p {
+      font-size: 13.5px;
+    }
   }
   &__endpoint label {
     font-size: 11px;
@@ -712,9 +596,13 @@ export default {
     padding: 9px 10px;
     border: 1px solid var(--sd-modern-border);
     border-radius: 8px;
-    color: inherit;
+    // The address is what people copy: bold and monospaced so it reads at a glance.
+    color: rgb(var(--v-theme-on-surface));
     background: rgb(var(--v-theme-surface));
-    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 19px;
     white-space: pre;
     overflow: auto;
     &:focus-visible {
@@ -738,20 +626,26 @@ export default {
   }
   &__status {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-block-start: 24px;
-    padding-block: 14px;
-    border-block-start: 1px solid var(--sd-modern-border);
+    gap: 4px 12px;
+    margin-block-start: 8px;
   }
   &__status p {
     display: flex;
     align-items: flex-start;
     gap: 7px;
-    font-size: 12px;
-    .v-icon {
-      margin-block-start: 2px;
+    font-size: 12.5px;
+    i {
+      flex: none;
+      width: 8px;
+      height: 8px;
+      margin-top: 6px;
+      border-radius: 50%;
+      background: rgba(var(--v-theme-on-surface), 0.3);
+    }
+    &.is-on i {
+      background: var(--lp-paid, #17a05d);
     }
   }
   &__offer {
@@ -961,41 +855,27 @@ export default {
     &__link {
       min-height: 44px;
     }
-    &__stage {
-      grid-template-columns: 1fr;
-      justify-items: stretch;
-      padding: 20px;
-    }
-    &__wire {
-      width: 32px;
-      height: 24px;
-      transform: rotate(90deg);
-      justify-self: center;
-      margin-block: 4px;
-    }
-    &__bridge {
-      padding: 12px;
-    }
-    &__results {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    &__point {
+      grid-template-columns: 28px minmax(0, 1fr);
+      column-gap: 14px;
     }
     &__copy-row {
       flex-wrap: wrap;
+      // The bold address wraps instead of hiding behind a scroll bar.
       textarea {
         flex-basis: 100%;
+        height: 58px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        @supports (field-sizing: content) {
+          height: auto;
+          min-height: 39px;
+          field-sizing: content;
+        }
       }
-    }
-    &__status {
-      flex-wrap: wrap;
     }
     &__providers button {
       min-height: 44px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    &__wire path,
-    &__results {
-      animation: none;
     }
   }
 }
@@ -1016,23 +896,5 @@ export default {
     rgb(var(--v-theme-primary)) 70%,
     rgb(var(--v-theme-surface))
   );
-}
-@keyframes s-onboarding-ai-connect {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes s-onboarding-ai-reveal {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 </style>

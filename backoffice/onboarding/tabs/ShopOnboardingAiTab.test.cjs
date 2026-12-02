@@ -253,7 +253,7 @@ function fixture(
   };
 }
 
-test("AI onboarding compiles and retains a finite, reduced-motion-safe inert illustration", async (t) => {
+test("AI onboarding compiles as the Launch plan's path; its picture lives in the plan", async (t) => {
   const f = fixture(t);
   assert.equal(f.component.props.shop.required, true);
   assert.equal(f.component.props.connection.default, null);
@@ -266,37 +266,29 @@ test("AI onboarding compiles and retains a finite, reduced-motion-safe inert ill
       preprocessLang: style.lang,
     });
     assert.deepEqual(result.errors, []);
-    const css = postcss.parse(result.code);
-    let reducedMotion = false;
-    css.walkDecls(/^animation/, (declaration) => {
-      assert.equal(/\binfinite\b/.test(declaration.value), false);
-      if (declaration.prop === "animation") {
-        const seconds = [
-          ...declaration.value.matchAll(/([\d.]+)(ms|s)\b/g),
-        ].reduce(
-          (sum, match) =>
-            sum + Number(match[1]) / (match[2] === "ms" ? 1000 : 1),
-          0,
-        );
-        assert.ok(seconds <= 4, "Illustration finishes in four seconds");
-      }
+    postcss.parse(result.code).walkDecls(/^animation/, (declaration) => {
+      assert.fail("no animation left here: " + declaration.value);
     });
-    css.walkAtRules("media", (rule) => {
-      if (/prefers-reduced-motion\s*:\s*reduce/.test(rule.params))
-        rule.walkDecls("animation", (declaration) => {
-          if (declaration.value === "none") reducedMotion = true;
-        });
-    });
-    assert.equal(reducedMotion, true);
   }
-  const screen = await f.render();
-  const figure = screen.document.querySelector("figure");
-  assert.ok(figure.querySelector("figcaption").textContent.trim());
-  assert.equal(figure.querySelectorAll("button, a, input, iframe").length, 0);
-  assert.equal(
-    figure.querySelector('[aria-hidden="true"]').querySelectorAll("svg")
-      .length > 0,
-    true,
+  const idle = await f.render();
+  assert.equal(idle.document.querySelector("figure, h4"), null);
+  const points = [
+    ...idle.document.querySelectorAll(".s-onboarding-ai__steps > li"),
+  ];
+  assert.deepEqual(
+    points.map((point) =>
+      point.querySelector(".s-onboarding-ai__mark").textContent.trim(),
+    ),
+    ["1", "2", "3", "4"],
+  );
+  assert.equal(idle.document.querySelectorAll(".is-done").length, 0);
+  // Once an agent is connected, the first three points are done.
+  const active = await f.render({ data: connection(2) });
+  assert.deepEqual(
+    [...active.document.querySelectorAll(".s-onboarding-ai__steps > li")].map(
+      (point) => point.classList.contains("is-done"),
+    ),
+    [true, true, true, false],
   );
   assert.equal(f.writes.length, 0);
 });
@@ -306,8 +298,8 @@ test("EN/FA instructions expose three providers, the returned readonly URL, refr
     const f = fixture(t);
     const screen = await f.render({ locale });
     assert.equal(
-      screen.document.querySelector("h4").textContent,
-      translator(locale)("onboarding.modern.ai.title"),
+      screen.document.querySelector("h5").textContent.trim(),
+      translator(locale)("onboarding.modern.ai.copy_title"),
     );
     const providers = [
       ...screen.document.querySelectorAll(".s-onboarding-ai__providers button"),

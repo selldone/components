@@ -24,7 +24,6 @@
       :ai-connection="aiConnection"
       :ai-loading="aiLoading"
       :ai-error="aiError"
-      @ai-build="(path, event) => $emit('ai-build', path, event)"
       @refresh-ai="$emit('refresh-ai')"
     >
       <template #learning>

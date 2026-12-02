@@ -578,14 +578,12 @@ test("modern mode renders the Launch plan with the shop context and forwards its
   assert.equal(Vue.toRaw(plan.timeSeries), fixture.timeSeries);
   assert.equal(Vue.toRaw(plan.attrs["ai-connection"]), connection);
   assert.equal(plan.attrs["ai-loading"], true);
-  const event = { currentTarget: { id: "custom-layout-guide" } };
-  plan.attrs.onAiBuild("layout", event);
   plan.attrs.onRefreshAi();
-  assert.deepEqual(
-    fixture.emitted.map((args) => args[0]),
-    ["layout"],
+  assert.equal(
+    plan.attrs.onAiBuild,
+    undefined,
+    "the Launch plan embeds no customization editor",
   );
-  assert.equal(fixture.emitted[0][1], event);
   assert.equal(fixture.refreshes.length, 1);
   assert.equal(
     plan.attrs.onDismiss,

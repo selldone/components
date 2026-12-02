@@ -57,9 +57,9 @@ function translator(locale) {
   };
 }
 
-function compile() {
-  const { descriptor, errors } = parse(readFileSync(filename, "utf8"), {
-    filename,
+function compile(file = filename) {
+  const { descriptor, errors } = parse(readFileSync(file, "utf8"), {
+    filename: file,
   });
   assert.deepEqual(errors, []);
   const stub = (name) =>
@@ -92,7 +92,7 @@ function compile() {
   const script = compileScript(descriptor, { id: "launch-plan-test" });
   const template = compileTemplate({
     source: descriptor.template.content,
-    filename,
+    filename: file,
     id: "launch-plan-test",
     compilerOptions: { bindingMetadata: script.bindings },
   });
@@ -137,13 +137,20 @@ const richShop = () =>
       { gateway: { name: "Cash on delivery", icon: "cod.png", cod: true } },
     ],
     warehouse: {
+      title: "Main warehouse",
       location: { lat: 1 },
       city: "Berlin",
       state_code: "BE",
       country: "DE",
     },
-    transportations: [{ enable: true }, { enable: false }],
-    domains: [{ enable: true }, { enable: false }],
+    transportations: [
+      { enable: true, type: "Post", title: "UPS | within 5 days" },
+      { enable: false, type: "Pickup" },
+    ],
+    domains: [
+      { domain: "shop.example", enable: true },
+      { domain: "old.example", enable: false },
+    ],
     restriction: "PUBLIC",
     layout_summary: {
       mode: "private",
@@ -214,6 +221,8 @@ function harness(
     aiConnection: ai,
     $t: translator(locale),
     $i18n: { locale },
+    // CoreMixin's global image helper, as in render().
+    getShopImagePath: (file) => "/img/" + file,
     $router: {
       resolve: (to) => ({
         href:
@@ -298,39 +307,41 @@ async function render(state, component, locale = "en", tab = null) {
 }
 
 test("styles compile, animations are finite and end within four seconds, reduced motion stops them", async () => {
-  const { descriptor } = compile();
-  for (const style of descriptor.styles) {
-    const result = await compileStyleAsync({
-      source: style.content,
-      filename,
-      id: "data-v-test",
-      scoped: style.scoped,
-      preprocessLang: style.lang,
-    });
-    assert.deepEqual(result.errors, []);
-    assert.doesNotMatch(
-      result.code,
-      /^\.(smart-invert|v-locale--is-rtl)\s*\{/m,
-      "no bare global rules",
-    );
-    const css = postcss.parse(result.code);
-    let reduced = 0;
-    css.walkDecls("animation", (declaration) => {
-      if (declaration.value === "none") return;
-      assert.doesNotMatch(declaration.value, /infinite/);
-      const times = [
-        ...declaration.value.matchAll(/(?<![\w-])([\d.]+)(ms|s)\b/g),
-      ].map((m) => Number(m[1]) / (m[2] === "ms" ? 1000 : 1));
-      const repeats = Number(declaration.value.match(/\s(\d+)\s*$/)?.[1] || 1);
-      const [duration = 0, delay = 0] = times;
-      assert.ok(delay + duration * repeats <= 4, declaration.value);
-    });
-    css.walkAtRules("media", (rule) => {
-      if (/prefers-reduced-motion/.test(rule.params))
-        rule.walkDecls("animation", () => reduced++);
-    });
-    assert.ok(reduced > 0, "reduced motion disables animations");
-  }
+  for (const file of ["SShopLaunchPlan.vue", "SLaunchPlanScene.vue"])
+    for (const style of compile(path.join(__dirname, file)).descriptor.styles) {
+      const result = await compileStyleAsync({
+        source: style.content,
+        filename,
+        id: "data-v-test",
+        scoped: style.scoped,
+        preprocessLang: style.lang,
+      });
+      assert.deepEqual(result.errors, []);
+      assert.doesNotMatch(
+        result.code,
+        /^\.(smart-invert|v-locale--is-rtl)\s*\{/m,
+        "no bare global rules",
+      );
+      const css = postcss.parse(result.code);
+      let reduced = 0;
+      css.walkDecls("animation", (declaration) => {
+        if (declaration.value === "none") return;
+        assert.doesNotMatch(declaration.value, /infinite/);
+        const times = [
+          ...declaration.value.matchAll(/(?<![\w-])([\d.]+)(ms|s)\b/g),
+        ].map((m) => Number(m[1]) / (m[2] === "ms" ? 1000 : 1));
+        const repeats = Number(
+          declaration.value.match(/\s(\d+)\s*$/)?.[1] || 1,
+        );
+        const [duration = 0, delay = 0] = times;
+        assert.ok(delay + duration * repeats <= 4, declaration.value);
+      });
+      css.walkAtRules("media", (rule) => {
+        if (/prefers-reduced-motion/.test(rule.params))
+          rule.walkDecls("animation", () => reduced++);
+      });
+      assert.ok(reduced > 0, "reduced motion disables animations");
+    }
 });
 
 test("EN/FA render five stages, twelve steps, the goal and one prompt with the shop number", async (t) => {
@@ -360,47 +371,68 @@ test("EN/FA render five stages, twelve steps, the goal and one prompt with the s
   }
 });
 
-test("each step reads top to bottom in EN/FA: today, the AI prompt, then the editor", async (t) => {
+test("each step reads top to bottom in EN/FA: a picture of today, then one connected path", async (t) => {
   for (const locale of ["en", "fa"]) {
     const { state, component } = harness(t, { locale, shop: richShop() });
     for (const step of state.steps) {
       const document = await render(state, component, locale, step.id);
       const detail = document.querySelector(".s-launch-plan__detail");
-      assert.equal(
-        detail.querySelector(".s-launch-plan__ways-grid, .s-launch-plan__way"),
-        null,
-        "no side-by-side cards",
-      );
-      // The order on the page: header, today (not for the AI step), AI prompt, editor, pager.
       const order = [
         ...detail.querySelectorAll(
-          ":scope > header, :scope > .s-launch-plan__today, :scope > .s-launch-plan__ai, :scope > .s-launch-plan__native, :scope > .s-launch-plan__pager",
+          ":scope > header, :scope > .s-launch-plan__today, :scope > .s-launch-plan__path, :scope > .s-launch-plan__native, :scope > .s-launch-plan__pager",
         ),
       ].map(
         (node) => node.className.replace("s-launch-plan__", "").split(" ")[0],
       );
       assert.deepEqual(
         order,
-        [
-          "detail-header",
-          ...(step.prompt_only ? [] : ["today"]),
-          "ai",
-          ...(step.editor ? ["native"] : []),
-          "pager",
-        ],
+        ["detail-header", "today", "path", "pager"],
         step.id,
       );
+      for (const removed of [
+        ".s-launch-plan__ways-grid",
+        ".s-launch-plan__facts",
+        ".s-launch-plan__offer",
+        ".s-launch-plan__manual",
+      ])
+        assert.equal(detail.querySelector(removed), null, removed);
       // No filled button of the plan's own: the prompt is copied by an icon button.
       for (const node of detail.querySelectorAll(
         ":scope > :not(.s-launch-plan__native) .sd-modern-button--primary",
       ))
         assert.fail(step.id + " has a filled button: " + node.textContent);
-      assert.ok(
-        detail.querySelector(
-          ".s-launch-plan__ai .s-launch-plan__copy[aria-label]",
+      // Connecting the agent: the path is the embedded guide, with no prompt branch of its own.
+      assert.equal(
+        !!detail.querySelector(
+          ".s-launch-plan__path [data-stub='ShopOnboardingAiTab']",
         ),
+        step.id === "ai",
       );
-      // Time, rule and tags are plain text; the team link is quiet and absent when connecting the agent.
+      assert.equal(
+        !!detail.querySelector(
+          ".s-launch-plan__point--ai .s-launch-plan__copy[aria-label]",
+        ),
+        step.id !== "ai",
+      );
+      assert.doesNotMatch(
+        detail.textContent,
+        /onboarding\.modern\.plan/,
+        `${locale}.${step.id} is translated`,
+      );
+      // One link at most per destination page.
+      const links = [
+        ...detail.querySelectorAll(".s-launch-plan__point a[href]"),
+      ].map((link) => link.getAttribute("href"));
+      assert.equal(new Set(links).size, links.length, step.id);
+      if (!step.prompt_only) {
+        assert.ok(links.length >= 1, step.id + " links to where it changes");
+        assert.ok(
+          detail.querySelector(
+            ".s-launch-plan__today [data-stub='SLaunchPlanScene']",
+          ),
+        );
+        assert.ok(detail.querySelector(".s-launch-plan__today h4").textContent);
+      }
       assert.equal(
         detail.querySelectorAll(".s-launch-plan__expert").length,
         step.prompt_only ? 0 : 2,
@@ -410,20 +442,6 @@ test("each step reads top to bottom in EN/FA: today, the AI prompt, then the edi
         !!step.manual && step.complete !== true,
         "manual steps are marked beside their rule",
       );
-      const today = detail.querySelector(".s-launch-plan__today");
-      if (today) {
-        assert.ok(today.querySelector(".s-launch-plan__today-links a[href]"));
-        assert.doesNotMatch(
-          today.textContent,
-          /onboarding\.modern\.plan/,
-          `${locale}.${step.id} state is translated`,
-        );
-      }
-      assert.equal(
-        !!document.querySelector(".s-launch-plan__offer"),
-        step.id === "layout",
-        "the free-layout offer belongs to the custom layout step",
-      );
       // Previous and Next are the same quiet text links, with a short form for phones.
       const pager = [
         ...document.querySelectorAll(".s-launch-plan__pager > button"),
@@ -432,30 +450,54 @@ test("each step reads top to bottom in EN/FA: today, the AI prompt, then the edi
       assert.ok(
         pager.every((item) => item.className === "s-launch-plan__pager-link"),
       );
-      assert.ok(pager[0].querySelector(".s-launch-plan__pager-short"));
       assert.match(
         document.querySelector(".s-launch-plan__pager-position").textContent,
         /12/,
       );
     }
-    const document = await render(state, component, locale, "brand");
-    assert.equal(
-      document
-        .querySelector(".s-launch-plan__identity img")
-        .getAttribute("src"),
-      "/img/shops_logo.png",
-    );
-    assert.equal(
-      document.querySelectorAll(".s-launch-plan__swatches i").length,
-      3,
-    );
-    for (const removed of [
-      ".s-launch-plan__cards",
-      ".s-launch-plan__services",
-      ".s-launch-plan__footer",
-      ".s-launch-plan__manual",
-    ])
-      assert.equal(document.querySelector(removed), null, removed);
+  }
+});
+
+test("every picture renders from real data, hidden from screen readers", async (t) => {
+  const { component: scene } = compile(
+    path.join(__dirname, "SLaunchPlanScene.vue"),
+  );
+  for (const locale of ["en", "fa"]) {
+    const { state } = harness(t, {
+      locale,
+      shop: richShop(),
+      series: timeSeries({ order_physical_checkout: 3, categories_add: 2 }, 7),
+    });
+    const types = new Set();
+    for (const step of state.steps) {
+      state.tab = step.id;
+      types.add(state.view.scene.type);
+      const app = Vue.createSSRApp(scene, { scene: plain(state.view.scene) });
+      app.config.warnHandler = (message) => {
+        throw Error(step.id + ": " + message);
+      };
+      const html = await renderToString(app);
+      const root = new JSDOM(html).window.document.body.firstElementChild;
+      assert.equal(root.getAttribute("aria-hidden"), "true", step.id);
+      assert.ok(root.textContent.trim() || root.querySelector("img"), step.id);
+      assert.doesNotMatch(
+        root.textContent,
+        /onboarding\.|undefined|NaN/,
+        step.id,
+      );
+    }
+    assert.deepEqual([...types].sort(), [
+      "agent",
+      "checkout",
+      "flow",
+      "funnel",
+      "layout",
+      "live",
+      "route",
+      "rows",
+      "shelf",
+      "storefront",
+    ]);
   }
 });
 
@@ -560,6 +602,11 @@ test("every step has its copy in both languages and prompts never ask for accoun
     for (const [id, step] of Object.entries(steps)) {
       for (const key of ["title", "why", "time", "rule", "prompt", "now"])
         assert.ok(step[key], `${locale}.${id}.${key}`);
+      if (id !== "ai")
+        assert.ok(
+          Object.keys(step.nodes || {}).length,
+          `${locale}.${id} has its path`,
+        );
       assert.match(
         step.prompt,
         /\{shop\}/,
@@ -651,81 +698,187 @@ test("done signals come from shop data; unknown AI status is not counted as done
   assert.equal(empty.state.signals.sales, false);
 });
 
-test("each step's state panel reads the shop and the time series", (t) => {
+test("each step's picture, sentence and path read the shop and the time series", (t) => {
   const { state } = harness(t, {
     shop: richShop(),
     series: timeSeries({ order_physical_checkout: 1234, categories_add: 3 }, 7),
   });
-  const facts = (id) => {
+  const view = (id) => {
     state.tab = id;
-    return Object.fromEntries(
-      plain(state.now_facts).map((fact) => [fact.label, fact.value]),
-    );
+    return plain(state.view);
   };
-  assert.deepEqual(facts("ai"), { "Active connections": "1" });
-  assert.deepEqual(facts("model"), {
-    Model: "business_model.modern.models.normal.title",
-    "You sell": "global.product_types.physical, global.product_types.service",
-  });
-  state.tab = "brand";
-  assert.deepEqual(plain(state.now_facts[0].colors), [
-    "#111111",
-    "#222222",
-    "#333333",
-  ]);
-  assert.deepEqual(facts("layout"), {});
-  assert.equal(state.layout_summary.label, "domain_layouts.private · v1.2.0");
-  assert.deepEqual(facts("products"), {
-    Products: "7",
-    "By type": "global.product_types.physical 7",
-  });
-  assert.deepEqual(facts("catalog"), {
-    "Products to organize": "7",
-    "Categories added in this period": "3",
-  });
-  assert.deepEqual(facts("payments"), {
-    "Online gateways": "2",
-    "Other payment methods": "1",
-    Currencies: "USD, EUR",
-  });
+  const points = (id) =>
+    view(id).nodes.map((point) => [
+      point.title,
+      point.state,
+      point.done,
+      point.link?.key || null,
+    ]);
+
+  const agent = view("ai");
+  assert.equal(agent.title, "Your AI agent is connected");
+  assert.deepEqual(agent.progress, { done: 3, total: 4 });
+  assert.equal(agent.scene.connected, true);
+  assert.equal(agent.scene.status, "Connected · 1 active");
+  assert.equal(agent.scene.store, "Demo store");
+  assert.equal(agent.scene.tools.length, 4);
+  assert.deepEqual(agent.nodes, [], "the embedded guide is its path");
+
+  const model = view("model");
+  assert.equal(model.title, "business_model.modern.models.normal.title");
+  assert.equal(model.text, "business_model.modern.models.normal.description");
   assert.deepEqual(
-    plain(state.now_facts[0].logos.map((gateway) => gateway.name)),
+    model.scene.nodes.map((node) => node.label),
+    ["Your store", "Customers"],
+  );
+  assert.deepEqual(points("model"), [
+    [
+      "Choose how you sell",
+      "business_model.modern.models.normal.title",
+      true,
+      "business_model",
+    ],
+    [
+      "Choose what you sell",
+      "global.product_types.physical, global.product_types.service",
+      true,
+      null,
+    ],
+  ]);
+
+  const brand = view("brand");
+  assert.equal(brand.title, "Demo store");
+  assert.equal(brand.scene.logo, "/img/shops_logo.png");
+  assert.deepEqual(brand.scene.colors, ["#111111", "#222222", "#333333"]);
+  assert.deepEqual(points("brand"), [
+    [
+      "Add your store name and logo",
+      "Demo store, with your logo",
+      true,
+      "store_info",
+    ],
+    ["Pick your brand colors", "3 brand colors set", true, "theme"],
+  ]);
+
+  const layout = view("layout");
+  assert.equal(layout.title, "Your store uses Atelier");
+  assert.equal(layout.scene.custom, true);
+  assert.deepEqual(
+    points("layout").map((point) => point[3]),
+    [null, null, "layout"],
+  );
+
+  assert.deepEqual(points("products"), [
+    ["Add your products", "7 products", true, "products"],
+  ]);
+  assert.deepEqual(view("products").scene.items, [
+    { label: "global.product_types.physical", count: "7" },
+  ]);
+  assert.deepEqual(points("catalog"), [
+    [
+      "Group your products into categories",
+      "3 categories added in this period",
+      false,
+      "categories",
+    ],
+  ]);
+
+  const payments = view("payments");
+  assert.equal(payments.title, "2 online gateways and 1 other methods");
+  assert.equal(payments.text, "Customers can pay in 2 currencies.");
+  assert.deepEqual(
+    payments.scene.rows.map((row) => row.name),
     ["Stripe"],
     "one logo per provider",
   );
-  assert.deepEqual(facts("shipping"), {
-    "Ships from": "Berlin, BE, DE",
-    "Active delivery methods": "1",
-  });
-  assert.deepEqual(facts("policies"), {
-    Returns: "Within 14 days",
-    "GDPR consent": "Off",
-  });
-  assert.deepEqual(facts("domain"), {
-    "Store address": "https://store.example/demo",
-    "Custom domains": "1 of 2 enabled",
-  });
-  assert.deepEqual(facts("test"), { "Checkouts in this period": "1,234" });
-  assert.deepEqual(facts("launch"), {
-    Visibility: "shop_privacy.nav.public",
-    "Items sold in this period": "0",
-  });
+  assert.deepEqual(points("payments"), [
+    ["Choose your currencies", "USD, EUR", true, "currencies"],
+    ["Connect an online payment gateway", "2 connected", true, "gateways"],
+    ["Add offline payment methods", "1 on", true, null],
+  ]);
 
+  const shipping = view("shipping");
+  assert.equal(
+    shipping.title,
+    "Ships from Berlin, BE, DE with 1 delivery methods",
+  );
+  assert.deepEqual(shipping.scene.methods, ["UPS · within 5 days"]);
+  assert.deepEqual(points("shipping"), [
+    [
+      "Set where you ship from",
+      "Main warehouse · Berlin, BE, DE",
+      true,
+      "warehouse",
+    ],
+    ["Add delivery methods", "1 active", true, "shipping"],
+  ]);
+
+  assert.equal(
+    view("policies").title,
+    "Customers can return orders within 14 days",
+  );
+  assert.deepEqual(points("policies"), [
+    ["Set your return policy", "Within 14 days", true, null],
+    [
+      "Publish your terms page",
+      "Mark this step done once it's published.",
+      false,
+      "terms",
+    ],
+    [
+      "Publish your privacy page",
+      "Mark this step done once it's published.",
+      false,
+      "privacy",
+    ],
+  ]);
+
+  assert.equal(view("domain").title, "shop.example");
+  assert.deepEqual(points("domain"), [
+    ["Connect your own domain", "1 of 2 enabled", true, "domain"],
+  ]);
+  assert.equal(view("test").title, "1,234 checkouts in this period");
+  assert.deepEqual(
+    points("test").map((point) => point[3]),
+    ["open_store", "orders"],
+  );
+  assert.equal(view("launch").title, "Your store is shop_privacy.nav.public");
+  assert.deepEqual(
+    points("launch").map((point) => [point[2], point[3]]),
+    [
+      [true, "visibility"],
+      [false, "discount"],
+    ],
+  );
+
+  // Missing data says so instead of inventing values.
   const bare = harness(t, {
-    shop: shopFixture({ model: null, warehouse: {}, theme: {} }),
+    shop: shopFixture({
+      model: null,
+      warehouse: {},
+      theme: {},
+      currencies: [],
+    }),
+    series: timeSeries({}, 0),
     ai: null,
   });
-  bare.state.tab = "ai";
-  assert.equal(bare.state.now_facts[0].value, "Not checked");
   bare.state.tab = "model";
-  assert.deepEqual(plain(bare.state.now_facts.map((fact) => fact.value)), [
-    "Not set",
-    "Not set",
-  ]);
+  bare.state.tab = "ai";
+  assert.equal(bare.state.view.title, "Your AI connection isn't checked yet");
+  assert.equal(bare.state.view.scene.status, "Not checked yet");
+  assert.deepEqual(plain(bare.state.view.progress), { done: 0, total: 4 });
+  bare.state.tab = "model";
+  assert.equal(bare.state.view.title, "No business model yet");
+  assert.equal(bare.state.view.nodes[0].state, "Not set");
   bare.state.tab = "shipping";
-  assert.equal(bare.state.now_facts[0].value, "Not set");
-  bare.state.tab = "brand";
-  assert.equal(bare.state.now_facts[0].value, "Not set");
+  assert.equal(bare.state.view.title, "No warehouse address yet");
+  bare.state.tab = "products";
+  assert.equal(bare.state.view.title, "No products yet");
+  bare.state.tab = "payments";
+  assert.equal(
+    bare.state.view.text,
+    "Choose at least one currency for your prices.",
+  );
 });
 
 test("the open step follows the next step until the user chooses one", (t) => {

@@ -384,216 +384,37 @@
             >
           </header>
 
-          <!-- The free-layout offer lives with the custom layout step. -->
+          <!-- Today: a picture of the step's real state and one plain sentence about it. -->
           <section
-            v-if="selected_step.id === 'layout'"
-            class="s-launch-plan__offer"
-            :aria-labelledby="detail_id + '-offer'"
-          >
-            <div class="s-launch-plan__offer-art" aria-hidden="true">
-              <div class="s-launch-plan__offer-window">
-                <span class="s-launch-plan__offer-dots"><i /><i /><i /></span>
-                <span class="s-launch-plan__offer-hero" />
-                <span class="s-launch-plan__offer-grid"><i /><i /><i /></span>
-              </div>
-              <span class="s-launch-plan__offer-badge">{{
-                $t("onboarding.modern.ai.offer_badge")
-              }}</span>
-              <span class="s-launch-plan__offer-stores"
-                ><i v-for="n in 3" :key="n"
-                  ><s-launch-plan-icon glyph="brand" :size="14" /></i
-              ></span>
-            </div>
-            <div class="s-launch-plan__offer-copy">
-              <p class="s-launch-plan__eyebrow s-launch-plan__eyebrow--design">
-                {{ $t("onboarding.modern.ai.offer_eyebrow") }}
-              </p>
-              <h4 :id="detail_id + '-offer'">
-                {{ $t("onboarding.modern.ai.offer_title") }}
-              </h4>
-              <p>{{ $t("onboarding.modern.ai.offer_body") }}</p>
-              <ul class="s-launch-plan__offer-facts">
-                <li v-for="fact in offer_facts" :key="fact">
-                  <v-icon size="15" aria-hidden="true">check</v-icon
-                  >{{ $t("onboarding.modern.ai." + fact) }}
-                </li>
-              </ul>
-              <p class="s-launch-plan__offer-more">
-                {{ $t("onboarding.modern.ai.offer_more") }}
-                <a
-                  class="s-launch-plan__link"
-                  href="/premium"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >{{ $t("onboarding.modern.ai.offer_premium")
-                  }}<v-icon size="14" aria-hidden="true">north_east</v-icon></a
-                >
-              </p>
-            </div>
-          </section>
-
-          <!-- Today: the step's real state, with the links that change it. Connecting the agent has no state panel: the step is the guide below. -->
-          <section
-            v-if="!selected_step.prompt_only"
+            v-if="view"
             class="s-launch-plan__today"
+            :style="{ '--lp-accent': stageColor(selected_step.stage) }"
             :aria-label="stepText(selected_step, 'now')"
           >
-            <p class="s-launch-plan__today-label">
-              {{ stepText(selected_step, "now") }}
-            </p>
-            <div
-              v-if="selected_step.id === 'brand'"
-              class="s-launch-plan__identity"
-            >
-              <img
-                v-if="shop.icon"
-                class="s-launch-plan__thumb"
-                :src="getShopImagePath(shop.icon, 128)"
-                alt=""
-                width="48"
-                height="48"
-              />
-              <span class="s-launch-plan__identity-copy"
-                ><strong dir="auto">{{ shop.title || shop.name }}</strong
-                ><span v-if="shop.description" dir="auto">{{
-                  shop.description
-                }}</span></span
-              >
+            <div class="s-launch-plan__today-picture">
+              <s-launch-plan-scene :scene="view.scene" />
             </div>
-            <div
-              v-else-if="selected_step.id === 'layout' && layout_summary"
-              class="s-launch-plan__identity"
-            >
-              <img
-                v-if="layout_summary.image_url"
-                class="s-launch-plan__thumb"
-                :src="layout_summary.image_url"
-                alt=""
-                width="48"
-                height="48"
-              />
-              <span
-                v-else
-                class="s-launch-plan__tile"
-                :style="{ '--lp-accent': stageColor('design') }"
-                ><s-launch-plan-icon glyph="layout" :size="20"
-              /></span>
-              <span class="s-launch-plan__identity-copy"
-                ><strong dir="auto">{{ layout_summary.name }}</strong
-                ><span>{{ layout_summary.label }}</span></span
-              >
-            </div>
-            <dl v-if="now_facts.length" class="s-launch-plan__facts">
-              <div v-for="fact in now_facts" :key="fact.label">
-                <dt>{{ fact.label }}</dt>
-                <dd :dir="fact.ltr ? 'ltr' : 'auto'">
-                  <span
-                    v-if="fact.colors"
-                    class="s-launch-plan__swatches"
-                    aria-hidden="true"
-                    ><i
-                      v-for="color in fact.colors"
-                      :key="color"
-                      :style="{ background: color }"
-                      :title="color"
-                  /></span>
-                  <span v-if="fact.logos" class="s-launch-plan__logos"
-                    ><img
-                      v-for="gateway in fact.logos.slice(0, 5)"
-                      :key="gateway.icon"
-                      :src="getShopImagePath(gateway.icon)"
-                      :alt="gateway.name"
-                      :title="gateway.name"
-                      width="24"
-                      height="24" /></span
-                  >{{ fact.value }}
-                </dd>
-              </div>
-            </dl>
-            <div class="s-launch-plan__today-links">
-              <a
-                v-for="link in selected_step.links"
-                :key="link.key"
-                class="s-launch-plan__link"
-                v-bind="linkTarget(link)"
-                >{{ $t("onboarding.modern.plan.links." + link.key)
-                }}<v-icon size="15" aria-hidden="true">north_east</v-icon></a
-              >
+            <div class="s-launch-plan__today-words">
+              <p class="s-launch-plan__today-label">
+                <i aria-hidden="true" />{{ stepText(selected_step, "now") }}
+              </p>
+              <h4 dir="auto">{{ view.title }}</h4>
+              <p>{{ view.text }}</p>
             </div>
           </section>
 
-          <!-- The AI prompt: copied by a small icon button, so it adds no filled action. -->
+          <!-- The path to done: connected points, then the AI agent as the last branch. Step 1's path is the connection guide itself. -->
           <section
-            class="s-launch-plan__ai"
-            :aria-label="$t('onboarding.modern.plan.ai')"
-          >
-            <div class="s-launch-plan__ai-head">
-              <span class="s-launch-plan__ai-icon"
-                ><s-launch-plan-icon glyph="prompt" :size="18"
-              /></span>
-              <strong>{{ $t("onboarding.modern.plan.ai") }}</strong>
-              <span class="s-launch-plan__badge">{{
-                $t("onboarding.modern.plan.fastest")
-              }}</span>
-              <v-btn
-                class="s-launch-plan__copy"
-                :class="{ 'is-copied': copied('detail', selected_step) }"
-                icon
-                variant="text"
-                size="small"
-                :aria-label="copyLabel(selected_step)"
-                :loading="
-                  copy_state === 'copying' &&
-                  copy_key === 'detail:' + selected_step.id
-                "
-                @click="copyPrompt(selected_step, 'detail')"
-                ><v-icon size="18">{{
-                  copied("detail", selected_step) ? "check" : "content_copy"
-                }}</v-icon
-                ><v-tooltip
-                  activator="parent"
-                  location="top"
-                  content-class="sd-modern-tooltip"
-                  >{{ copyLabel(selected_step) }}</v-tooltip
-                ></v-btn
-              >
-            </div>
-            <p ref="promptText" class="s-launch-plan__prompt" dir="auto">
-              {{ promptOf(selected_step) }}
-            </p>
-            <p class="s-launch-plan__ai-status" role="status">
-              <template v-if="copy_state === 'failed'">{{
-                $t("onboarding.modern.plan.copy_fallback")
-              }}</template>
-              <template v-else
-                ><i
-                  :class="{ 'is-on': signals.ai === true }"
-                  aria-hidden="true"
-                />{{
-                  $t(
-                    signals.ai === true
-                      ? "onboarding.modern.plan.ai_connected"
-                      : "onboarding.modern.plan.ai_not_connected",
-                  )
-                }}<span
-                  v-if="copied('detail', selected_step)"
-                  class="d-sr-only"
-                  >{{ $t("onboarding.modern.plan.copied_ai") }}</span
-                ></template
-              >
-            </p>
-          </section>
-          <p v-if="stepHas(selected_step, 'note')" class="s-launch-plan__note">
-            {{ stepText(selected_step, "note") }}
-          </p>
-
-          <section
-            v-if="selected_step.editor"
             ref="native"
-            class="s-launch-plan__native"
-            :aria-label="$t('onboarding.modern.plan.set_up_here')"
+            class="s-launch-plan__path"
+            :aria-label="$t('onboarding.modern.plan.path_title')"
           >
-            <h4>{{ $t("onboarding.modern.plan.set_up_here") }}</h4>
+            <div v-if="view" class="s-launch-plan__path-head">
+              <h4>{{ $t("onboarding.modern.plan.path_title") }}</h4>
+              <span>{{
+                $t("onboarding.modern.plan.path_progress", pathProgress(view))
+              }}</span>
+            </div>
             <shop-onboarding-ai-tab
               v-if="selected_step.editor === 'ai'"
               :shop="shop"
@@ -602,43 +423,134 @@
               :error="aiError"
               @refresh="$emit('refresh-ai')"
             />
-            <s-shop-onboarding-customization
-              v-else-if="selected_step.editor === 'customization'"
-              :shop="shop"
-              :time-series="timeSeries"
-              modern
-              @ai-build="(path, event) => $emit('ai-build', path, event)"
-            />
-            <shop-onboarding-setup-business-tab
-              v-else-if="selected_step.editor === 'business'"
-              :shop="shop"
-              :time-series="timeSeries"
-              modern
-            />
-            <shop-onboarding-product-tab
-              v-else-if="selected_step.editor === 'products'"
-              :shop="shop"
-              :time-series="timeSeries"
-              modern
-            />
-            <shop-onboarding-shipping-tab
-              v-else-if="selected_step.editor === 'shipping'"
-              :shop="shop"
-              :time-series="timeSeries"
-              modern
-            />
-            <shop-onboarding-domain-tab
-              v-else-if="selected_step.editor === 'domain'"
-              :shop="shop"
-              :time-series="timeSeries"
-              modern
-            />
-            <shop-onboarding-payment-tab
-              v-else-if="selected_step.editor === 'payments'"
-              :shop="shop"
-              :time-series="timeSeries"
-              modern
-            />
+            <ol v-else>
+              <li
+                v-for="(point, index) in view ? view.nodes : []"
+                :key="point.key"
+                class="s-launch-plan__point"
+                :class="{
+                  'is-done': point.done,
+                  'is-optional': point.optional,
+                }"
+              >
+                <span class="s-launch-plan__point-mark" aria-hidden="true"
+                  ><svg
+                    v-if="point.done"
+                    viewBox="0 0 24 24"
+                    width="14"
+                    height="14"
+                  >
+                    <path d="M5.5 12.5l4.2 4.2 8.8-9.2" /></svg
+                  ><template v-else>{{ index + 1 }}</template></span
+                >
+                <div class="s-launch-plan__point-copy">
+                  <strong
+                    >{{ point.title
+                    }}<span
+                      v-if="point.optional"
+                      class="s-launch-plan__point-tag"
+                      >{{ $t("onboarding.modern.plan.status.optional") }}</span
+                    ><span class="d-sr-only">
+                      ·
+                      {{
+                        $t(
+                          "onboarding.modern.plan.status." +
+                            (point.done ? "done" : "todo"),
+                        )
+                      }}</span
+                    ></strong
+                  >
+                  <span dir="auto">{{ point.state }}</span>
+                </div>
+                <a
+                  v-if="point.link"
+                  class="s-launch-plan__link"
+                  v-bind="linkTarget(point.link)"
+                  >{{ $t("onboarding.modern.plan.links." + point.link.key)
+                  }}<v-icon size="15" aria-hidden="true">north_east</v-icon></a
+                >
+              </li>
+              <li class="s-launch-plan__point s-launch-plan__point--ai">
+                <span class="s-launch-plan__point-mark" aria-hidden="true"
+                  ><s-launch-plan-icon glyph="prompt" :size="16"
+                /></span>
+                <div class="s-launch-plan__point-copy">
+                  <div class="s-launch-plan__ai-head">
+                    <strong>{{
+                      $t(
+                        view
+                          ? "onboarding.modern.plan.ai_branch"
+                          : "onboarding.modern.plan.ai",
+                      )
+                    }}</strong>
+                    <span class="s-launch-plan__badge">{{
+                      $t("onboarding.modern.plan.fastest")
+                    }}</span>
+                  </div>
+                  <!-- A small icon button copies, so the prompt adds no filled action. -->
+                  <div class="s-launch-plan__prompt-box">
+                    <p
+                      ref="promptText"
+                      class="s-launch-plan__prompt"
+                      dir="auto"
+                    >
+                      {{ promptOf(selected_step) }}
+                    </p>
+                    <v-btn
+                      class="s-launch-plan__copy"
+                      :class="{ 'is-copied': copied('detail', selected_step) }"
+                      icon
+                      variant="text"
+                      size="small"
+                      :aria-label="copyLabel(selected_step)"
+                      :loading="
+                        copy_state === 'copying' &&
+                        copy_key === 'detail:' + selected_step.id
+                      "
+                      @click="copyPrompt(selected_step, 'detail')"
+                      ><v-icon size="18">{{
+                        copied("detail", selected_step)
+                          ? "check"
+                          : "content_copy"
+                      }}</v-icon
+                      ><v-tooltip
+                        activator="parent"
+                        location="top"
+                        content-class="sd-modern-tooltip"
+                        >{{ copyLabel(selected_step) }}</v-tooltip
+                      ></v-btn
+                    >
+                  </div>
+                  <p class="s-launch-plan__ai-status" role="status">
+                    <template v-if="copy_state === 'failed'">{{
+                      $t("onboarding.modern.plan.copy_fallback")
+                    }}</template>
+                    <template v-else
+                      ><i
+                        :class="{ 'is-on': signals.ai === true }"
+                        aria-hidden="true"
+                      />{{
+                        $t(
+                          signals.ai === true
+                            ? "onboarding.modern.plan.ai_connected"
+                            : "onboarding.modern.plan.ai_not_connected",
+                        )
+                      }}<span
+                        v-if="copied('detail', selected_step)"
+                        class="d-sr-only"
+                        >{{ $t("onboarding.modern.plan.copied_ai") }}</span
+                      ></template
+                    >
+                  </p>
+                  <p
+                    v-if="stepHas(selected_step, 'note')"
+                    class="s-launch-plan__note"
+                  >
+                    {{ stepText(selected_step, "note") }}
+                  </p>
+                </div>
+              </li>
+            </ol>
           </section>
 
           <!-- Phones: the team link moves down here, the header has no room for it. -->
@@ -720,13 +632,8 @@
 
 <script lang="ts">
 import SLaunchPlanIcon from "./SLaunchPlanIcon.vue";
+import SLaunchPlanScene from "./SLaunchPlanScene.vue";
 import ShopOnboardingAiTab from "../tabs/ShopOnboardingAiTab.vue";
-import SShopOnboardingCustomization from "../customization/SShopOnboardingCustomization.vue";
-import ShopOnboardingSetupBusinessTab from "../tabs/ShopOnboardingSetupBusinessTab.vue";
-import ShopOnboardingProductTab from "../tabs/ShopOnboardingProductTab.vue";
-import ShopOnboardingShippingTab from "../tabs/ShopOnboardingShippingTab.vue";
-import ShopOnboardingDomainTab from "../tabs/ShopOnboardingDomainTab.vue";
-import ShopOnboardingPaymentTab from "../tabs/ShopOnboardingPaymentTab.vue";
 import ShopOnboardingMigrationTab from "../tabs/ShopOnboardingMigrationTab.vue";
 import { ShopURLs } from "@selldone/core-js/helper";
 
@@ -748,16 +655,11 @@ const PRODUCT_KINDS = [
 
 export default {
   name: "SShopLaunchPlan",
-  emits: ["ai-build", "refresh-ai"],
+  emits: ["refresh-ai"],
   components: {
     SLaunchPlanIcon,
+    SLaunchPlanScene,
     ShopOnboardingAiTab,
-    SShopOnboardingCustomization,
-    ShopOnboardingSetupBusinessTab,
-    ShopOnboardingProductTab,
-    ShopOnboardingShippingTab,
-    ShopOnboardingDomainTab,
-    ShopOnboardingPaymentTab,
     ShopOnboardingMigrationTab,
   },
   props: {
@@ -780,7 +682,6 @@ export default {
       { id: "migration", glyph: "migrate" },
       { id: "learning", glyph: "learn" },
     ],
-    offer_facts: ["offer_layout", "offer_stores", "offer_hosting"],
   }),
   computed: {
     detail_id() {
@@ -877,7 +778,7 @@ export default {
       const to = (name: string, query?: object) => ({
         to: { name, params, ...(query ? { query } : {}) },
       });
-      // editor: the existing setup editor embedded under "Set it up here".
+      // editor: the setup editor embedded under "Set it up here"; only the AI connection guide stays, because connecting is the step.
       const definitions = {
         ai: {
           editor: "ai",
@@ -891,7 +792,6 @@ export default {
           ],
         },
         model: {
-          editor: "business",
           links: [
             { key: "business_model", ...to("BPageShopSettingBusinessModel") },
           ],
@@ -905,7 +805,6 @@ export default {
         layout: {
           optional: true,
           manual: true,
-          editor: "customization",
           tag: "free_layout",
           links: [
             {
@@ -915,7 +814,6 @@ export default {
           ],
         },
         products: {
-          editor: "products",
           links: [{ key: "products", ...to("BPageShopProductsList") }],
         },
         catalog: {
@@ -927,14 +825,12 @@ export default {
           ],
         },
         payments: {
-          editor: "payments",
           links: [
             { key: "gateways", ...to("BPageShopFinanceGateways") },
             { key: "currencies", ...to("BPageShopFinanceExchange") },
           ],
         },
         shipping: {
-          editor: "shipping",
           links: [
             { key: "warehouse", ...to("BPageShopLogisticWarehouse") },
             { key: "shipping", ...to("BPageShopLogisticShipping") },
@@ -948,7 +844,6 @@ export default {
           ],
         },
         domain: {
-          editor: "domain",
           tag: "recommended",
           links: [{ key: "domain", ...to("BPageShopSettingDomain") }],
         },
@@ -1029,164 +924,482 @@ export default {
       const index = this.steps.indexOf(this.selected_step);
       return index >= 0 ? this.steps[index + 1] || null : null;
     },
-    /** The selected step's current state, read from the shop and the time series. */
-    now_facts() {
+    /**
+     * The selected step as the user reads it: a picture of today with one plain sentence,
+     * then its path to done. Every value comes from the shop or the time series; at most one
+     * link per destination page.
+     */
+    view() {
       const step = this.selected_step;
-      if (!step) return [];
+      if (!step) return null;
       const shop = this.shop;
       const counts = this.counts;
       const t = (key: string, values = {}) =>
-        this.$t("onboarding.modern.plan.now." + key, values);
-      const num = (value: number) => value.toLocaleString(this.$i18n?.locale);
-      const fact = (key: string, value, extra = {}) => ({
-        label: t(key),
-        value:
-          value === "" || value == null
-            ? t("not_set")
-            : typeof value === "number"
-              ? num(value)
-              : String(value),
-        ...extra,
-      });
-      const list = (values: string[], max = 5) =>
+        this.$t("onboarding.modern.plan." + key, values);
+      const s = (key: string, values = {}) => this.stepText(step, key, values);
+      const num = (value: number) =>
+        Number(value).toLocaleString(this.$i18n?.locale);
+      const list = (values: string[], max = 3) =>
         values.slice(0, max).join(", ") +
-        (values.length > max ? " +" + (values.length - max) : "");
+        (values.length > max
+          ? " " + t("more", { count: num(values.length - max) })
+          : "");
       const option = (code: string) =>
         (shop.options || []).find((item) => item.code === code)?.value;
       const kindName = (kind: string) =>
         this.$t("global.product_types." + kind);
+      const link = (key: string) =>
+        step.links.find((item) => item.key === key) || null;
+      const node = (key: string, state, done: boolean, extra = {}) => ({
+        key,
+        title: s("nodes." + key),
+        state: state === "" || state == null ? t("now.not_set") : state,
+        done,
+        optional: false,
+        link: null,
+        ...extra,
+      });
+      const complete = step.complete === true;
 
       switch (step.id) {
         case "ai": {
+          // Its path is the embedded connection guide: three points are done once an agent is connected.
           const count = this.aiConnection?.active_connections;
-          return [
-            fact(
-              "connections",
-              Number.isInteger(count) && count >= 0 ? count : t("not_checked"),
+          const known = Number.isInteger(count) && count >= 0;
+          const on = known && count > 0;
+          const name = shop.title || shop.name || "";
+          return {
+            title: s(
+              on
+                ? "today_title_on"
+                : known
+                  ? "today_title_off"
+                  : "today_title_unknown",
             ),
-          ];
+            text: this.$t("onboarding.modern.ai.description"),
+            scene: {
+              type: "agent",
+              connected: on,
+              apps: ["chatgpt", "claude"].map(
+                (app) => "/assets/img/mcp-agents/" + app + ".svg",
+              ),
+              agent: this.$t("onboarding.modern.ai.your_agent"),
+              prompt: this.$t("onboarding.modern.ai.example_prompt"),
+              action: this.$t("onboarding.modern.ai.example_action"),
+              bridge: "MCP · OAuth",
+              store: name,
+              logo: shop.icon ? this.getShopImagePath(shop.icon, 64) : "",
+              initial: name.charAt(0).toUpperCase(),
+              tools: [
+                ["products", "products"],
+                ["orders", "test"],
+                ["content", "policies"],
+                ["reports", "reports"],
+              ].map(([key, glyph]) => ({
+                label: this.$t("onboarding.modern.ai." + key),
+                glyph,
+              })),
+              status: on
+                ? t("scene.connected", { count: num(count) })
+                : t(known ? "scene.not_connected" : "scene.not_checked"),
+            },
+            nodes: [],
+            progress: { done: on ? 3 : 0, total: 4 },
+          };
         }
         case "model": {
+          const model = shop.model;
+          const name = model
+            ? this.$t(`business_model.modern.models.${model}.title`)
+            : "";
           const types = (option("types") || [])
             .map((type) => String(type).toLowerCase())
             .filter((kind) => PRODUCT_KINDS.includes(kind));
-          return [
-            fact(
-              "model",
-              shop.model
-                ? this.$t(`business_model.modern.models.${shop.model}.title`)
-                : "",
-            ),
-            fact("types", list(types.map(kindName))),
-          ];
+          // Who sells to whom under each model.
+          const roles = {
+            dropshipping: ["suppliers", "you", "customers"],
+            wholesaler: ["you", "other_stores", "customers"],
+            marketplace: ["vendors", "marketplace", "customers"],
+            franchise: ["you", "branches", "customers"],
+          }[model] || ["you", "customers"];
+          const glyphs = {
+            you: "model",
+            marketplace: "model",
+            customers: "expert",
+            suppliers: "shipping",
+            other_stores: "brand",
+            vendors: "brand",
+            branches: "brand",
+          };
+          return {
+            title: name || s("today_none_title"),
+            text: model
+              ? this.$t(`business_model.modern.models.${model}.description`)
+              : s("today_none"),
+            scene: {
+              type: "flow",
+              nodes: roles.map((role) => ({
+                label: t("scene." + role),
+                glyph: glyphs[role],
+                you: role === "you" || role === "marketplace",
+                empty: !model && role !== "you",
+              })),
+              note: model === "wholesaler" ? t("scene.ship_direct") : "",
+            },
+            nodes: [
+              node("how", name, !!model, { link: link("business_model") }),
+              node("what", list(types.map(kindName), 5), types.length > 0),
+            ],
+          };
         }
         case "brand": {
+          const name = shop.title || shop.name || "";
           const colors = ["color_light", "color_dark", "color_deep_dark"]
             .map((key) => shop.theme?.[key])
             .filter(Boolean);
-          return [
-            {
-              label: t("colors"),
+          return {
+            title: name,
+            text: s("today"),
+            scene: {
+              type: "storefront",
+              logo: shop.icon ? this.getShopImagePath(shop.icon, 128) : "",
+              initial: name.charAt(0).toUpperCase(),
+              name,
               colors,
-              value: colors.length ? "" : t("not_set"),
-              ltr: true,
             },
-          ];
+            nodes: [
+              node(
+                "info",
+                s(shop.icon ? "state_logo" : "state_no_logo", { title: name }),
+                !!shop.icon,
+                { link: link("store_info") },
+              ),
+              node(
+                "colors",
+                colors.length
+                  ? s("state_colors", { count: num(colors.length) })
+                  : "",
+                colors.length > 0,
+                { link: link("theme") },
+              ),
+            ],
+          };
         }
-        case "layout":
-          return [];
-        case "products":
-          return [
-            fact("products", counts.products),
-            fact(
-              "by_type",
-              PRODUCT_KINDS.filter((kind) => counts.by_kind[kind] > 0)
-                .map((kind) => kindName(kind) + " " + counts.by_kind[kind])
-                .join(" · ") || t("none"),
-            ),
-          ];
+        case "layout": {
+          const summary = this.layout_summary;
+          const custom = this.signals.layout;
+          return {
+            title: custom
+              ? s("today_title", { name: summary?.name })
+              : s("today_title_standard"),
+            text: s(custom ? "today_custom" : "today_standard"),
+            scene: {
+              type: "layout",
+              custom,
+              image: summary?.image_url || "",
+              current: custom ? summary?.label : t("scene.standard"),
+              next: t("scene.own_layout"),
+              free: this.$t("onboarding.modern.ai.offer_badge"),
+            },
+            nodes: [
+              node("design", s("design_state"), custom),
+              node("review", s("review_state"), custom),
+              node(
+                "assign",
+                s("assign_state", { layout: summary?.label || "" }),
+                custom,
+                { link: link("layout") },
+              ),
+            ],
+          };
+        }
+        case "products": {
+          const kinds = PRODUCT_KINDS.filter(
+            (kind) => counts.by_kind[kind] > 0,
+          );
+          const count = num(counts.products);
+          return {
+            title: counts.products
+              ? s("today_title", { count })
+              : s("today_none_title"),
+            text: s(counts.products ? "today" : "today_none"),
+            scene: {
+              type: "shelf",
+              items: kinds.slice(0, 4).map((kind) => ({
+                label: kindName(kind),
+                count: num(counts.by_kind[kind]),
+              })),
+            },
+            nodes: [
+              node(
+                "add",
+                counts.products ? s("today_title", { count }) : t("now.none"),
+                counts.products > 0,
+                { link: link("products") },
+              ),
+            ],
+          };
+        }
         case "catalog":
-          return [
-            fact("to_organize", counts.products),
-            fact("categories_added", counts.categories_added),
-          ];
-        case "payments":
-          return [
-            fact("online", this.online_gateways.length, {
-              logos: this.gateway_icons,
+          return {
+            title: s("today_title", { count: num(counts.products) }),
+            text: s("today"),
+            scene: {
+              type: "flow",
+              nodes: [
+                {
+                  label: s("scene_products", { count: num(counts.products) }),
+                  glyph: "products",
+                  you: true,
+                },
+                {
+                  label: t("scene.categories"),
+                  glyph: "catalog",
+                  empty: !complete,
+                },
+              ],
+            },
+            nodes: [
+              node(
+                "group",
+                s("group_state", { count: num(counts.categories_added) }),
+                complete,
+                { link: link("categories") },
+              ),
+            ],
+          };
+        case "payments": {
+          const online = this.online_gateways.length;
+          const offline = (shop.shop_gateways || []).length - online;
+          const currencies = shop.currencies || [];
+          const shown = this.gateway_icons.slice(0, 3);
+          return {
+            title: s("today_title", {
+              online: num(online),
+              offline: num(offline),
             }),
-            fact(
-              "offline",
-              (shop.shop_gateways || []).length - this.online_gateways.length,
-            ),
-            fact("currencies", list(shop.currencies || []), { ltr: true }),
-          ];
+            text: currencies.length
+              ? s("today", { count: num(currencies.length) })
+              : s("today_none"),
+            scene: {
+              type: "checkout",
+              title: t("scene.pay_with"),
+              currencies: list(currencies),
+              rows: shown.map((gateway) => ({
+                name: gateway.name,
+                logo: this.getShopImagePath(gateway.icon),
+              })),
+              more:
+                this.gateway_icons.length > shown.length
+                  ? t("more", {
+                      count: num(this.gateway_icons.length - shown.length),
+                    })
+                  : "",
+            },
+            nodes: [
+              node("currencies", list(currencies, 5), currencies.length > 0, {
+                link: link("currencies"),
+              }),
+              node(
+                "online",
+                online
+                  ? s("state_online", { count: num(online) })
+                  : t("now.none"),
+                online > 0,
+                { link: link("gateways") },
+              ),
+              node(
+                "offline",
+                offline
+                  ? s("state_offline", { count: num(offline) })
+                  : t("now.none"),
+                offline > 0,
+                { optional: true },
+              ),
+            ],
+          };
+        }
         case "shipping": {
           const warehouse = shop.warehouse;
-          return [
-            fact(
-              "warehouse",
-              warehouse?.location
-                ? [
-                    warehouse.city,
-                    warehouse.state_code || warehouse.state,
-                    warehouse.country,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : "",
-            ),
-            fact(
-              "delivery",
-              (shop.transportations || []).filter((item) => item.enable).length,
-            ),
-          ];
+          const place = warehouse?.location
+            ? [
+                warehouse.city,
+                warehouse.state_code || warehouse.state,
+                warehouse.country,
+              ]
+                .filter(Boolean)
+                .join(", ")
+            : "";
+          const methods = (shop.transportations || [])
+            .filter((item) => item.enable)
+            .map((item) =>
+              String(item.title || item.type).replace(/\s*\|\s*/g, " · "),
+            );
+          return {
+            title: place
+              ? s("today_title", { place, count: num(methods.length) })
+              : s("today_none_title"),
+            text: place
+              ? s("today", { warehouse: warehouse.title || place })
+              : s("today_none"),
+            scene: {
+              type: "route",
+              from: place ? warehouse.title || place : t("now.not_set"),
+              place,
+              to: t("scene.customers"),
+              methods: methods.slice(0, 6),
+            },
+            nodes: [
+              node(
+                "warehouse",
+                place
+                  ? [warehouse.title, place].filter(Boolean).join(" · ")
+                  : "",
+                !!warehouse?.location,
+                { link: link("warehouse") },
+              ),
+              node(
+                "delivery",
+                methods.length
+                  ? s("state_delivery", { count: num(methods.length) })
+                  : t("now.none"),
+                methods.length > 0,
+                { link: link("shipping") },
+              ),
+            ],
+          };
         }
         case "policies": {
           const refund = option("refund_policy");
-          return [
-            fact(
-              "returns",
+          const returns = refund?.enable
+            ? refund.days
+              ? t("now.returns_days", { days: num(Number(refund.days)) })
+              : t("now.on")
+            : t("now.off");
+          return {
+            title: s(
               refund?.enable
                 ? refund.days
-                  ? t("returns_days", { days: num(Number(refund.days)) })
-                  : t("on")
-                : t("off"),
+                  ? "today_title_days"
+                  : "today_title_on"
+                : "today_title_off",
+              { days: num(Number(refund?.days)) },
             ),
-            fact("gdpr", option("gdpr") ? t("on") : t("off")),
-          ];
+            text: s("today"),
+            scene: {
+              type: "rows",
+              title: t("scene.policies"),
+              rows: [
+                {
+                  label: t("now.returns"),
+                  value: returns,
+                  on: !!refund?.enable,
+                },
+                {
+                  label: t("now.gdpr"),
+                  value: option("gdpr") ? t("now.on") : t("now.off"),
+                  on: !!option("gdpr"),
+                },
+                { label: t("links.terms"), value: "", on: complete },
+                { label: t("links.privacy"), value: "", on: complete },
+              ],
+            },
+            nodes: [
+              node("returns", returns, !!refund?.enable),
+              node("terms", s("pages_state"), complete, {
+                link: link("terms"),
+              }),
+              node("privacy", s("pages_state"), complete, {
+                link: link("privacy"),
+              }),
+            ],
+          };
         }
         case "domain": {
           const domains = shop.domains || [];
-          return [
-            fact("address", this.store_url, { ltr: true }),
-            fact(
-              "domains",
-              domains.length
-                ? t("domains_count", {
-                    enabled: num(
-                      domains.filter((domain) => domain.enable).length,
-                    ),
-                    total: num(domains.length),
-                  })
-                : t("none"),
-            ),
-          ];
+          const enabled = domains.filter((domain) => domain.enable);
+          return {
+            title: enabled[0]?.domain || this.store_url,
+            text: s(enabled.length ? "today" : "today_none"),
+            scene: {
+              type: "rows",
+              title: t("scene.addresses"),
+              rows: [
+                { label: this.store_url, value: t("now.on"), on: true },
+                ...domains.slice(0, 3).map((domain) => ({
+                  label: domain.domain,
+                  value: t(domain.enable ? "now.on" : "now.off"),
+                  on: !!domain.enable,
+                })),
+              ],
+            },
+            nodes: [
+              node(
+                "connect",
+                domains.length
+                  ? t("now.domains_count", {
+                      enabled: num(enabled.length),
+                      total: num(domains.length),
+                    })
+                  : t("now.none"),
+                enabled.length > 0,
+                { link: link("domain") },
+              ),
+            ],
+          };
         }
-        case "test":
-          return [fact("checkouts", counts.checkouts)];
-        case "launch":
-          return [
-            fact(
-              "visibility",
-              shop.restriction
-                ? this.$t("shop_privacy.nav." + shop.restriction.toLowerCase())
-                : "",
-            ),
-            fact("sold", counts.sold),
-          ];
+        case "test": {
+          const count = num(counts.checkouts);
+          return {
+            title: s("today_title", { count }),
+            text: s("today"),
+            scene: {
+              type: "funnel",
+              count,
+              steps: [
+                { label: t("scene.cart"), glyph: "test" },
+                { label: t("scene.checkout"), glyph: "payments" },
+                { label: t("scene.order"), glyph: "sale" },
+              ],
+            },
+            nodes: [
+              node("order", s("today_title", { count }), complete, {
+                link: link("open_store"),
+              }),
+              node("check", s("check_state"), complete, {
+                link: link("orders"),
+              }),
+            ],
+          };
+        }
+        case "launch": {
+          const visibility = shop.restriction
+            ? this.$t("shop_privacy.nav." + shop.restriction.toLowerCase())
+            : "";
+          return {
+            title: visibility
+              ? s("today_title", { visibility })
+              : s("today_none_title"),
+            text: s("today", { count: num(counts.sold) }),
+            scene: {
+              type: "live",
+              url: this.store_url,
+              badge: visibility || t("now.not_set"),
+              sold: s("today", { count: num(counts.sold) }),
+            },
+            nodes: [
+              node("open", visibility, shop.restriction === "PUBLIC", {
+                link: link("visibility"),
+              }),
+              node("discount", s("discount_state"), complete, {
+                optional: true,
+                link: link("discount"),
+              }),
+            ],
+          };
+        }
       }
-      return [];
+      return null;
     },
   },
   watch: {
@@ -1223,6 +1436,14 @@ export default {
     },
     stepTitle(step) {
       return this.stepText(step, "title");
+    },
+    pathProgress(view) {
+      return (
+        view.progress || {
+          done: view.nodes.filter((point) => point.done).length,
+          total: view.nodes.length,
+        }
+      );
     },
     stepMeta(step) {
       const status = (key: string) =>
@@ -1972,152 +2193,6 @@ $lp-dark: #15171c;
     }
   }
 
-  /* Free-layout offer (custom layout step). */
-  &__offer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 22px;
-    padding: 20px 22px;
-    border-radius: 20px;
-    border: 1px solid color-mix(in srgb, var(--lp-design) 20%, transparent);
-    background: color-mix(
-      in srgb,
-      var(--lp-design) 5%,
-      rgb(var(--v-theme-surface))
-    );
-    --lp-accent: var(--lp-design);
-  }
-  &__offer-copy {
-    flex: 1 1 260px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    h4 {
-      font-size: 17px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-    > p:not(.s-launch-plan__eyebrow) {
-      color: var(--lp-muted);
-    }
-  }
-  &__offer-facts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    margin: 2px 0 0;
-    padding: 0;
-    list-style: none;
-    font-size: 12.5px;
-    font-weight: 500;
-    li {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-    }
-    .v-icon {
-      color: var(--lp-design);
-    }
-  }
-  &__offer-more {
-    font-size: 12.5px;
-    .s-launch-plan__link {
-      min-height: 32px;
-      font-size: 12.5px;
-    }
-  }
-  &__offer-art {
-    position: relative;
-    flex: none;
-    width: 132px;
-    height: 96px;
-  }
-  &__offer-window {
-    position: absolute;
-    inset-inline-start: 0;
-    top: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    box-sizing: border-box;
-    width: 92px;
-    height: 74px;
-    padding: 8px;
-    border-radius: 12px;
-    border: 1px solid color-mix(in srgb, var(--lp-design) 20%, transparent);
-    background: rgb(var(--v-theme-surface));
-    box-shadow: 0 6px 18px color-mix(in srgb, var(--lp-design) 12%, transparent);
-  }
-  &__offer-dots {
-    display: flex;
-    gap: 3px;
-    i {
-      width: 4px;
-      height: 4px;
-      border-radius: 50%;
-      background: rgba(var(--v-theme-on-surface), 0.16);
-    }
-  }
-  &__offer-hero {
-    height: 20px;
-    border-radius: 5px;
-    background: color-mix(
-      in srgb,
-      var(--lp-design) 45%,
-      rgb(var(--v-theme-surface))
-    );
-  }
-  &__offer-grid {
-    display: flex;
-    gap: 4px;
-    i {
-      flex: 1;
-      height: 16px;
-      border-radius: 4px;
-      background: color-mix(in srgb, var(--lp-design) 12%, transparent);
-    }
-  }
-  &__offer-badge {
-    position: absolute;
-    inset-inline-start: 62px;
-    top: 0;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: var(--lp-launch);
-    color: #fff;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-  }
-  &__offer-stores {
-    position: absolute;
-    inset-inline-end: 0;
-    top: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    color: var(--lp-design);
-    i {
-      display: grid;
-      place-items: center;
-      width: 30px;
-      height: 22px;
-      border-radius: 7px;
-      border: 1px solid color-mix(in srgb, var(--lp-design) 20%, transparent);
-      background: rgb(var(--v-theme-surface));
-      animation: s-launch-plan-pop 0.35s ease-out both;
-      &:nth-child(2) {
-        animation-delay: 0.12s;
-      }
-      &:nth-child(3) {
-        animation-delay: 0.24s;
-      }
-    }
-  }
-
   /* ─── A step reads top to bottom: today, the AI prompt, then the editor ─── */
   &__mark {
     display: inline-flex;
@@ -2158,165 +2233,197 @@ $lp-dark: #15171c;
       display: none;
     }
   }
+  // Today: the picture beside one plain sentence, on the page's own white.
   &__today {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    border: 1px solid var(--lp-border);
+    border-radius: 20px;
+    background: rgb(var(--v-theme-surface));
+    overflow: hidden;
+  }
+  &__today-picture {
+    display: grid;
+    place-items: center;
+    min-height: 200px;
+    box-sizing: border-box;
+    padding: 24px;
+    border-inline-end: 1px solid var(--lp-border);
+  }
+  &__today-words {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 18px 20px 10px;
-    border-radius: 18px;
-    background: var(--lp-soft);
+    justify-content: center;
+    gap: 8px;
+    padding: 24px 26px;
+    h4 {
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+    > p:last-child {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--lp-muted);
+    }
   }
   &__today-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--lp-muted);
+    i {
+      flex: none;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--lp-accent);
+    }
   }
-  &__today-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 12px;
-    margin-inline-start: -6px;
-  }
-  &__identity {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    min-width: 0;
-  }
-  &__thumb {
-    flex: none;
-    width: 48px;
-    height: 48px;
-    border-radius: 14px;
-    object-fit: cover;
-    background: rgb(var(--v-theme-surface));
-    box-shadow: 0 0 0 1px var(--lp-border);
-  }
-  &__identity-copy {
-    min-width: 0;
+
+  // The path to done: points joined by one line, the AI agent as the last branch.
+  &__path {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    strong {
-      font-size: 15px;
+    gap: 14px;
+    ol {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+  }
+  &__path-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    h4 {
+      font-size: 16px;
       font-weight: 600;
-      overflow-wrap: anywhere;
     }
     span {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      overflow: hidden;
-      font-size: 13px;
+      font-size: 12.5px;
       color: var(--lp-muted);
     }
   }
-  // Each fact is a small tile: the value first, its name under it.
-  &__facts {
+  &__point {
+    --point-line: rgba(var(--v-theme-on-surface), 0.12);
+    position: relative;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 12px;
-    margin: 0;
-    > div {
-      min-width: 0;
-      display: flex;
-      flex-direction: column-reverse;
-      justify-content: flex-end;
-      gap: 4px;
-      padding: 12px 14px;
-      border-radius: 14px;
-      background: rgb(var(--v-theme-surface));
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 16px;
+    padding-bottom: 22px;
+    // The connecting line runs from this point to the next.
+    &:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      inset-inline-start: 14px;
+      top: 32px;
+      bottom: 2px;
+      width: 2px;
+      border-radius: 1px;
+      background: var(--point-line);
     }
-    dt {
-      font-size: 12px;
+    &.is-done {
+      --point-line: color-mix(in srgb, var(--lp-paid) 45%, transparent);
+    }
+    &--ai {
+      grid-template-columns: 30px minmax(0, 1fr);
+      padding-bottom: 0;
+    }
+    > .s-launch-plan__link {
+      margin-top: -2px;
+      white-space: nowrap;
+    }
+  }
+  &__point-mark {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgb(var(--v-theme-surface));
+    box-shadow: inset 0 0 0 1.5px rgba(var(--v-theme-on-surface), 0.45);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--lp-ink);
+    path {
+      fill: none;
+      stroke: #fff;
+      stroke-width: 3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .is-done > & {
+      background: var(--lp-paid);
+      box-shadow: none;
+    }
+    .is-optional:not(.is-done) > & {
+      box-shadow: inset 0 0 0 1.5px rgba(var(--v-theme-on-surface), 0.2);
       color: var(--lp-muted);
     }
-    dd {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-      min-height: 26px;
-      margin: 0;
-      font-size: 15px;
-      font-weight: 600;
-      overflow-wrap: anywhere;
+    .s-launch-plan__point--ai > & {
+      background: color-mix(in srgb, var(--lp-ai-color) 12%, transparent);
+      box-shadow: none;
+      --lp-accent: var(--lp-ai-color);
     }
   }
-  &__logos {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    img {
-      box-sizing: border-box;
-      width: 24px;
-      height: 24px;
-      padding: 2px;
-      border-radius: 7px;
-      object-fit: contain;
-      background: #fff;
-      box-shadow: 0 0 0 1px var(--lp-border);
-    }
-  }
-  &__swatches {
-    display: inline-flex;
-    gap: 6px;
-    i {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
-    }
-  }
-  &__ai {
+  &__point-copy {
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px 14px 12px 16px;
-    padding-inline: 16px 12px;
-    border-radius: 18px;
-    border: 1px solid color-mix(in srgb, var(--lp-ai-color) 22%, transparent);
-    background: color-mix(
-      in srgb,
-      var(--lp-ai-color) 4%,
-      rgb(var(--v-theme-surface))
-    );
+    gap: 3px;
+    padding-top: 4px;
+    > strong {
+      font-size: 14.5px;
+      font-weight: 600;
+    }
+    > span {
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--lp-muted);
+      overflow-wrap: anywhere;
+    }
+    .s-launch-plan__point--ai & {
+      gap: 10px;
+    }
+  }
+  &__point-tag {
+    margin-inline-start: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--lp-catalog) 60%, #000);
   }
   &__ai-head {
     display: flex;
     align-items: center;
     gap: 8px;
     strong {
-      font-size: 14px;
+      font-size: 14.5px;
       font-weight: 600;
-      white-space: nowrap;
     }
   }
-  &__ai-icon {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--lp-ai-color) 12%, transparent);
-    --lp-accent: var(--lp-ai-color);
-  }
   &__badge {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     color: color-mix(in srgb, var(--lp-ai-color) 80%, #000);
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
+  }
+  // The prompt with its copy icon in the corner.
+  &__prompt-box {
+    position: relative;
   }
   &__copy {
-    flex: none;
+    position: absolute !important;
+    top: 6px;
+    inset-inline-end: 6px;
     color: color-mix(in srgb, var(--lp-ai-color) 80%, #000) !important;
     &.is-copied {
       color: var(--lp-paid) !important;
@@ -2324,10 +2431,15 @@ $lp-dark: #15171c;
   }
   &__prompt {
     padding: 12px 14px;
-    border-radius: 12px;
-    border: 1px solid color-mix(in srgb, var(--lp-ai-color) 16%, transparent);
-    background: rgb(var(--v-theme-surface));
-    font-size: 14px;
+    padding-inline-end: 52px;
+    border-radius: 14px;
+    border: 1px solid color-mix(in srgb, var(--lp-ai-color) 22%, transparent);
+    background: color-mix(
+      in srgb,
+      var(--lp-ai-color) 4%,
+      rgb(var(--v-theme-surface))
+    );
+    font-size: 13.5px;
     line-height: 1.65;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -2356,21 +2468,8 @@ $lp-dark: #15171c;
     flex: 0 0 auto;
   }
   &__note {
-    margin-top: -12px;
     font-size: 12.5px;
     color: var(--lp-muted);
-  }
-  &__native {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding-top: 22px;
-    border-top: 1px solid var(--lp-border);
-    scroll-margin-top: 80px;
-    h4 {
-      font-size: 16px;
-      font-weight: 600;
-    }
   }
   &__pager {
     display: flex;
@@ -2429,9 +2528,6 @@ $lp-dark: #15171c;
     &__next-link {
       min-height: 44px;
     }
-    &__offer {
-      padding: 18px;
-    }
     // The hero's step circles switch steps here, so the rail keeps only its extras, below.
     &__rail {
       order: 2;
@@ -2452,20 +2548,34 @@ $lp-dark: #15171c;
     &__detail-copy {
       flex-basis: 200px;
     }
+    // The picture sits above its sentence; a point's link goes under its text.
     &__today {
-      padding: 16px 14px 6px;
+      grid-template-columns: minmax(0, 1fr);
     }
-    &__facts {
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-      gap: 10px;
+    &__today-picture {
+      min-height: 0;
+      padding: 18px 16px;
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--lp-border);
     }
-    &__ai .s-launch-plan__copy {
-      width: 44px;
-      height: 44px;
+    &__today-words {
+      padding: 16px;
     }
-    // The title names the card; the icon tile would push "Fastest" out of the row.
-    &__ai-icon {
-      display: none;
+    &__point {
+      grid-template-columns: 28px minmax(0, 1fr);
+      column-gap: 14px;
+      > .s-launch-plan__link {
+        grid-column: 2;
+        justify-self: start;
+        margin: 2px 0 0;
+        margin-inline-start: -6px;
+      }
+    }
+    &__copy {
+      width: 44px !important;
+      height: 44px !important;
+      top: 2px;
+      inset-inline-end: 2px;
     }
     &__expert--wide {
       display: none;
@@ -2493,8 +2603,7 @@ $lp-dark: #15171c;
     &__node,
     &__node.is-next::after,
     &__check path,
-    &__goal-icon,
-    &__offer-stores i {
+    &__goal-icon {
       animation: none !important;
     }
   }
@@ -2520,12 +2629,6 @@ $lp-dark: #15171c;
   // A faint ring keeps them apart from the dark window.
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
   @include lp-palette;
-}
-// Photos and real colors keep their look in the inverted window.
-.smart-invert .s-launch-plan__thumb,
-.smart-invert .s-launch-plan__logos img,
-.smart-invert .s-launch-plan__swatches i {
-  filter: invert(1);
 }
 .smart-invert .s-launch-plan__link,
 .smart-invert .s-launch-plan__mark,
