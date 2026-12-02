@@ -120,7 +120,7 @@
                 @focus="$event.target.select()"
               />
               <v-btn
-                class="sd-modern-button"
+                class="sd-modern-button sd-modern-button--primary"
                 color="primary"
                 variant="flat"
                 :prepend-icon="
@@ -192,6 +192,124 @@
           <p>{{ $t("onboarding.modern.ai.authorize_description") }}</p>
         </div>
       </li>
+      <li class="sd-modern-step">
+        <span class="sd-modern-step__number" aria-hidden="true">4</span>
+        <div class="s-onboarding-ai__step-content">
+          <h5>{{ $t("onboarding.modern.ai.layout_title") }}</h5>
+          <p>{{ $t("onboarding.modern.ai.layout_description") }}</p>
+
+          <section
+            class="sd-modern-illustration s-onboarding-ai__offer"
+            :aria-labelledby="'onboarding-layout-offer-' + shop.id"
+          >
+            <!-- One layout fanning out to several stores; inert artwork only. -->
+            <div class="s-onboarding-ai__offer-art" aria-hidden="true">
+              <div class="s-onboarding-ai__mini-layout">
+                <span class="s-onboarding-ai__mini-bar"><i /><i /><i /></span>
+                <span class="s-onboarding-ai__mini-hero" />
+                <span class="s-onboarding-ai__mini-grid"><i /><i /><i /></span>
+                <span class="s-onboarding-ai__mini-badge">{{
+                  $t("onboarding.modern.ai.offer_badge")
+                }}</span>
+              </div>
+              <svg
+                class="s-onboarding-ai__fan"
+                viewBox="0 0 40 94"
+                preserveAspectRatio="none"
+                fill="none"
+                focusable="false"
+              >
+                <path d="M0 47 C22 47 18 13 40 13" />
+                <path d="M0 47 H40" />
+                <path d="M0 47 C22 47 18 81 40 81" />
+              </svg>
+              <div class="s-onboarding-ai__mini-stores">
+                <span v-for="n in 3" :key="n">
+                  <svg
+                    class="sd-modern-illustration__icon"
+                    viewBox="0 0 24 24"
+                    focusable="false"
+                  >
+                    <path
+                      d="M4 9.5h16M5 9.5 6.5 4h11L19 9.5M6 9.5V20h12V9.5M10 20v-5h4v5"
+                    />
+                  </svg>
+                </span>
+              </div>
+            </div>
+            <div class="s-onboarding-ai__offer-copy">
+              <span class="s-onboarding-ai__offer-eyebrow"
+                ><v-icon size="15" aria-hidden="true">auto_awesome</v-icon
+                >{{ $t("onboarding.modern.ai.offer_eyebrow") }}</span
+              >
+              <h6 :id="'onboarding-layout-offer-' + shop.id">
+                {{ $t("onboarding.modern.ai.offer_title") }}
+              </h6>
+              <p>{{ $t("onboarding.modern.ai.offer_body") }}</p>
+              <ul class="s-onboarding-ai__offer-facts">
+                <li v-for="fact in offer_facts" :key="fact">
+                  <v-icon size="15" aria-hidden="true">check</v-icon
+                  >{{ $t("onboarding.modern.ai." + fact) }}
+                </li>
+              </ul>
+              <p class="s-onboarding-ai__offer-more">
+                <span>{{ $t("onboarding.modern.ai.offer_more") }}</span>
+                <a
+                  class="s-onboarding-ai__link"
+                  href="/premium"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ $t("onboarding.modern.ai.offer_premium")
+                  }}<v-icon size="13" aria-hidden="true">north_east</v-icon></a
+                >
+              </p>
+            </div>
+          </section>
+
+          <p class="s-onboarding-ai__prompt-label">
+            {{ $t("onboarding.modern.ai.layout_prompt_label") }}
+          </p>
+          <p ref="promptText" class="s-onboarding-ai__prompt" dir="auto">
+            {{ layout_prompt }}
+          </p>
+          <div class="s-onboarding-ai__prompt-actions">
+            <v-btn
+              class="sd-modern-button sd-modern-button--primary"
+              color="primary"
+              variant="flat"
+              :prepend-icon="
+                prompt_state === 'copied' ? 'check' : 'content_copy'
+              "
+              :loading="prompt_state === 'copying'"
+              @click="copyPrompt"
+            >
+              {{
+                $t(
+                  prompt_state === "copied"
+                    ? "onboarding.modern.ai.copied"
+                    : "onboarding.modern.ai.copy_prompt",
+                )
+              }}
+            </v-btn>
+            <a
+              class="s-onboarding-ai__link"
+              href="https://github.com/selldone/storefront"
+              target="_blank"
+              rel="noopener noreferrer"
+              ><v-icon size="16" aria-hidden="true">code</v-icon
+              >{{ $t("onboarding.modern.ai.layout_repo")
+              }}<v-icon size="13" aria-hidden="true">north_east</v-icon></a
+            >
+          </div>
+          <p class="s-onboarding-ai__feedback" role="status">
+            {{
+              prompt_state === "failed"
+                ? $t("onboarding.modern.ai.prompt_fallback")
+                : ""
+            }}
+          </p>
+        </div>
+      </li>
     </ol>
 
     <div class="s-onboarding-ai__status" :aria-busy="loading">
@@ -253,7 +371,10 @@ export default {
     provider: "chatgpt",
     copy_state: "",
     copy_request: 0,
+    prompt_state: "",
+    prompt_request: 0,
     disposed: false,
+    offer_facts: ["offer_layout", "offer_stores", "offer_hosting"],
     capabilities: [
       {
         key: "products",
@@ -317,6 +438,11 @@ export default {
         this.connection.active_connections > 0
       );
     },
+    layout_prompt() {
+      return this.$t("onboarding.modern.ai.layout_prompt", {
+        shop: "#" + this.shop.id,
+      });
+    },
   },
   watch: {
     "shop.id": {
@@ -332,15 +458,49 @@ export default {
         this.resetCopy();
       },
     },
+    // A new shop or language changes the prompt; drop the old copy result.
+    layout_prompt: {
+      flush: "sync",
+      handler() {
+        this.resetPrompt();
+      },
+    },
   },
   beforeUnmount() {
     this.disposed = true;
     this.resetCopy();
+    this.resetPrompt();
   },
   methods: {
     resetCopy() {
       this.copy_request++;
       this.copy_state = "";
+    },
+    resetPrompt() {
+      this.prompt_request++;
+      this.prompt_state = "";
+    },
+    async copyPrompt() {
+      if (this.prompt_state === "copying" || this.disposed) return;
+      const value = this.layout_prompt;
+      const request = ++this.prompt_request;
+      this.prompt_state = "copying";
+      try {
+        await navigator.clipboard.writeText(value);
+        if (!this.disposed && request === this.prompt_request)
+          this.prompt_state = "copied";
+      } catch {
+        if (this.disposed || request !== this.prompt_request) return;
+        this.prompt_state = "failed";
+        // Clipboard can be denied; leave the exact prompt selected for manual copy.
+        const node = this.$refs.promptText;
+        const selection = window.getSelection?.();
+        if (!node || !selection) return;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
     },
     async copyUrl() {
       if (!this.mcp_url || this.copy_state === "copying" || this.disposed)
@@ -594,7 +754,213 @@ export default {
       margin-block-start: 2px;
     }
   }
+  &__offer {
+    display: grid;
+    grid-template-columns: 184px minmax(0, 1fr);
+    align-items: center;
+    gap: 24px;
+    margin-block: 16px 20px;
+    padding: 20px 22px;
+    border-radius: 18px;
+    border: 1px solid rgba(var(--sd-modern-illustration-accent-rgb), 0.16);
+    background: linear-gradient(
+      120deg,
+      rgba(var(--sd-modern-illustration-accent-rgb), 0.07),
+      rgba(var(--sd-modern-illustration-highlight-rgb), 0.05)
+    );
+  }
+  &__offer-art {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28px 34px;
+    align-items: center;
+  }
+  &__mini-layout {
+    position: relative;
+    display: grid;
+    gap: 6px;
+    padding: 9px;
+    border-radius: 14px;
+    border: 1px solid var(--sd-modern-border);
+    background: rgb(var(--v-theme-surface));
+    box-shadow: 0 6px 18px rgba(var(--sd-modern-illustration-accent-rgb), 0.12);
+  }
+  &__mini-bar {
+    display: flex;
+    gap: 3px;
+    i {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: rgba(var(--v-theme-on-surface), 0.16);
+    }
+  }
+  &__mini-hero {
+    height: 28px;
+    border-radius: 7px;
+    background: linear-gradient(
+      120deg,
+      rgba(var(--sd-modern-illustration-accent-rgb), 0.6),
+      rgba(var(--sd-modern-illustration-highlight-rgb), 0.5)
+    );
+  }
+  &__mini-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    i {
+      height: 18px;
+      border-radius: 4px;
+      background: rgba(var(--sd-modern-illustration-accent-rgb), 0.13);
+    }
+  }
+  &__mini-badge {
+    position: absolute;
+    inset-block-start: -10px;
+    inset-inline-end: -10px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 17px;
+    color: #fff;
+    background: rgb(var(--sd-modern-illustration-highlight-rgb));
+  }
+  &__fan {
+    width: 100%;
+    height: 94px;
+    path {
+      stroke: rgba(var(--sd-modern-illustration-accent-rgb), 0.5);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      vector-effect: non-scaling-stroke;
+    }
+  }
+  &__mini-stores {
+    display: grid;
+    gap: 8px;
+    span {
+      display: grid;
+      place-items: center;
+      height: 26px;
+      border-radius: 9px;
+      border: 1px solid var(--sd-modern-border);
+      background: rgb(var(--v-theme-surface));
+      color: rgb(var(--sd-modern-illustration-accent-rgb));
+    }
+    svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  &__offer-copy {
+    min-width: 0;
+    p {
+      color: var(--sd-modern-muted);
+    }
+    h6 {
+      font: inherit;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.4;
+      margin: 4px 0;
+    }
+  }
+  &__offer-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgb(var(--sd-modern-illustration-accent-rgb));
+    .v-icon {
+      color: rgb(var(--sd-modern-illustration-highlight-rgb));
+    }
+  }
+  &__offer-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    li {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .v-icon {
+      color: rgb(var(--sd-modern-illustration-accent-rgb));
+    }
+  }
+  &__offer-copy &__offer-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    margin-block-start: 14px;
+    padding-block-start: 12px;
+    border-block-start: 1px dashed
+      rgba(var(--sd-modern-illustration-accent-rgb), 0.24);
+    font-size: 12px;
+    color: inherit;
+  }
+  &__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    color: rgb(var(--v-theme-primary));
+    font-weight: 500;
+    text-decoration: none;
+    border-radius: 6px;
+    &:hover {
+      opacity: 0.8;
+    }
+    &:focus-visible {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 2px;
+    }
+  }
+  &__step-content > &__prompt-label {
+    margin-block-start: 4px;
+    font-size: 11px;
+  }
+  &__step-content > &__prompt {
+    margin-block-start: 5px;
+    padding: 14px 16px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    color: rgb(var(--v-theme-on-surface));
+    background: rgb(var(--v-theme-surface));
+    font-size: 12.5px;
+    line-height: 1.75;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  &__prompt-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin-block-start: 12px;
+  }
   @media (max-width: 700px) {
+    &__offer {
+      grid-template-columns: 1fr;
+      gap: 18px;
+      padding: 18px;
+    }
+    &__offer-art {
+      width: 100%;
+      max-width: 240px;
+      justify-self: center;
+    }
+    &__link {
+      min-height: 44px;
+    }
     &__stage {
       grid-template-columns: 1fr;
       justify-items: stretch;
@@ -632,6 +998,24 @@ export default {
       animation: none;
     }
   }
+}
+// The fan starts at the layout, which sits on the right in RTL.
+.v-locale--is-rtl .s-onboarding-ai__fan {
+  transform: scaleX(-1);
+}
+// Pre-inverted art palette: the inverted dark window then shows the same violet/rose.
+.smart-invert .s-onboarding-ai .sd-modern-illustration {
+  --sd-modern-illustration-accent-rgb: 108, 189, 62;
+  --sd-modern-illustration-highlight-rgb: 19, 154, 123;
+}
+// Keep link blue inside the dashboard's inverted dark window.
+.smart-invert .s-onboarding-ai__link {
+  filter: invert(1);
+  color: color-mix(
+    in srgb,
+    rgb(var(--v-theme-primary)) 70%,
+    rgb(var(--v-theme-surface))
+  );
 }
 @keyframes s-onboarding-ai-connect {
   from {

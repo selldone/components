@@ -540,3 +540,105 @@ test("a reset during fallback rendering cannot select the new URL or override a 
     "https://next.example.test/mcp",
   ]);
 });
+
+test("step 4 shows the custom layout prompt, the free-layout offer and safe external links in EN/FA", async (t) => {
+  for (const locale of ["en", "fa"]) {
+    const f = fixture(t);
+    const screen = await f.render({ locale, shopId: 42 });
+    const steps = screen.document.querySelectorAll(
+      ".s-onboarding-ai__steps > li",
+    );
+    assert.equal(steps.length, 4);
+    const prompt = screen.document.querySelector(".s-onboarding-ai__prompt");
+    assert.equal(prompt.textContent.trim(), screen.context.layout_prompt);
+    assert.ok(screen.context.layout_prompt.includes("#42"));
+    assert.ok(
+      screen.context.layout_prompt.includes(
+        "https://github.com/selldone/storefront",
+      ),
+    );
+    assert.equal(screen.context.layout_prompt.includes("{"), false);
+    const offer = screen.document.querySelector(".s-onboarding-ai__offer");
+    assert.equal(
+      offer.querySelector("h6").id,
+      offer.getAttribute("aria-labelledby"),
+    );
+    assert.equal(
+      offer.querySelectorAll(".s-onboarding-ai__offer-facts li").length,
+      3,
+    );
+    const art = offer.querySelector(".s-onboarding-ai__offer-art");
+    assert.equal(art.getAttribute("aria-hidden"), "true");
+    assert.equal(art.querySelectorAll("a, button, input, textarea").length, 0);
+    const links = [...steps[3].querySelectorAll("a")].map((a) => [
+      a.getAttribute("href"),
+      a.target,
+      a.rel,
+    ]);
+    assert.deepEqual(links, [
+      ["/premium", "_blank", "noopener noreferrer"],
+      [
+        "https://github.com/selldone/storefront",
+        "_blank",
+        "noopener noreferrer",
+      ],
+    ]);
+    assert.equal(f.writes.length, 0);
+  }
+  assert.match(
+    translator("en")("onboarding.modern.ai.layout_prompt", { shop: "#1" }),
+    /ask me what my business is[\s\S]*deploy the layout to Selldone[\s\S]*assign it to my shop #1/,
+  );
+});
+
+test("prompt copy writes the exact prompt once and reports actual completion", async (t) => {
+  const pending = deferred();
+  const f = fixture(t, { writeText: () => pending.promise });
+  const value = f.state({ shopId: 9 });
+  const copy = value.copyPrompt();
+  await value.copyPrompt();
+  assert.deepEqual(f.writes, [value.layout_prompt]);
+  assert.ok(f.writes[0].includes("#9"));
+  assert.equal(value.prompt_state, "copying");
+  assert.equal(value.copy_state, "");
+  pending.resolve();
+  await copy;
+  assert.equal(value.prompt_state, "copied");
+});
+
+test("prompt clipboard refusal selects the prompt text; shop change and unmount drop late results", async (t) => {
+  for (const options of [
+    {
+      writeText: async () => {
+        throw Error("Clipboard denied");
+      },
+    },
+    { missingClipboard: true },
+  ]) {
+    const f = fixture(t, options);
+    const value = f.state();
+    const node = f.dom.window.document.createElement("p");
+    node.textContent = value.layout_prompt;
+    f.dom.window.document.body.append(node);
+    value.$refs.promptText = node;
+    await value.copyPrompt();
+    assert.equal(value.prompt_state, "failed");
+    assert.equal(f.dom.window.getSelection().toString(), value.layout_prompt);
+  }
+  for (const kind of ["shop", "unmount"]) {
+    for (const outcome of ["success", "failure"]) {
+      const pending = deferred();
+      const f = fixture(t, { writeText: () => pending.promise });
+      const value = f.state();
+      const copy = value.copyPrompt();
+      if (kind === "shop") value.shop.id = 77;
+      else f.component.beforeUnmount.call(value);
+      if (outcome === "success") pending.resolve();
+      else pending.reject(Error("Old copy denied"));
+      await copy;
+      assert.equal(value.prompt_state, "");
+      assert.equal(f.dom.window.getSelection().toString(), "");
+      if (kind === "shop") assert.ok(value.layout_prompt.includes("#77"));
+    }
+  }
+});
