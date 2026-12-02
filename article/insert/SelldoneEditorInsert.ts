@@ -16,8 +16,7 @@
 import $ from "jquery";
 import Handlebars from "handlebars/runtime";
 import MediumEditor from "medium-editor";
-// Blueimp uses static helpers removed in jQuery 4.
-import "jquery-migrate";
+import "./blueimp-jquery-compat";
 import "blueimp-file-upload";
 
 declare let FB: any;

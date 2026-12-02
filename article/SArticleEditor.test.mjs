@@ -1062,7 +1062,7 @@ test("the native Insert label is escaped and its palette opens at the selected e
         if (name === 'jquery') return { default: $ };
         if (name === 'handlebars/runtime') return { default: Handlebars };
         if (name === 'medium-editor') return { default: { util: {} } };
-        if (name === 'jquery-migrate' || name === 'blueimp-file-upload') return {};
+        if (name === './blueimp-jquery-compat' || name === 'blueimp-file-upload') return {};
         throw new Error(`Unexpected native Insert dependency: ${name}`);
       },
     });
@@ -1110,7 +1110,7 @@ test("image previews work with a read-only Window.URL and revoke their exact obj
       if (name === 'jquery') return { default: $ };
       if (name === 'handlebars/runtime') return { default: Handlebars };
       if (name === 'medium-editor') return { default: { util: {} } };
-      if (name === 'jquery-migrate' || name === 'blueimp-file-upload') return {};
+      if (name === './blueimp-jquery-compat' || name === 'blueimp-file-upload') return {};
       throw new Error(`Unexpected native Insert dependency: ${name}`);
     },
   });
