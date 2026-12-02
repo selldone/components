@@ -487,12 +487,14 @@ export default {
     font-weight: 500;
   }
   .flow-checkout-form__actions :deep(.widget-buttons) {
-    width: 100%;
-    max-width: none;
     flex-direction: row;
     justify-content: flex-end;
-    margin-inline: 0;
     padding: 0;
+  }
+  .flow-checkout-form__actions :deep(.widget-buttons:not(.-fixed-bottom)) {
+    width: 100%;
+    max-width: none;
+    margin-inline: 0;
   }
   .flow-checkout-form__actions :deep(.widget-buttons.-fixed-bottom) {
     padding: 8px;

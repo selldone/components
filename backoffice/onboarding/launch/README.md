@@ -22,6 +22,8 @@ A step reads top to bottom, with no side-by-side cards:
 
 The plan adds no filled button of its own. Step 1 (_Connect your AI agent_) follows the same pattern: its today picture shows the AI agent reaching the store through Selldone MCP (the request is typed, the link draws, a packet travels, each store tool lights up and the real connection status settles, all within four seconds), and its path is the embedded AI connection guide: copy the MCP address, add Selldone to your AI app, sign in and approve (status, Check connection and Manage live here), then send your first prompt. The first three points turn done once an agent is connected; the guide's Copy URL and first-prompt Copy are the step's only filled buttons. The first prompt asks the agent to build a custom layout from the official storefront, deploy it, assign it to the store and connect the store's own domain. The other steps no longer embed the old onboarding editors; their links open the real settings pages.
 
+Each step has its own link: the URL hash names the open step (`?dashboard=setup#payments`, `#migration` and `#learning` for the extras). Opening a step from the rail, the hero or the pager replaces the hash, so Back still leaves the dashboard. A link with a step's hash opens that step and scrolls to it, an edited hash switches steps, and an unknown or missing hash shows the next step.
+
 Previous and Next are the same quiet text links at the bottom of a step. On phones they shorten to _Previous · 7 of 12 · Next_, the step list in the rail is hidden because the hero's step circles switch steps, and the rail keeps _Move from another platform_ and _Guides and videos_ below the step.
 
 ## Hero

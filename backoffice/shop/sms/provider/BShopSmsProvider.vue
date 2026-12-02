@@ -1399,7 +1399,6 @@ export default {
   .sms-provider__test { margin-block: 0; }
   .sms-provider__actions { margin-block-start: 20px; }
   .sms-provider__actions :deep(.widget-buttons) {
-    width: 100%;
     display: flex;
     flex-direction: row;
     flex-wrap: wrap;
@@ -1408,6 +1407,7 @@ export default {
     gap: 10px;
     padding: 0;
   }
+  .sms-provider__actions :deep(.widget-buttons:not(.-fixed-bottom)) { width: 100%; }
   .sms-provider__save.sd-modern-button {
     --v-btn-height: 42px;
     flex: 0 1 auto;

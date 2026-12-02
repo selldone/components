@@ -1106,6 +1106,7 @@ export default {
   > .b-vendor-payout-add__footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex: 0 0 auto; min-height: 84px; padding: 16px 24px; border-block-start: 1px solid var(--sd-modern-border); }
   .b-vendor-payout-add__footer-hint { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 600px; margin-inline-end: auto; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); > .v-icon { margin-block-start: 2px; } }
   .b-vendor-payout-add__actions { flex: 0 0 auto; width: auto; gap: 10px; }
+  .b-vendor-payout-add__footer > .b-vendor-payout-add__actions { flex-wrap: wrap; max-width: 100%; }
 }
 
 @media (max-width: 900px) {

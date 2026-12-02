@@ -173,11 +173,13 @@ function harness(
     ai = { active_connections: 1 },
     writeText,
     storage,
+    hash = "",
   } = {},
 ) {
   const { component } = compile();
   const dom = new JSDOM("<p></p>");
   const writes = [];
+  const replaces = [];
   const store = storage || new Map();
   const previous = {
     navigator: global.navigator,
@@ -223,6 +225,7 @@ function harness(
     $i18n: { locale },
     // CoreMixin's global image helper, as in render().
     getShopImagePath: (file) => "/img/" + file,
+    $route: { hash, query: { dashboard: "setup" } },
     $router: {
       resolve: (to) => ({
         href:
@@ -230,6 +233,11 @@ function harness(
           to.name +
           (to.query ? "?" + new URLSearchParams(to.query) : ""),
       }),
+      // Like vue-router: the replaced location becomes the current route.
+      replace: (to) => {
+        replaces.push(to);
+        state.$route = { ...state.$route, ...to };
+      },
     },
     $refs: {},
     $nextTick: () => Promise.resolve(),
@@ -252,7 +260,7 @@ function harness(
   );
   t.after(() => stops.forEach((stop) => stop()));
   component.created.call(state);
-  return { state, writes, store, dom, component };
+  return { state, writes, store, dom, component, replaces };
 }
 
 async function render(state, component, locale = "en", tab = null) {
@@ -273,6 +281,7 @@ async function render(state, component, locale = "en", tab = null) {
   app.config.globalProperties.$t = translator(locale);
   app.config.globalProperties.$i18n = { locale };
   app.config.globalProperties.$router = state.$router;
+  app.config.globalProperties.$route = state.$route;
   // CoreMixin's global image helper (installed app-wide by createComponents).
   app.config.globalProperties.getShopImagePath = (file) => "/img/" + file;
   app.config.warnHandler = (message) => {
@@ -894,6 +903,34 @@ test("the open step follows the next step until the user chooses one", (t) => {
   state.aiConnection = { active_connections: 0 };
   assert.equal(state.next_step.id, "ai");
   assert.equal(state.tab, "domain", "a chosen step stays open");
+});
+
+test("the URL hash opens its step, and every step the user picks is written to it", (t) => {
+  const { state, replaces } = harness(t, { hash: "#payments" });
+  assert.equal(state.tab, "payments", "a shared link opens its step");
+  state.aiConnection = { active_connections: 0 };
+  assert.equal(state.next_step.id, "ai");
+  assert.equal(state.tab, "payments", "late data does not move a linked step");
+  assert.deepEqual(plain(replaces), [], "loading never rewrites the URL");
+
+  state.openStep("domain");
+  assert.deepEqual(plain(replaces), [
+    { query: { dashboard: "setup" }, hash: "#domain" },
+  ]);
+  state.openStep("domain");
+  assert.equal(replaces.length, 1, "the open step is not written twice");
+  state.openStep("learning");
+  assert.equal(state.$route.hash, "#learning", "guides have their own link");
+
+  state.$route = { ...state.$route, hash: "#shipping" };
+  assert.equal(state.tab, "shipping", "an edited hash opens that step");
+  state.$route = { ...state.$route, hash: "#nope" };
+  assert.equal(state.tab, "shipping", "unknown hashes are ignored");
+
+  const unknown = harness(t, { hash: "#nope" });
+  assert.equal(unknown.state.tab, "policies", "an unknown hash shows the next step");
+  unknown.state.aiConnection = { active_connections: 0 };
+  assert.equal(unknown.state.tab, "ai", "and keeps following it");
 });
 
 test("manual marks complete a step, persist per shop and survive blocked storage", (t) => {

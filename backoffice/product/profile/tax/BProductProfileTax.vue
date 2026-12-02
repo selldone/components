@@ -178,7 +178,7 @@
         </section>
         <div v-if="isSubscription" class="sd-modern-notice b-product-profile-tax__subscription"><b-product-edit-info-icon class="sd-modern-notice__icon" name="Info" :size="16" /><div class="sd-modern-notice__content" v-html="$t('product_tax_profile.dialog.subscription_tips')" /></div>
       </v-card-text>
-      <footer class="b-product-profile-tax__footer">
+      <footer class="b-product-profile-tax__footer sd-modern-fullscreen-dialog-actions">
         <p><b-product-edit-info-icon name="Info" :size="15" /><span>{{ t('save_scope') }}</span></p>
         <div class="b-product-profile-tax__actions">
           <v-btn class="sd-modern-button" variant="outlined" @click="closeTaxDialog">{{ $t('global.actions.cancel') }}</v-btn>

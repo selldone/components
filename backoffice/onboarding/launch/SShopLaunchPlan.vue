@@ -1407,17 +1407,33 @@ export default {
       handler() {
         this.loadMarks();
         this.resetCopy();
-        this.follow_next = true;
-        this.tab = this.next_step?.id || "ai";
+        this.selectFirstStep();
       },
     },
     "next_step.id"(id) {
       if (this.follow_next && id) this.tab = id;
     },
+    // An edited address or an in-app link to `#payments` opens that step.
+    "$route.hash"() {
+      const id = this.hashStep();
+      if (!id || id === this.tab) return;
+      this.follow_next = false;
+      this.tab = id;
+      this.resetCopy();
+    },
   },
   created() {
     this.loadMarks();
-    this.tab = this.next_step?.id || "ai";
+    this.selectFirstStep();
+  },
+  mounted() {
+    // A shared link lands on its step, not on the hero above it.
+    if (this.hashStep())
+      this.$nextTick(() =>
+        (this.$refs.detail as HTMLElement | undefined)?.scrollIntoView?.({
+          block: "nearest",
+        }),
+      );
   },
   beforeUnmount() {
     this.disposed = true;
@@ -1484,10 +1500,27 @@ export default {
         this.copy_state === "copied" && this.copy_key === where + ":" + step.id
       );
     },
+    // The URL hash names the open step (`?dashboard=setup#payments`) so a step can be shared or bookmarked.
+    hashStep() {
+      const id = (this.$route?.hash || "").slice(1);
+      return STAGES.some((stage) => stage.steps.includes(id)) ||
+        this.extras.some((extra) => extra.id === id)
+        ? id
+        : null;
+    },
+    selectFirstStep() {
+      const id = this.hashStep();
+      // Without a step in the URL, keep following the next step as late data arrives.
+      this.follow_next = !id;
+      this.tab = id || this.next_step?.id || "ai";
+    },
     openStep(id: string) {
       this.follow_next = false;
       this.tab = id;
       this.resetCopy();
+      // Replace, not push: Back should leave the dashboard, not replay every step visited.
+      if (this.$route && this.$route.hash !== "#" + id)
+        this.$router.replace({ query: this.$route.query, hash: "#" + id });
       this.$nextTick(() => {
         const detail = this.$refs.detail as HTMLElement | undefined;
         detail?.focus({ preventScroll: true });
@@ -2143,6 +2176,8 @@ $lp-dark: #15171c;
     flex-direction: column;
     gap: 24px;
     padding: 30px 32px 28px;
+    // Room above the step when a `#step` link scrolls to it.
+    scroll-margin-top: 16px;
   }
   &__detail-header {
     display: flex;

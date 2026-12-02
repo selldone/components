@@ -503,7 +503,7 @@
             </div>
           </div>
         </v-card-text>
-        <footer class="b-shop-layout-editor__picker-footer">
+        <footer class="b-shop-layout-editor__picker-footer sd-modern-fullscreen-dialog-actions">
           <v-btn
             class="sd-modern-button sd-modern-button--inline b-shop-layout-editor__reset"
             variant="text"
@@ -1530,6 +1530,8 @@ export default {
   }
   .b-shop-layout-editor__actions {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
     margin-inline-start: auto;
   }

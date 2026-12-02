@@ -2019,8 +2019,6 @@ export default {
     justify-content: space-between;
     gap: 16px;
     padding: 13px 16px;
-    width: 100%;
-    max-width: 690px;
 
     > .sd-modern-button {
       flex: 0 0 auto;
@@ -2028,6 +2026,10 @@ export default {
       min-width: 100px;
       margin: 0;
     }
+  }
+  .sd-modern-form-actions :deep(.widget-buttons:not(.-fixed-bottom)) {
+    width: 100%;
+    max-width: 690px;
   }
 
   :deep(.s--widget-header) {
@@ -2170,13 +2172,15 @@ export default {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      max-width: calc(100vw - 32px);
       gap: 10px;
       padding: 12px;
 
       > .sd-modern-button {
         width: auto !important;
       }
+    }
+    .sd-modern-form-actions :deep(.widget-buttons:not(.-fixed-bottom)) {
+      max-width: calc(100vw - 32px);
     }
     .b-transportation-form__save-copy small {
       display: none;
