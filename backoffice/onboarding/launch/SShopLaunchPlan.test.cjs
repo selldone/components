@@ -76,9 +76,14 @@ function compile(file = filename) {
       if (module === "@selldone/core-js/helper")
         return {
           ShopURLs: {
-            MainShopUrl: (shop) => "https://store.example/" + shop.name,
+            MainShopUrl: (shop) => {
+              const primary = shop.domains?.find((domain) => domain.primary);
+              return primary ? `https://${primary.domain}` : "https://store.example/" + shop.name;
+            },
           },
         };
+      if (module === "./shopLaunchSetup")
+        return evaluate(readFileSync(path.join(__dirname, "shopLaunchSetup.ts"), "utf8"));
       assert.ok(module.endsWith(".vue"), "Unexpected import " + module);
       // __esModule stops the transpiled default-import helper from wrapping the stub twice.
       return { __esModule: true, default: stub(path.basename(module, ".vue")) };
@@ -103,13 +108,25 @@ function compile(file = filename) {
 }
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
+const gateway = (name, type, currency, shop = {}, provider = {}) => ({
+  enable: true,
+  livemode: true,
+  ...shop,
+  gateway: { name, type, currency, enable: true, ...provider },
+});
 const shopFixture = (values = {}) => ({
   id: 42,
   name: "demo",
+  icon: "demo.png",
+  active: true,
+  restriction: "PUBLIC",
   theme: { color_light: "#fff" },
   model: { id: 1 },
-  shop_gateways: [{ gateway: { cod: false, cash: false, dir: false } }],
-  warehouse: { location: { lat: 1 } },
+  catalog_summary: { products: { PHYSICAL: 2 }, categories: 0 },
+  currencies: ["USD"],
+  shop_gateways: [gateway("Stripe", "online", "USD")],
+  warehouse: { location: { lat: 1, lng: 1 }, address: "1 Main Street" },
+  transportations: [{ enable: true, type: "Pickup" }],
   domains: [{ enable: false }],
   layout_summary: { mode: "standard" },
   ...values,
@@ -130,15 +147,17 @@ const richShop = () =>
       { code: "refund_policy", value: { enable: true, days: 14 } },
       { code: "gdpr", value: false },
     ],
+    catalog_summary: { products: { PHYSICAL: 7 }, categories: 3 },
     currencies: ["USD", "EUR"],
     shop_gateways: [
-      { gateway: { name: "Stripe", icon: "stripe.png" } },
-      { gateway: { name: "Stripe", icon: "stripe.png" } },
-      { gateway: { name: "Cash on delivery", icon: "cod.png", cod: true } },
+      gateway("Stripe", "online", "USD", {}, { icon: "stripe.png" }),
+      gateway("Stripe", "online", "EUR", {}, { icon: "stripe.png" }),
+      gateway("Cash on delivery", "cod", "USD", {}, { icon: "cod.png" }),
     ],
     warehouse: {
       title: "Main warehouse",
-      location: { lat: 1 },
+      location: { lat: 1, lng: 1 },
+      address: "1 Main Street",
       city: "Berlin",
       state_code: "BE",
       country: "DE",
@@ -148,7 +167,7 @@ const richShop = () =>
       { enable: false, type: "Pickup" },
     ],
     domains: [
-      { domain: "shop.example", enable: true },
+      { domain: "shop.example", enable: true, approved: true, ssl: true, primary: true },
       { domain: "old.example", enable: false },
     ],
     restriction: "PUBLIC",
@@ -522,11 +541,7 @@ test("the goal is one black pill with one icon holder; Next up is a dark card wi
     1,
   );
   assert.equal(pill.querySelector("strong").textContent, "First sale");
-  assert.match(
-    pill.textContent,
-    /Sales in this period/,
-    "the reached state is announced",
-  );
+  assert.equal(pill.querySelector(".s-launch-plan__check"), null);
   const next = document.querySelector(".s-launch-plan__next");
   assert.ok(next.querySelector(".s-launch-plan__next-primary"));
   assert.equal(
@@ -636,7 +651,7 @@ test("every step has its copy in both languages and prompts never ask for accoun
 test("done signals come from shop data; unknown AI status is not counted as done", (t) => {
   const { state } = harness(t, {
     shop: shopFixture({
-      domains: [{ enable: true }],
+      domains: [{ enable: true, approved: true, ssl: true }],
       layout_summary: { mode: "official" },
     }),
     series: timeSeries({
@@ -659,10 +674,9 @@ test("done signals come from shop data; unknown AI status is not counted as done
     shipping: true,
     policies: false,
     domain: true,
-    test: true,
+    test: false,
     launch: false,
   });
-  assert.equal(state.signals.sales, true);
   assert.equal(state.required_steps.length, 10);
   assert.deepEqual(
     plain(state.steps.filter((step) => step.optional).map((step) => step.id)),
@@ -691,7 +705,8 @@ test("done signals come from shop data; unknown AI status is not counted as done
     shop: shopFixture({
       theme: {},
       model: null,
-      shop_gateways: [{ gateway: { cod: true } }],
+      shop_gateways: [gateway("COD", "cod", "USD")],
+      catalog_summary: { products: {}, categories: 0 },
       warehouse: {},
     }),
     series: timeSeries({}, 0),
@@ -704,7 +719,6 @@ test("done signals come from shop data; unknown AI status is not counted as done
     ),
     ["ai"],
   );
-  assert.equal(empty.state.signals.sales, false);
 });
 
 test("each step's picture, sentence and path read the shop and the time series", (t) => {
@@ -786,30 +800,30 @@ test("each step's picture, sentence and path read the shop and the time series",
   assert.deepEqual(points("catalog"), [
     [
       "Group your products into categories",
-      "3 categories added in this period",
+      "3 categories",
       false,
       "categories",
     ],
   ]);
 
   const payments = view("payments");
-  assert.equal(payments.title, "2 online gateways and 1 other methods");
-  assert.equal(payments.text, "Customers can pay in 2 currencies.");
+  assert.equal(payments.title, "Live online gateways (2) · Other methods (1)");
+  assert.equal(payments.text, "Live checkout methods are enabled in 2 currencies.");
   assert.deepEqual(
     payments.scene.rows.map((row) => row.name),
-    ["Stripe"],
+    ["Stripe", "Cash on delivery"],
     "one logo per provider",
   );
   assert.deepEqual(points("payments"), [
     ["Choose your currencies", "USD, EUR", true, "currencies"],
-    ["Connect an online payment gateway", "2 connected", true, "gateways"],
+    ["Enable a live online payment gateway", "2 live", true, "gateways"],
     ["Add offline payment methods", "1 on", true, null],
   ]);
 
   const shipping = view("shipping");
   assert.equal(
     shipping.title,
-    "Ships from Berlin, BE, DE with 1 delivery methods",
+    "Warehouse in Berlin, BE, DE · Active delivery methods (1)",
   );
   assert.deepEqual(shipping.scene.methods, ["UPS · within 5 days"]);
   assert.deepEqual(points("shipping"), [
@@ -844,9 +858,9 @@ test("each step's picture, sentence and path read the shop and the time series",
 
   assert.equal(view("domain").title, "shop.example");
   assert.deepEqual(points("domain"), [
-    ["Connect your own domain", "1 of 2 enabled", true, "domain"],
+    ["Connect your own domain", "1 of 2 connected", true, "domain"],
   ]);
-  assert.equal(view("test").title, "1,234 checkouts in this period");
+  assert.equal(view("test").title, "Checkout starts this period (1,234)");
   assert.deepEqual(
     points("test").map((point) => point[3]),
     ["open_store", "orders"],
@@ -867,6 +881,7 @@ test("each step's picture, sentence and path read the shop and the time series",
       warehouse: {},
       theme: {},
       currencies: [],
+      catalog_summary: { products: {}, categories: 0 },
     }),
     series: timeSeries({}, 0),
     ai: null,
@@ -882,11 +897,11 @@ test("each step's picture, sentence and path read the shop and the time series",
   bare.state.tab = "shipping";
   assert.equal(bare.state.view.title, "No warehouse address yet");
   bare.state.tab = "products";
-  assert.equal(bare.state.view.title, "No products yet");
+  assert.equal(bare.state.view.title, "No products of your own yet");
   bare.state.tab = "payments";
   assert.equal(
     bare.state.view.text,
-    "Choose at least one currency for your prices.",
+    "No live checkout method is enabled for your store currencies.",
   );
 });
 
@@ -903,6 +918,97 @@ test("the open step follows the next step until the user chooses one", (t) => {
   state.aiConnection = { active_connections: 0 };
   assert.equal(state.next_step.id, "ai");
   assert.equal(state.tab, "domain", "a chosen step stays open");
+});
+
+test("the live catalog and enabled gateways drive the rendered progress", async (t) => {
+  const { state, component } = harness(t, {
+    shop: shopFixture({
+      catalog_summary: null,
+      currencies: ["USD"],
+      shop_gateways: [
+        gateway("Cash", "cash", "USD", { livemode: false }),
+        gateway("COD", "cod", "USD", { enable: false }),
+        gateway("Disabled Stripe", "online", "USD", { enable: false }),
+        gateway("Sandbox Stripe", "online", "USD", { livemode: false }),
+        gateway("Disabled provider", "online", "USD", {}, { enable: false }),
+        gateway("Another currency", "online", "EUR"),
+        { enable: true, livemode: true },
+      ],
+    }),
+    series: timeSeries({ order_physical_checkout: 99 }, 12),
+  });
+  const step = (id) => state.steps.find((item) => item.id === id);
+  state.openStep("products");
+  assert.equal(step("products").complete, null);
+  assert.equal(state.view.title, "Current setup status unavailable");
+  state.shop.catalog_summary = { products: { PHYSICAL: 6, SUBSCRIPTION: 1 }, categories: 2 };
+  state.timeSeries = timeSeries({}, 0);
+  assert.equal(step("products").complete, true);
+  assert.equal(state.view.title, "7 products");
+  state.shop.catalog_summary = null;
+  assert.equal(step("products").complete, null);
+
+  state.openStep("payments");
+  assert.equal(step("payments").complete, false);
+  const html = await render(state, component);
+  assert.match(html.querySelector(".s-launch-plan__today").textContent, /Live online gateways \(0\) · Other methods \(1\)/);
+  assert.deepEqual(plain(state.view.scene.rows), []);
+  assert.equal(state.view.nodes[1].done, false);
+  assert.equal(state.view.nodes[2].done, true);
+  state.shop.shop_gateways.push(gateway("Stripe", "online", "USD"));
+  assert.equal(step("payments").complete, true);
+  assert.deepEqual(plain(state.view.scene.rows), [{ name: "Stripe", logo: "" }]);
+  assert.deepEqual(plain(state.pathProgress(state.view)), { done: 2, total: 2 });
+});
+
+test("shipping, domain, test orders and launch use their own completion evidence", (t) => {
+  const { state } = harness(t, {
+    shop: shopFixture({
+      transportations: [{ enable: false, type: "Pickup" }],
+      domains: [
+        { domain: "pending.example", primary: true, enable: true, approved: false, ssl: true },
+        { domain: "no-https.example", enable: true, approved: true, ssl: false },
+        { domain: "broken-https.example", enable: true, approved: true, ssl: true, error: "Unavailable" },
+      ],
+    }),
+    series: timeSeries({ order_physical_checkout: 8 }),
+  });
+  const step = (id) => state.steps.find((item) => item.id === id).complete;
+  assert.equal(step("shipping"), false);
+  state.shop.transportations[0].enable = true;
+  assert.equal(step("shipping"), true);
+  state.shop.model = "marketplace";
+  state.shop.marketplace = { mode: "Direct" };
+  assert.equal(step("shipping"), false);
+  state.shop.transportations[0].marketplace = true;
+  assert.equal(step("shipping"), true);
+  state.shop.warehouse.location.lng = null;
+  assert.equal(step("shipping"), false);
+  state.shop.catalog_summary = { products: { FILE: 2 }, categories: 0 };
+  state.openStep("shipping");
+  assert.equal(step("shipping"), true);
+  assert.equal(state.view.title, "No shipping needed");
+  assert.deepEqual(plain(state.pathProgress(state.view)), { done: 0, total: 0 });
+
+  state.openStep("domain");
+  assert.equal(step("domain"), false);
+  assert.equal(state.view.title, "https://store.example/demo");
+  assert.equal(state.store_url, "https://store.example/demo");
+  state.shop.domains.push({ domain: "external.example", enable: true, approved: true, externally_hosted: true });
+  assert.equal(step("domain"), true);
+  assert.equal(state.view.title, "external.example");
+  assert.equal(state.view.scene.rows[0].label, "https://store.example/demo");
+
+  assert.equal(step("test"), false);
+  state.toggleMark("test");
+  assert.equal(step("test"), true);
+  state.openStep("launch");
+  state.toggleMark("launch");
+  assert.equal(step("launch"), true);
+  assert.equal(state.view.nodes[1].done, false);
+  state.shop.active = false;
+  assert.equal(step("launch"), false);
+  assert.equal(state.view.nodes[0].done, false);
 });
 
 test("the URL hash opens its step, and every step the user picks is written to it", (t) => {

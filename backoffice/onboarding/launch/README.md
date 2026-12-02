@@ -28,11 +28,15 @@ Previous and Next are the same quiet text links at the bottom of a step. On phon
 
 ## Hero
 
-The heading shows the required progress, with the goal beside it: one black pill, a round holder with the sale glyph and its gold accent, then "First sale" (a check appears when the selected period has sales). Below, the five stages sit in equal columns, each with its label and count, its own bar and its step group, so every stage lines up. When the hero is narrower than about 760 px (container query) each stage becomes one row and the step groups share one width. _Next up_ is a compact dark fast track beside the columns, at its natural height: step, stage and time, one white button, a text link to setup packages and an icon button that copies the AI prompt. It wraps below the stages on narrow screens. Approved option B of the canvas's Hero v2 boards.
+The heading shows the required progress beside the First sale goal. Below, the five stages sit in equal columns with their own label, count, bar and step group. When the hero is narrower than about 760 px (container query), each stage becomes one row and the step groups share one width. _Next up_ is a compact dark card with the step, stage and time, one white button, a text link to setup packages and an icon button that copies the AI prompt. It wraps below the stages on narrow screens.
 
 ## Done signals
 
-Automatic checks use data the dashboard already loads: AI connections, business model, theme, the default layout, products, online gateways, warehouse address and enabled domains. Test order and First sale read checkouts and sales in the selected dashboard period. Custom layout, catalog, policies, test order and go live can also be marked done by hand; those marks stay in this browser (`localStorage`, key `shop:{id}-launch-plan`) and never override a server check.
+The product step uses current catalog counts from the shop snapshot, including drafts and excluding identified samples and deleted products. Category counts also come from the current catalog. The dashboard refreshes its shop snapshot when the merchant returns to a visible Setup tab.
+
+Payment completion requires an enabled live online gateway for a shop currency. Enabled offline methods are optional and POS cash stays outside the checkout preview. Shipping uses the warehouse address and an enabled delivery method when products need shipping. A connected custom domain must be enabled and verified, with valid HTTPS for Selldone hosting.
+
+Checkout totals describe activity in the selected period. The merchant confirms their test order after finding it in Orders. Sharing can be confirmed once the shop is active and public. Custom layout, catalog and policies also support manual confirmation. Manual confirmations stay in this browser (`localStorage`, key `shop:{id}-launch-plan`).
 
 ## Visuals
 

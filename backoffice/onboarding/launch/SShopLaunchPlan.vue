@@ -22,33 +22,15 @@
               }}
             </p>
           </div>
-          <div
-            class="s-launch-plan__goal-pill"
-            :title="
-              signals.sales
-                ? $t('onboarding.modern.plan.goal_reached')
-                : undefined
-            "
-          >
+          <div class="s-launch-plan__goal-pill">
             <!-- One round holder: the receipt draws, its gold spark pops, the circle glows once. -->
             <span class="s-launch-plan__goal-icon"
-              ><s-launch-plan-icon glyph="sale" :size="20" draw /><span
-                v-if="signals.sales"
-                class="s-launch-plan__check"
-                aria-hidden="true"
-                ><svg viewBox="0 0 24 24" width="10" height="10">
-                  <path
-                    d="M5.5 12.5l4.2 4.2 8.8-9.2"
-                    pathLength="1"
-                  /></svg></span
-            ></span>
+              ><s-launch-plan-icon glyph="sale" :size="20" draw
+            /></span>
             <span class="d-sr-only"
               >{{ $t("onboarding.modern.plan.goal_label") }}:
             </span>
             <strong>{{ $t("onboarding.modern.plan.goal") }}</strong>
-            <span v-if="signals.sales" class="d-sr-only">{{
-              $t("onboarding.modern.plan.goal_reached")
-            }}</span>
           </div>
         </div>
 
@@ -388,10 +370,11 @@
           <section
             v-if="view"
             class="s-launch-plan__today"
+            :class="{ 's-launch-plan__today--text': !view.scene }"
             :style="{ '--lp-accent': stageColor(selected_step.stage) }"
             :aria-label="stepText(selected_step, 'now')"
           >
-            <div class="s-launch-plan__today-picture">
+            <div v-if="view.scene" class="s-launch-plan__today-picture">
               <s-launch-plan-scene :scene="view.scene" />
             </div>
             <div class="s-launch-plan__today-words">
@@ -399,7 +382,7 @@
                 <i aria-hidden="true" />{{ stepText(selected_step, "now") }}
               </p>
               <h4 dir="auto">{{ view.title }}</h4>
-              <p>{{ view.text }}</p>
+              <p v-if="view.text">{{ view.text }}</p>
             </div>
           </section>
 
@@ -411,7 +394,7 @@
           >
             <div v-if="view" class="s-launch-plan__path-head">
               <h4>{{ $t("onboarding.modern.plan.path_title") }}</h4>
-              <span>{{
+              <span v-if="pathProgress(view).total">{{
                 $t("onboarding.modern.plan.path_progress", pathProgress(view))
               }}</span>
             </div>
@@ -636,6 +619,7 @@ import SLaunchPlanScene from "./SLaunchPlanScene.vue";
 import ShopOnboardingAiTab from "../tabs/ShopOnboardingAiTab.vue";
 import ShopOnboardingMigrationTab from "../tabs/ShopOnboardingMigrationTab.vue";
 import { ShopURLs } from "@selldone/core-js/helper";
+import { getShopLaunchSetup } from "./shopLaunchSetup";
 
 // Stage order drives numbering, the journey track and the rail.
 const STAGES = [
@@ -688,7 +672,10 @@ export default {
       return "shop-launch-plan-" + this.shop.id;
     },
     store_url() {
-      return ShopURLs.MainShopUrl(this.shop);
+      return ShopURLs.MainShopUrl({ ...this.shop, domains: this.setup.domains });
+    },
+    built_in_url() {
+      return ShopURLs.MainShopUrl({ ...this.shop, domains: [] });
     },
     packages_route() {
       return {
@@ -697,46 +684,29 @@ export default {
         query: { dashboard: "setup-packages" },
       };
     },
-    /** Totals from the dashboard time series; checkouts, sales and categories cover the selected period. */
-    counts() {
-      const total = (keys: string[]) =>
-        keys.reduce(
-          (sum, key) => sum + (Number(this.timeSeries?.totalOf?.(key)) || 0),
-          0,
-        );
-      const last = this.timeSeries?.lastDayData?.() || {};
-      const by_kind = Object.fromEntries(
-        PRODUCT_KINDS.map((kind) => [
-          kind,
-          Number(last["total_products_" + kind]) || 0,
-        ]),
-      );
-      return {
-        by_kind,
-        products: PRODUCT_KINDS.reduce((sum, kind) => sum + by_kind[kind], 0),
-        checkouts: total(PRODUCT_KINDS.map((kind) => `order_${kind}_checkout`)),
-        sold: total(PRODUCT_KINDS.map((kind) => `sell_products_${kind}`)),
-        categories_added: total(["categories_add"]),
-      };
+    setup() {
+      return getShopLaunchSetup(this.shop);
     },
-    online_gateways() {
-      return (this.shop.shop_gateways || []).filter(
-        (item) =>
-          item.gateway &&
-          !item.gateway.cod &&
-          !item.gateway.cash &&
-          !item.gateway.dir,
+    theme_colors() {
+      return ["color_light", "color_dark", "color_deep_dark"]
+        .map((key) => this.shop.theme?.[key])
+        .filter(Boolean);
+    },
+    checkout_starts() {
+      if (!this.timeSeries?.totalOf || this.timeSeries.recorded_data === null) return null;
+      return PRODUCT_KINDS.reduce(
+        (sum, kind) => sum + (Number(this.timeSeries.totalOf(`order_${kind}_checkout`)) || 0),
+        0,
       );
     },
-    /** One logo per online provider (Stripe in three currencies shows once). */
-    gateway_icons() {
-      const seen = new Set();
-      return this.online_gateways
-        .map((item) => item.gateway)
-        .filter(
-          (gateway) =>
-            gateway.icon && !seen.has(gateway.icon) && seen.add(gateway.icon),
-        );
+    /** Stripe in several currencies still appears as one provider. */
+    gateway_providers() {
+      const providers = new Map();
+      for (const gateway of this.setup.checkoutGateways) {
+        const name = gateway.name || gateway.code;
+        if (!providers.has(name)) providers.set(name, gateway);
+      }
+      return [...providers.values()];
     },
     layout_summary() {
       const summary = this.shop.layout_summary;
@@ -762,16 +732,16 @@ export default {
             ? connections > 0
             : null,
         model: !!shop.model,
-        brand: !!shop.theme && Object.keys(shop.theme).length > 0,
+        brand: !!shop.icon && this.theme_colors.length > 0,
         layout: !!layout && layout !== "standard",
-        products: this.counts.products > 0,
-        payments: this.online_gateways.length > 0,
-        shipping: !!shop.warehouse?.location,
-        domain: (shop.domains || []).some((domain) => domain.enable),
-        // Period-bound: the dashboard only loads the selected date range.
-        test: this.counts.checkouts > 0,
-        sales: this.counts.sold > 0,
+        products: this.setup.productCount === null ? null : this.setup.productCount > 0,
+        payments: this.setup.onlineGateways.length > 0,
+        shipping: this.setup.shippingReady,
+        domain: this.setup.domains.length > 0,
       };
+    },
+    store_is_public() {
+      return this.shop.active === true && this.shop.restriction === "PUBLIC";
     },
     steps() {
       const params = { shop_id: this.shop.id };
@@ -855,7 +825,7 @@ export default {
           ],
         },
         launch: {
-          manual: true,
+          manual: this.store_is_public,
           links: [
             { key: "visibility", ...to("BPageShopSettingAccess") },
             { key: "discount", ...to("BPageShopIncentivesDiscountCode") },
@@ -933,7 +903,6 @@ export default {
       const step = this.selected_step;
       if (!step) return null;
       const shop = this.shop;
-      const counts = this.counts;
       const t = (key: string, values = {}) =>
         this.$t("onboarding.modern.plan." + key, values);
       const s = (key: string, values = {}) => this.stepText(step, key, values);
@@ -1054,9 +1023,7 @@ export default {
         }
         case "brand": {
           const name = shop.title || shop.name || "";
-          const colors = ["color_light", "color_dark", "color_deep_dark"]
-            .map((key) => shop.theme?.[key])
-            .filter(Boolean);
+          const colors = this.theme_colors;
           return {
             title: name,
             text: s("today"),
@@ -1114,85 +1081,89 @@ export default {
           };
         }
         case "products": {
+          const { catalog, productCount } = this.setup;
           const kinds = PRODUCT_KINDS.filter(
-            (kind) => counts.by_kind[kind] > 0,
+            (kind) => catalog?.products[kind.toUpperCase()] > 0,
           );
-          const count = num(counts.products);
+          const title = productCount === null
+            ? t("now.unavailable")
+            : productCount ? s("today_title", { count: num(productCount) }) : s("today_none_title");
           return {
-            title: counts.products
-              ? s("today_title", { count })
-              : s("today_none_title"),
-            text: s(counts.products ? "today" : "today_none"),
-            scene: {
+            title,
+            text: catalog ? s(productCount ? "today" : "today_none") : "",
+            scene: catalog && {
               type: "shelf",
               items: kinds.slice(0, 4).map((kind) => ({
                 label: kindName(kind),
-                count: num(counts.by_kind[kind]),
+                count: num(catalog.products[kind.toUpperCase()]),
               })),
             },
             nodes: [
               node(
                 "add",
-                counts.products ? s("today_title", { count }) : t("now.none"),
-                counts.products > 0,
+                productCount === 0 ? t("now.none") : title,
+                complete,
                 { link: link("products") },
               ),
             ],
           };
         }
-        case "catalog":
+        case "catalog": {
+          const { catalog, productCount } = this.setup;
           return {
-            title: s("today_title", { count: num(counts.products) }),
+            title: catalog ? s("today_title", { count: num(productCount) }) : t("now.unavailable"),
             text: s("today"),
-            scene: {
+            scene: catalog && {
               type: "flow",
               nodes: [
                 {
-                  label: s("scene_products", { count: num(counts.products) }),
+                  label: s("scene_products", { count: num(productCount) }),
                   glyph: "products",
                   you: true,
                 },
                 {
                   label: t("scene.categories"),
                   glyph: "catalog",
-                  empty: !complete,
+                  empty: catalog.categories === 0,
                 },
               ],
             },
             nodes: [
               node(
                 "group",
-                s("group_state", { count: num(counts.categories_added) }),
+                catalog ? s("group_state", { count: num(catalog.categories) }) : t("now.unavailable"),
                 complete,
                 { link: link("categories") },
               ),
             ],
           };
+        }
         case "payments": {
-          const online = this.online_gateways.length;
-          const offline = (shop.shop_gateways || []).length - online;
+          const online = this.setup.onlineGateways.length;
+          const offline = this.setup.offlineGateways.length;
           const currencies = shop.currencies || [];
-          const shown = this.gateway_icons.slice(0, 3);
+          const checkoutCurrencies = this.setup.checkoutCurrencies;
+          const shown = this.gateway_providers.slice(0, 3);
           return {
             title: s("today_title", {
               online: num(online),
               offline: num(offline),
             }),
-            text: currencies.length
-              ? s("today", { count: num(currencies.length) })
+            text: checkoutCurrencies.length
+              ? s("today", { count: num(checkoutCurrencies.length) })
               : s("today_none"),
             scene: {
               type: "checkout",
               title: t("scene.pay_with"),
-              currencies: list(currencies),
+              currencies: list(checkoutCurrencies),
               rows: shown.map((gateway) => ({
-                name: gateway.name,
-                logo: this.getShopImagePath(gateway.icon),
+                name: gateway.name || gateway.code,
+                logo: gateway.icon ? this.getShopImagePath(gateway.icon) : "",
               })),
               more:
-                this.gateway_icons.length > shown.length
+                this.gateway_providers.length > shown.length
                   ? t("more", {
-                      count: num(this.gateway_icons.length - shown.length),
+                      count: num(this.gateway_providers.length - shown.length),
                     })
                   : "",
             },
@@ -1221,28 +1192,27 @@ export default {
         }
         case "shipping": {
           const warehouse = shop.warehouse;
-          const place = warehouse?.location
+          const { deliveryMethods, noShipping, warehouseReady } = this.setup;
+          const place = warehouseReady
             ? [
                 warehouse.city,
                 warehouse.state_code || warehouse.state,
                 warehouse.country,
               ]
                 .filter(Boolean)
-                .join(", ")
+                .join(", ") || warehouse.address
             : "";
-          const methods = (shop.transportations || [])
-            .filter((item) => item.enable)
-            .map((item) =>
+          const methods = deliveryMethods.map((item) =>
               String(item.title || item.type).replace(/\s*\|\s*/g, " · "),
             );
           return {
-            title: place
+            title: noShipping ? s("today_digital_title") : place
               ? s("today_title", { place, count: num(methods.length) })
               : s("today_none_title"),
-            text: place
+            text: noShipping ? s("today_digital") : place
               ? s("today", { warehouse: warehouse.title || place })
               : s("today_none"),
-            scene: {
+            scene: !noShipping && {
               type: "route",
               from: place ? warehouse.title || place : t("now.not_set"),
               place,
@@ -1255,8 +1225,8 @@ export default {
                 place
                   ? [warehouse.title, place].filter(Boolean).join(" · ")
                   : "",
-                !!warehouse?.location,
-                { link: link("warehouse") },
+                warehouseReady,
+                { link: link("warehouse"), optional: noShipping },
               ),
               node(
                 "delivery",
@@ -1264,7 +1234,7 @@ export default {
                   ? s("state_delivery", { count: num(methods.length) })
                   : t("now.none"),
                 methods.length > 0,
-                { link: link("shipping") },
+                { link: link("shipping"), optional: noShipping },
               ),
             ],
           };
@@ -1317,19 +1287,19 @@ export default {
         }
         case "domain": {
           const domains = shop.domains || [];
-          const enabled = domains.filter((domain) => domain.enable);
+          const connected = this.setup.domains;
           return {
-            title: enabled[0]?.domain || this.store_url,
-            text: s(enabled.length ? "today" : "today_none"),
+            title: connected[0]?.domain || this.built_in_url,
+            text: s(connected.length ? "today" : "today_none"),
             scene: {
               type: "rows",
               title: t("scene.addresses"),
               rows: [
-                { label: this.store_url, value: t("now.on"), on: true },
+                { label: this.built_in_url, value: t("now.on"), on: true },
                 ...domains.slice(0, 3).map((domain) => ({
                   label: domain.domain,
-                  value: t(domain.enable ? "now.on" : "now.off"),
-                  on: !!domain.enable,
+                  value: t(connected.includes(domain) ? "now.on" : "now.off"),
+                  on: connected.includes(domain),
                 })),
               ],
             },
@@ -1338,32 +1308,33 @@ export default {
                 "connect",
                 domains.length
                   ? t("now.domains_count", {
-                      enabled: num(enabled.length),
+                      enabled: num(connected.length),
                       total: num(domains.length),
                     })
                   : t("now.none"),
-                enabled.length > 0,
+                complete,
                 { link: link("domain") },
               ),
             ],
           };
         }
         case "test": {
-          const count = num(counts.checkouts);
+          const known = this.checkout_starts !== null;
+          const count = known ? num(this.checkout_starts) : "";
+          const title = known ? s("today_title", { count }) : t("now.unavailable");
           return {
-            title: s("today_title", { count }),
-            text: s("today"),
-            scene: {
+            title,
+            text: known ? s("today") : "",
+            scene: known && {
               type: "funnel",
               count,
               steps: [
                 { label: t("scene.cart"), glyph: "test" },
                 { label: t("scene.checkout"), glyph: "payments" },
-                { label: t("scene.order"), glyph: "sale" },
               ],
             },
             nodes: [
-              node("order", s("today_title", { count }), complete, {
+              node("order", title, complete, {
                 link: link("open_store"),
               }),
               node("check", s("check_state"), complete, {
@@ -1373,25 +1344,26 @@ export default {
           };
         }
         case "launch": {
-          const visibility = shop.restriction
-            ? this.$t("shop_privacy.nav." + shop.restriction.toLowerCase())
-            : "";
+          const visibility = shop.active === false
+            ? this.$t("global.status.inactive")
+            : shop.restriction
+              ? this.$t("shop_privacy.nav." + shop.restriction.toLowerCase())
+              : "";
           return {
             title: visibility
               ? s("today_title", { visibility })
               : s("today_none_title"),
-            text: s("today", { count: num(counts.sold) }),
+            text: "",
             scene: {
               type: "live",
               url: this.store_url,
               badge: visibility || t("now.not_set"),
-              sold: s("today", { count: num(counts.sold) }),
             },
             nodes: [
-              node("open", visibility, shop.restriction === "PUBLIC", {
+              node("open", visibility, this.store_is_public, {
                 link: link("visibility"),
               }),
-              node("discount", s("discount_state"), complete, {
+              node("discount", s("discount_state"), false, {
                 optional: true,
                 link: link("discount"),
               }),
@@ -1454,10 +1426,11 @@ export default {
       return this.stepText(step, "title");
     },
     pathProgress(view) {
+      const required = view.nodes.filter((point) => !point.optional);
       return (
         view.progress || {
-          done: view.nodes.filter((point) => point.done).length,
-          total: view.nodes.length,
+          done: required.filter((point) => point.done).length,
+          total: required.length,
         }
       );
     },
@@ -1918,11 +1891,6 @@ $lp-dark: #15171c;
     // The receipt draws after the journey nodes appear; one soft glow ends by 2.8 s.
     --lp-draw-delay: 1s;
     animation: s-launch-plan-glow 1.2s 1.6s ease-in-out;
-    .s-launch-plan__check {
-      inset-inline-end: -3px;
-      bottom: -3px;
-      border-color: $lp-dark;
-    }
   }
 
   /* ─── Next up: compact dark fast track, natural height ─── */
@@ -2276,6 +2244,9 @@ $lp-dark: #15171c;
     border-radius: 20px;
     background: rgb(var(--v-theme-surface));
     overflow: hidden;
+    &--text {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   &__today-picture {
     display: grid;

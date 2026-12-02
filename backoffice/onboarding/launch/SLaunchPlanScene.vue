@@ -213,7 +213,6 @@
       <span class="s-launch-scene__hero-block" />
       <span class="s-launch-scene__live">
         <b>{{ scene.badge }}</b>
-        <span>{{ scene.sold }}</span>
       </span>
     </div>
 
