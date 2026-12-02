@@ -17,407 +17,111 @@
     class="s--shop-onboarding"
     :class="{ 's--shop-onboarding--modern text-start': modern }"
   >
-    <section
+    <s-shop-launch-plan
       v-if="modern"
-      class="sd-modern-widget s--shop-onboarding__workspace"
+      :shop="shop"
+      :time-series="timeSeries"
+      :ai-connection="aiConnection"
+      :ai-loading="aiLoading"
+      :ai-error="aiError"
+      @ai-build="(path, event) => $emit('ai-build', path, event)"
+      @refresh-ai="$emit('refresh-ai')"
     >
-      <header class="s--shop-onboarding__intro">
-        <div>
-          <p class="sd-modern-eyebrow">{{ $t("onboarding.modern.eyebrow") }}</p>
-          <h2>{{ $t("onboarding.modern.title") }}</h2>
-          <p class="s--shop-onboarding__subtitle">
-            {{ $t("onboarding.modern.subtitle") }}
-          </p>
-        </div>
-        <v-btn class="sd-modern-button" variant="text" @click="openSetupTab(7)">
-          <v-icon start size="18">help_outline</v-icon
-          >{{ $t("onboarding.modern.setup_guide") }}
-        </v-btn>
-      </header>
-      <div class="s--shop-onboarding__progress-label">
-        <span>{{ $t("onboarding.modern.progress") }}</span>
-        <span>{{
-          $t("admin_shop.dashboard.modern.setup_progress", {
-            completed: completed_steps,
-            total: setup_steps.length,
-          })
-        }}</span>
-      </div>
-      <v-progress-linear
-        :model-value="setup_progress"
-        :aria-label="
-          $t('admin_shop.dashboard.modern.setup_progress', {
-            completed: completed_steps,
-            total: setup_steps.length,
-          })
-        "
-        color="primary"
-        height="4"
-        rounded
-        class="s--shop-onboarding__progress"
-      />
-      <div class="s--shop-onboarding__next">
-        <span
-          ><v-icon
-            icon="subdirectory_arrow_right"
-            size="18"
-            class="flip-rtl"
-            aria-hidden="true"
-          />
-          {{
-            next_setup_step >= 0
-              ? $t("onboarding.modern.next", {
-                  step: $t(setup_steps[next_setup_step].modern_label),
-                })
-              : $t("onboarding.modern.complete")
-          }}
-        </span>
-        <v-btn
-          v-if="next_setup_step >= 0"
-          class="sd-modern-button"
-          color="primary"
-          variant="flat"
-          @click="openSetupTab(setup_steps[next_setup_step].value)"
-        >
-          {{ $t("global.actions.continue") }} ·
-          {{ $t(setup_steps[next_setup_step].modern_label)
-          }}<v-icon end size="18" class="flip-rtl">arrow_forward</v-icon>
-        </v-btn>
-        <v-btn
-          v-else
-          :href="ShopURLs.MainShopUrl(shop)"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="sd-modern-button sd-modern-button--inline"
-          color="primary"
-          variant="text"
-        >
-          {{ $t("onboarding.open_website")
-          }}<v-icon end size="18">north_east</v-icon>
-        </v-btn>
-      </div>
-      <div class="s--shop-onboarding__layout">
-        <nav
-          class="s--shop-onboarding__navigation"
-          :aria-label="$t('onboarding.modern.progress')"
-        >
-          <div class="s--shop-onboarding__steps">
-            <button
-              v-for="(step, index) in setup_steps"
-              :key="step.label"
-              type="button"
-              class="s--shop-onboarding__step text-start"
-              :class="{
-                'is-selected': tab === step.value,
-                'is-complete': step.complete,
-                'is-next': next_setup_step === index,
-              }"
-              :aria-pressed="tab === step.value"
-              :aria-controls="'shop-setup-details-' + shop.id"
-              @click="openSetupTab(step.value)"
-            >
-              <span class="s--shop-onboarding__number"
-                ><v-icon
-                  v-if="step.complete"
-                  icon="check"
-                  size="16"
-                  aria-hidden="true"
-                /><template v-else>{{ index + 1 }}</template></span
+      <template #learning>
+        <div class="s--shop-onboarding__overview">
+          <p>{{ $t("onboarding.modern.overview_description") }}</p>
+          <div class="s--shop-onboarding__resource-row">
+            <div>
+              <strong>{{ $t("onboarding.modern.store_address") }}</strong
+              ><span
+                class="s--shop-onboarding__store-address"
+                dir="ltr"
+                >{{ ShopURLs.MainShopUrl(shop) }}</span
               >
-              <span class="s--shop-onboarding__step-copy">
-                <span class="s--shop-onboarding__step-title">{{
-                  $t(step.modern_label)
-                }}</span>
-                <span class="s--shop-onboarding__step-status">{{
-                  $t(
-                    step.complete === null
-                      ? "onboarding.modern.ai.status_unknown"
-                      : step.complete
-                        ? "global.commons.completed"
-                        : next_setup_step === index
-                          ? "admin_shop.dashboard.modern.setup_next_step"
-                          : "onboarding.modern.to_do",
-                  )
-                }}</span>
-              </span>
-            </button>
+            </div>
+            <v-btn
+              :href="ShopURLs.MainShopUrl(shop)"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="sd-modern-button sd-modern-button--inline"
+              variant="text"
+              color="primary"
+              >{{ $t("onboarding.open_website")
+              }}<v-icon end size="16">north_east</v-icon></v-btn
+            >
           </div>
-          <div class="s--shop-onboarding__extras">
-            <button
-              type="button"
-              class="s--shop-onboarding__extra text-start"
-              :class="{ 'is-selected': tab === 6 }"
-              :aria-pressed="tab === 6"
-              :aria-controls="'shop-setup-details-' + shop.id"
-              @click="openSetupTab(6)"
+          <div class="s--shop-onboarding__resource-row">
+            <div>
+              <strong>{{ $t("onboarding.modern.shop_info") }}</strong
+              ><span>{{
+                $t("onboarding.modern.shop_info_description")
+              }}</span>
+            </div>
+            <v-btn
+              :to="{ name: 'BPageShopSettingInfo' }"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="sd-modern-button sd-modern-button--inline"
+              variant="text"
+              color="primary"
+              >{{ $t("onboarding.modern.shop_settings")
+              }}<v-icon end size="16">north_east</v-icon></v-btn
             >
-              <v-icon icon="sync_alt" size="18" aria-hidden="true" />{{
-                $t("onboarding.migration.title")
-              }}
-            </button>
-            <button
-              type="button"
-              class="s--shop-onboarding__extra text-start"
-              :class="{ 'is-selected': tab === 7 }"
-              :aria-pressed="tab === 7"
-              :aria-controls="'shop-setup-details-' + shop.id"
-              @click="openSetupTab(7)"
-            >
-              <v-icon icon="menu_book" size="18" aria-hidden="true" />{{
-                $t("onboarding.modern.overview")
-              }}
-            </button>
           </div>
-        </nav>
-        <section
-          ref="setup_details"
-          :id="'shop-setup-details-' + shop.id"
-          tabindex="-1"
-          class="s--shop-onboarding__detail"
-          :aria-labelledby="'shop-setup-title-' + shop.id"
-        >
-          <header class="s--shop-onboarding__detail-header">
-            <h3 :id="'shop-setup-title-' + shop.id">{{ active_step_title }}</h3>
-            <span
-              v-if="active_setup_step"
-              class="sd-modern-status sd-modern-status--plain"
+          <div class="s--shop-onboarding__resource-row">
+            <div>
+              <strong>{{ $t("onboarding.modern.handbook") }}</strong
+              ><span>{{
+                $t("onboarding.modern.handbook_description")
+              }}</span>
+            </div>
+            <v-btn
+              href="https://selldone.com/gapi/books/Do-Your-Business-Like-A-Game.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="sd-modern-button sd-modern-button--inline"
+              variant="text"
+              color="primary"
+              >{{ $t("global.actions.download") }} PDF<v-icon
+                end
+                size="16"
+                >north_east</v-icon
+              ></v-btn
             >
-              <span
-                class="sd-modern-status__dot"
-                :class="{
-                  's--shop-onboarding__complete-dot':
-                    active_setup_step.complete,
-                }"
-              />
-              {{
-                $t(
-                  active_setup_step.complete === null
-                    ? "onboarding.modern.ai.status_unknown"
-                    : active_setup_step.complete
-                      ? "global.commons.completed"
-                      : "onboarding.modern.to_do",
-                )
-              }}
-            </span>
-          </header>
-          <v-window
-            v-model="tab"
-            :touch="false"
-            class="s--shop-onboarding__window"
-          >
-            <v-window-item
-              :value="8"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-ai-tab
-                :shop="shop"
-                :connection="aiConnection"
-                :loading="aiLoading"
-                :error="aiError"
-                @refresh="$emit('refresh-ai')"
-            /></v-window-item>
-            <v-window-item
-              :value="0"
-              :transition="false"
-              :reverse-transition="false"
-              ><s-shop-onboarding-customization
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-                @ai-build="(path, event) => $emit('ai-build', path, event)"
-            /></v-window-item>
-            <v-window-item
-              :value="1"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-setup-business-tab
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-            /></v-window-item>
-            <v-window-item
-              :value="2"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-product-tab
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-            /></v-window-item>
-            <v-window-item
-              :value="3"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-shipping-tab
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-            /></v-window-item>
-            <v-window-item
-              :value="4"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-domain-tab
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-            /></v-window-item>
-            <v-window-item
-              :value="5"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-payment-tab
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-            /></v-window-item>
-            <v-window-item
-              :value="6"
-              :transition="false"
-              :reverse-transition="false"
-              ><shop-onboarding-migration-tab
-                :shop="shop"
-                :time-series="timeSeries"
-                modern
-            /></v-window-item>
-            <v-window-item
-              :value="7"
-              :transition="false"
-              :reverse-transition="false"
+          </div>
+          <details class="s--shop-onboarding__learning">
+            <summary>
+              {{ $t("onboarding.modern.video_library")
+              }}<v-icon icon="expand_more" size="18" aria-hidden="true" />
+            </summary>
+            <div
+              v-for="item in contents"
+              :key="item.video"
+              class="s--shop-onboarding__resource-row"
             >
-              <div class="s--shop-onboarding__overview">
-                <p>{{ $t("onboarding.modern.overview_description") }}</p>
-                <div class="s--shop-onboarding__resource-row">
-                  <div>
-                    <strong>{{ $t("onboarding.modern.store_address") }}</strong
-                    ><span
-                      class="s--shop-onboarding__store-address"
-                      dir="ltr"
-                      >{{ ShopURLs.MainShopUrl(shop) }}</span
-                    >
-                  </div>
-                  <v-btn
-                    :href="ShopURLs.MainShopUrl(shop)"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="sd-modern-button sd-modern-button--inline"
-                    variant="text"
-                    color="primary"
-                    >{{ $t("onboarding.open_website")
-                    }}<v-icon end size="16">north_east</v-icon></v-btn
-                  >
-                </div>
-                <div class="s--shop-onboarding__resource-row">
-                  <div>
-                    <strong>{{ $t("onboarding.modern.shop_info") }}</strong
-                    ><span>{{
-                      $t("onboarding.modern.shop_info_description")
-                    }}</span>
-                  </div>
-                  <v-btn
-                    :to="{ name: 'BPageShopSettingInfo' }"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="sd-modern-button sd-modern-button--inline"
-                    variant="text"
-                    color="primary"
-                    >{{ $t("onboarding.modern.shop_settings")
-                    }}<v-icon end size="16">north_east</v-icon></v-btn
-                  >
-                </div>
-                <div class="s--shop-onboarding__resource-row">
-                  <div>
-                    <strong>{{ $t("onboarding.modern.handbook") }}</strong
-                    ><span>{{
-                      $t("onboarding.modern.handbook_description")
-                    }}</span>
-                  </div>
-                  <v-btn
-                    href="https://selldone.com/gapi/books/Do-Your-Business-Like-A-Game.pdf"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="sd-modern-button sd-modern-button--inline"
-                    variant="text"
-                    color="primary"
-                    >{{ $t("global.actions.download") }} PDF<v-icon
-                      end
-                      size="16"
-                      >north_east</v-icon
-                    ></v-btn
-                  >
-                </div>
-                <details class="s--shop-onboarding__learning">
-                  <summary>
-                    {{ $t("onboarding.modern.setup_guide")
-                    }}<v-icon icon="expand_more" size="18" aria-hidden="true" />
-                  </summary>
-                  <div
-                    v-for="step in setup_steps"
-                    :key="step.label"
-                    class="s--shop-onboarding__resource-row"
-                  >
-                    <div>
-                      <strong>{{ $t(step.modern_label) }}</strong
-                      ><span>{{ $t(step.guide) }}</span>
-                    </div>
-                    <v-btn
-                      class="sd-modern-button sd-modern-button--inline"
-                      color="primary"
-                      variant="text"
-                      @click="openSetupTab(step.value)"
-                      >{{ $t("global.actions.open")
-                      }}<v-icon end size="16" class="flip-rtl"
-                        >arrow_forward</v-icon
-                      ></v-btn
-                    >
-                  </div>
-                </details>
-                <details class="s--shop-onboarding__learning">
-                  <summary>
-                    {{ $t("onboarding.modern.video_library")
-                    }}<v-icon icon="expand_more" size="18" aria-hidden="true" />
-                  </summary>
-                  <div
-                    v-for="item in contents"
-                    :key="item.video"
-                    class="s--shop-onboarding__resource-row"
-                  >
-                    <div class="s--shop-onboarding__video-title">
-                      <img
-                        :src="item.image"
-                        alt=""
-                        width="64"
-                        height="36"
-                      /><strong>{{ item.title }}</strong>
-                    </div>
-                    <v-btn
-                      :href="item.video"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="sd-modern-button sd-modern-button--inline"
-                      variant="text"
-                      color="primary"
-                      >{{ $t("global.actions.watch_now")
-                      }}<v-icon end size="16">north_east</v-icon></v-btn
-                    >
-                  </div>
-                </details>
+              <div class="s--shop-onboarding__video-title">
+                <img
+                  :src="item.image"
+                  alt=""
+                  width="64"
+                  height="36"
+                /><strong>{{ item.title }}</strong>
               </div>
-            </v-window-item>
-          </v-window>
-        </section>
-      </div>
-      <footer class="s--shop-onboarding__footer">
-        <span>{{ $t("onboarding.modern.saved_progress") }}</span>
-        <v-btn
-          class="sd-modern-button sd-modern-button--inline"
-          variant="text"
-          @click="dismiss()"
-          >{{ $t("onboarding.modern.back_dashboard")
-          }}<v-icon end size="16" class="flip-rtl">arrow_forward</v-icon></v-btn
-        >
-      </footer>
-    </section>
+              <v-btn
+                :href="item.video"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="sd-modern-button sd-modern-button--inline"
+                variant="text"
+                color="primary"
+                >{{ $t("global.actions.watch_now")
+                }}<v-icon end size="16">north_east</v-icon></v-btn
+              >
+            </div>
+          </details>
+        </div>
+      </template>
+    </s-shop-launch-plan>
     <div v-else class="widget-box -x-large mb-5">
       <u-widget-header
         :add-caption="$t('global.actions.dismiss')"
@@ -745,6 +449,7 @@ import SShopOnboardingCustomization from "../onboarding/customization/SShopOnboa
 import ShopOnboardingSetupBusinessTab from "../onboarding/tabs/ShopOnboardingSetupBusinessTab.vue";
 import ShopOnboardingMigrationTab from "../onboarding/tabs/ShopOnboardingMigrationTab.vue";
 import ShopOnboardingAiTab from "../onboarding/tabs/ShopOnboardingAiTab.vue";
+import SShopLaunchPlan from "./launch/SShopLaunchPlan.vue";
 import UFadeScroll from "../../ui/fade-scroll/UFadeScroll.vue";
 import { ShopURLs } from "@selldone/core-js/helper";
 
@@ -752,6 +457,7 @@ export default {
   name: "SShopOnboarding",
   emits: ["ai-build", "refresh-ai"],
   components: {
+    SShopLaunchPlan,
     ShopOnboardingAiTab,
     UFadeScroll,
     ShopOnboardingMigrationTab,

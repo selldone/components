@@ -52,6 +52,7 @@ const childNames = [
   "ShopOnboardingPaymentTab",
   "ShopOnboardingMigrationTab",
   "ShopOnboardingAiTab",
+  "SShopLaunchPlan",
 ];
 const stockKeys = ["physical", "virtual", "file", "service"];
 const row = (values = {}) => ({
@@ -108,9 +109,10 @@ function load({
       const childName = path.basename(name, ".vue");
       if (!childNames.includes(childName)) {
         assert.equal(childName, "UFadeScroll");
-        return { default: wrapper() };
+        return { __esModule: true, default: wrapper() };
       }
       return {
+        __esModule: true,
         default: Vue.defineComponent({
           name: childName,
           props: {
@@ -122,15 +124,21 @@ function load({
             error: Boolean,
           },
           setup:
-            (props, { attrs }) =>
+            (props, { attrs, slots }) =>
             () => {
               children.push({
                 name: childName,
                 ...props,
+                attrs: { ...attrs },
                 onAiBuild: attrs.onAiBuild,
                 onRefresh: attrs.onRefresh,
               });
-              return Vue.h("div", { "data-editor": childName });
+              // The Launch plan hosts the onboarding's learning resources in a slot.
+              return Vue.h(
+                "div",
+                { "data-editor": childName },
+                slots.learning?.(),
+              );
             },
         }),
       };
@@ -442,8 +450,8 @@ test("Dismiss preserves the shop-local preference and native Dashboard route in 
   }
 });
 
-test("the eight native destinations retain their editors and original data in both modes", async () => {
-  for (const modern of [false, true]) {
+test("the eight native destinations retain their legacy editors and original data", async () => {
+  for (const modern of [false]) {
     for (let tab = 0; tab < 8; tab++) {
       const fixture = await renderFixture({ modern, tab });
       assert.deepEqual(
@@ -460,121 +468,6 @@ test("the eight native destinations retain their editors and original data in bo
       }
     }
   }
-});
-
-test("modern customization forwards the requested AI path and original trigger event", async () => {
-  const fixture = await renderFixture({ modern: true, tab: 0 });
-  const event = { currentTarget: { id: "custom-layout-guide" } };
-  for (const path of ["layout", "custom"])
-    fixture.children[0].onAiBuild(path, event);
-  assert.deepEqual(
-    fixture.emitted.map((args) => args[0]),
-    ["layout", "custom"],
-  );
-  assert.ok(fixture.emitted.every((args) => args[1] === event));
-  const legacy = await renderFixture({ modern: false, tab: 0 });
-  assert.equal(legacy.children[0].onAiBuild, undefined);
-});
-
-test("modern navigation exposes seven real steps plus Migration and Overview with one selected destination", async () => {
-  const shop = readyShop();
-  shop.domains[0].enable = false;
-  const fixture = await renderFixture({
-    shop,
-    aiConnection: { active_connections: 1 },
-  });
-  const steps = [
-    ...fixture.document.querySelectorAll("nav button[aria-controls]"),
-  ];
-  assert.equal(steps.length, 9);
-  assert.equal(
-    steps.filter((button) => button.getAttribute("aria-pressed") === "true")
-      .length,
-    1,
-  );
-  assert.equal(steps[5].getAttribute("aria-pressed"), "true");
-  assert.equal(fixture.progresses[0].modelValue, 86);
-  assert.ok(
-    fixture.document.getElementById(steps[5].getAttribute("aria-controls")),
-  );
-  const complete = await renderFixture({
-    aiConnection: { active_connections: 1 },
-  });
-  assert.equal(complete.progresses[0].modelValue, 100);
-  assert.ok(
-    complete.buttons.some(
-      (button) => button.href === "https://test-shop.example.test",
-    ),
-  );
-});
-
-test("AI completion uses only a real nonnegative active-connection count and keeps unknown distinct", async () => {
-  const shop = readyShop(),
-    daily = row({ total_products_physical: 1 });
-  for (const aiConnection of [
-    null,
-    {},
-    { mcp_url: "https://example.test/mcp/42" },
-    { active_connections: null },
-    { active_connections: "1" },
-    { active_connections: -1 },
-    { active_connections: 1.5 },
-    { active_connections: NaN },
-  ]) {
-    const fixture = optionsFixture({ shop, daily, aiConnection });
-    assert.equal(fixture.state.ai_complete, null);
-    assert.equal(fixture.state.setup_steps.length, 7);
-    assert.equal(fixture.state.completed_steps, 6);
-    assert.equal(fixture.state.setup_progress, 86);
-    assert.equal(fixture.state.tab, 8);
-  }
-  for (const aiLoading of [false, true])
-    for (const aiError of [false, true]) {
-      const known = optionsFixture({
-        shop,
-        daily,
-        aiConnection: { active_connections: 1 },
-        aiLoading,
-        aiError,
-      });
-      assert.equal(
-        known.state.ai_complete,
-        true,
-        "same-scope refresh keeps the last valid projection",
-      );
-      assert.equal(known.state.setup_progress, 100);
-      const missing = optionsFixture({
-        shop,
-        daily,
-        aiConnection: null,
-        aiLoading,
-        aiError,
-      });
-      assert.equal(missing.state.ai_complete, null);
-    }
-  const zero = optionsFixture({
-    shop,
-    daily,
-    aiConnection: { active_connections: 0 },
-  });
-  assert.equal(zero.state.ai_complete, false);
-  assert.equal(zero.state.completed_steps, 6);
-
-  const unknown = await renderFixture({ aiConnection: null, aiLoading: true });
-  assert.ok(
-    unknown.document
-      .querySelector(".s--shop-onboarding__detail-header")
-      .textContent.includes("onboarding.modern.ai.status_unknown"),
-  );
-  const empty = await renderFixture({
-    aiConnection: { active_connections: 0 },
-    tab: 8,
-  });
-  assert.ok(
-    empty.document
-      .querySelector(".s--shop-onboarding__detail-header")
-      .textContent.includes("onboarding.modern.to_do"),
-  );
 });
 
 test("AI is the first modern entry with stable tab values and unchanged legacy setup", async () => {
@@ -602,79 +495,6 @@ test("AI is the first modern entry with stable tab values and unchanged legacy s
   assert.ok(
     !rendered.children.some((child) => child.name === "ShopOnboardingAiTab"),
   );
-});
-
-test("AI receives the bounded current context and refresh emits without manufacturing completion", async () => {
-  const aiConnection = {
-    active_connections: 0,
-    mcp_url: "https://example.test/mcp/42",
-  };
-  const fixture = await renderFixture({
-    aiConnection,
-    aiLoading: true,
-    aiError: true,
-    tab: 8,
-  });
-  const child = fixture.children.find(
-    (item) => item.name === "ShopOnboardingAiTab",
-  );
-  assert.ok(child);
-  assert.equal(Vue.toRaw(child.shop), fixture.shop);
-  assert.equal(Vue.toRaw(child.connection), aiConnection);
-  assert.equal(child.loading, true);
-  assert.equal(child.error, true);
-  child.onRefresh();
-  assert.deepEqual(fixture.refreshes, [true]);
-  assert.equal(fixture.context.completed_steps, 6);
-  assert.equal(aiConnection.active_connections, 0);
-
-  const state = optionsFixture().state;
-  assert.equal(state.tab, 8);
-  state.aiConnection = { active_connections: 1 };
-  assert.equal(state.ai_complete, true);
-  assert.equal(
-    state.tab,
-    8,
-    "loading a connection never moves the user's selected tab",
-  );
-  state.openSetupTab(3);
-  state.aiLoading = true;
-  state.aiError = true;
-  assert.equal(state.tab, 3);
-  assert.equal(state.ai_complete, true);
-  state.aiConnection = null;
-  assert.equal(state.ai_complete, null);
-  assert.equal(state.tab, 3, "scope/reset data does not navigate implicitly");
-});
-
-test("Continue and Overview guide actions navigate by explicit values after AI is prepended", async () => {
-  for (const aiConnection of [null, { active_connections: 1 }]) {
-    const shop = readyShop();
-    shop.domains[0].enable = false;
-    const fixture = await renderFixture({ shop, aiConnection });
-    const button = [
-      ...fixture.document.querySelectorAll("[data-test-action]"),
-    ].find((item) => item.textContent.includes("global.actions.continue"));
-    assert.ok(button);
-    fixture.buttons[Number(button.getAttribute("data-test-action"))].onClick();
-    assert.equal(fixture.context.tab, aiConnection ? 4 : 8);
-  }
-  const overview = await renderFixture({ tab: 7 });
-  for (const [label, value] of [
-    ["onboarding.modern.step_ai", 8],
-    ["onboarding.modern.step_customize", 0],
-    ["onboarding.modern.step_domain", 4],
-  ]) {
-    const row = [
-      ...overview.document.querySelectorAll(
-        ".s--shop-onboarding__resource-row",
-      ),
-    ].find((item) => item.querySelector("strong")?.textContent === label);
-    assert.ok(row);
-    const button = row.querySelector("[data-test-action]");
-    overview.buttons[Number(button.getAttribute("data-test-action"))].onClick();
-    assert.equal(overview.context.tab, value);
-  }
 });
 
 test("Overview retains seven direct tutorials, handbook, store and settings destinations", async () => {
@@ -739,6 +559,47 @@ test("Overview retains seven direct tutorials, handbook, store and settings dest
   }
 });
 
+test("modern mode renders the Launch plan with the shop context and forwards its events", async () => {
+  const connection = { active_connections: 1 };
+  const fixture = await renderFixture({
+    modern: true,
+    aiConnection: connection,
+    aiLoading: true,
+  });
+  const plan = fixture.children.find(
+    (child) => child.name === "SShopLaunchPlan",
+  );
+  assert.ok(plan, "modern mode mounts the Launch plan");
+  assert.equal(
+    fixture.children.filter((child) => child.name !== "SShopLaunchPlan").length,
+    0,
+  );
+  assert.equal(Vue.toRaw(plan.shop), fixture.shop);
+  assert.equal(Vue.toRaw(plan.timeSeries), fixture.timeSeries);
+  assert.equal(Vue.toRaw(plan.attrs["ai-connection"]), connection);
+  assert.equal(plan.attrs["ai-loading"], true);
+  const event = { currentTarget: { id: "custom-layout-guide" } };
+  plan.attrs.onAiBuild("layout", event);
+  plan.attrs.onRefreshAi();
+  assert.deepEqual(
+    fixture.emitted.map((args) => args[0]),
+    ["layout"],
+  );
+  assert.equal(fixture.emitted[0][1], event);
+  assert.equal(fixture.refreshes.length, 1);
+  assert.equal(
+    plan.attrs.onDismiss,
+    undefined,
+    "the Setup tab has no back-to-dashboard action",
+  );
+
+  const legacy = await renderFixture({ modern: false });
+  assert.equal(
+    legacy.children.some((child) => child.name === "SShopLaunchPlan"),
+    false,
+  );
+});
+
 test("related sections open in new tabs while native tab operations and legacy links stay in place", async () => {
   const destinations = {
     SetupBusiness: [
@@ -769,10 +630,13 @@ test("related sections open in new tabs while native tab operations and legacy l
       if (module === "vue") return Vue;
       if (/\.(svg|jpg|png)$/.test(module)) return module;
       if (module.includes("CurrencyMixin"))
-        return { default: { methods: { getCurrencyName: (code) => code } } };
-      if (module.includes("SVGs")) return { default: {} };
+        return {
+          __esModule: true,
+          default: { methods: { getCurrencyName: (code) => code } },
+        };
+      if (module.includes("SVGs")) return { __esModule: true, default: {} };
       assert.ok(module.endsWith(".vue"));
-      return { default: loaded.wrapper() };
+      return { __esModule: true, default: loaded.wrapper() };
     };
     const component = evaluate(source.script.content, {
       require: dependency,
@@ -948,6 +812,7 @@ async function domainFixture(options = {}) {
     if (name === "vue") return Vue;
     if (name.includes("NotificationService"))
       return {
+        __esModule: true,
         default: {
           showSuccessAlert() {},
           showErrorAlert() {},
@@ -956,6 +821,7 @@ async function domainFixture(options = {}) {
       };
     if (name.endsWith("/GlobalRules"))
       return {
+        __esModule: true,
         default: {
           ValidateDomain: (value) =>
             typeof value === "string" &&
@@ -975,12 +841,13 @@ async function domainFixture(options = {}) {
       return { ShopPermissionRegions: { SETTINGS: { code: "SETTINGS" } } };
     if (name.endsWith("BDomainAdd.vue"))
       return {
+        __esModule: true,
         default: loadDomainComponent(
           path.join(__dirname, "../domain/add/BDomainAdd.vue"),
           true,
         ),
       };
-    if (name.endsWith(".vue")) return { default: leaf };
+    if (name.endsWith(".vue")) return { __esModule: true, default: leaf };
     if (/\.(svg|png|jpg)$/.test(name)) return "/isolated-asset.svg";
     assert.fail(`Unexpected domain dependency: ${name}`);
   };

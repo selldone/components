@@ -52,16 +52,17 @@ function state(files) {
 }
 const file = (id, size, patch = {}) => ({ id, name: `file-${id}.pdf`, size, ...patch });
 
-test('file storage uses exact product KB values without mutating file data or order', () => {
-  const files = [file(1, 2.75), file(2, 100), file(3, 50, { sample: true })];
+test('file storage adds stored byte counts without mutating files', () => {
+  const files = [file(1, 2711), file(2, 102400), file(3, 51200, { sample: true })];
   const before = JSON.stringify(files);
   const chart = state(files);
-  assert.equal(chart.total, 152750);
+  assert.equal(chart.total, 156311);
   assert.deepEqual(Array.from(chart.storedFiles, value => value.key), ['file-2', 'file-3', 'file-1']);
   assert.equal(chart.slices.reduce((sum, slice) => sum + slice.value, 0), chart.total);
   assert.equal(chart.slices.length, 1);
   assert.equal(chart.slices[0].label, 'PDF');
-  assert.equal(chart.formatBytes(chart.total), numeral(152750).format('0.[0] b'));
+  assert.equal(chart.formatBytes(chart.total), numeral(156311).format('0.[0] ib'));
+  assert.equal(chart.formatBytes(1024), '1 KiB');
   assert.equal(JSON.stringify(files), before);
 });
 
@@ -71,9 +72,9 @@ const distinctFormats = () => formats.map((format, index) => file(index, 100 - i
 test('case-insensitive extensions combine file bytes into format groups', () => {
   const files = [file(1, 25, { name: 'cover.PNG' }), file(2, 15, { name: 'thumb.png' }), file(3, 10, { name: 'guide.pdf' }), file(4, 2, { name: 'README' }), file(5, 1, { name: 'trailing.' })];
   const chart = state(files);
-  assert.deepEqual(Array.from(chart.formatGroups, group => [group.label, group.value]), [['PNG', 40000], ['PDF', 10000], ['Unknown format', 3000]]);
+  assert.deepEqual(Array.from(chart.formatGroups, group => [group.label, group.value]), [['PNG', 40], ['PDF', 10], ['Unknown format', 3]]);
   assert.deepEqual(Array.from(chart.formatGroups[0].members, member => member.label), ['cover.PNG', 'thumb.png']);
-  assert.equal(chart.slices.reduce((sum, slice) => sum + slice.value, 0), 53000);
+  assert.equal(chart.slices.reduce((sum, slice) => sum + slice.value, 0), 53);
 });
 
 test('at most five large formats stay separate and the remainder retains exact file members', () => {
@@ -93,7 +94,7 @@ test('up to six formats keep their own identity even when their byte share is ti
   const grouped = state([png(970), pdf(20), file(3, 10, { name: 'photo.jpg' })]);
   assert.equal(grouped.slices.length, 3);
   assert.deepEqual(Array.from(grouped.slices, slice => slice.label), ['PNG', 'PDF', 'JPG']);
-  assert.equal(grouped.slices[1].value, 20000);
+  assert.equal(grouped.slices[1].value, 20);
   assert.equal(state([png(99), pdf(1)]).slices.length, 2);
   assert.equal(state([png(99), pdf(1)]).slices.some(slice => slice.key === 'other-formats'), false);
   assert.equal(state(distinctFormats().slice(0, 6)).slices.length, 6);
@@ -106,7 +107,7 @@ test('empty, invalid and pending files never fabricate stored bytes or slices', 
   assert.deepEqual(plain(chart.slices), []);
   assert.equal(state([]).total, 0);
   chart.files.push(file(9, 25, { uploading: false }));
-  assert.equal(chart.total, 25000);
+  assert.equal(chart.total, 25);
   assert.equal(chart.slices.length, 1);
 });
 
@@ -201,7 +202,7 @@ test('every format gets a leader callout and exact-value tooltip without a dupli
   }
   const png = tooltipBodies.find(value => text(value).startsWith('PNG'));
   assert.ok(png);
-  assert.match(text(png), new RegExp(numeral(100000).format('0.[0] b').replace('.', '\\.')));
+  assert.match(text(png), new RegExp(numeral(100).format('0.[0] ib').replace('.', '\\.')));
   assert.match(text(png), /file-0\.png/);
 });
 
@@ -220,7 +221,7 @@ test('six uneven formats retain every callout and left-to-right numbers in an RT
   assert.deepEqual(f.all(value => value.props.class === 'b-donut__label').map(text).sort(), formats.slice(0, 6).map(format => format.toUpperCase()).sort());
   assert.equal(f.all(value => value.type === 'polyline').length, 6);
   assert.equal(f.all(value => value.props.class === 'b-donut__value' && text(value) === '<0.1%').length, 5);
-  assert.equal(text(f.all(value => value.props.class === 'b-donut__total')[0]), numeral(100005000).format('0.[0] b'));
+  assert.equal(text(f.all(value => value.props.class === 'b-donut__total')[0]), numeral(100005).format('0.[0] ib'));
 });
 
 test('SVG activators keep teleported tooltip markup in the HTML namespace with real DOM keyboard events', async () => {

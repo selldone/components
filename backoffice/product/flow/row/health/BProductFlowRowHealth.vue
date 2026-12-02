@@ -40,7 +40,7 @@
           {{
             $t("product_flow.health.file_count_msg", {
               files_count: files_count,
-              files_size: numeralFormat(files_size * 1024, "0.[0] ib"),
+              files_size: files_size_bytes == null ? "—" : numeralFormat(files_size_bytes, "0.[0] ib"),
             })
           }}
         </template>
@@ -90,8 +90,9 @@ export default {
     files_count() {
       return this.$product?.files?.length;
     },
-    files_size() {
-      return this.$product?.files?.sumByKey("size");
+    files_size_bytes() {
+      const files = this.$product?.files;
+      return files?.every((file) => file.size != null) ? files.sumByKey("size") : null;
     },
   },
 

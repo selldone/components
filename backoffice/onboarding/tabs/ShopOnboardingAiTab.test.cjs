@@ -587,7 +587,7 @@ test("step 4 shows the custom layout prompt, the free-layout offer and safe exte
   }
   assert.match(
     translator("en")("onboarding.modern.ai.layout_prompt", { shop: "#1" }),
-    /ask me what my business is[\s\S]*deploy the layout to Selldone[\s\S]*assign it to my shop #1/,
+    /ask me what my business is[\s\S]*deploy the layout to Selldone[\s\S]*assign it to my shop #1[\s\S]*ask me for my own domain[\s\S]*DNS records/,
   );
 });
 

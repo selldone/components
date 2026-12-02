@@ -55,7 +55,7 @@ helper('@selldone/core-js/prototypes/ArrayPrototypes.ts');
 const stub = (name, mounted) => ({ name, inheritAttrs: false, props: ['modelValue'], mounted, setup(props, { slots, attrs }) {
   return () => name === 'VDialog' && !props.modelValue ? null : Vue.h(name === 'VBtn' ? 'button' : 'div', attrs, [slots.activator?.({ props: {} }), slots.prepend?.(), slots.default?.(), slots['append-inner']?.(), slots.append?.()]);
 } });
-function load(onUploaderMounted) {
+function load(onUploaderMounted, getFiles) {
   const { descriptor, errors } = parse(readFileSync(componentFile, 'utf8'), { filename: fileURLToPath(componentFile) });
   assert.deepEqual(errors, []);
   const template = compileTemplate({ source: descriptor.template.content, filename: fileURLToPath(componentFile), id: 'real-draggable-files', compilerOptions: { hoistStatic: false } });
@@ -63,7 +63,7 @@ function load(onUploaderMounted) {
   const exports = {};
   const endpoint = new Proxy({}, { get: (_, key) => (...ids) => '/fixture/' + String(key) + '/' + ids.join('/') });
   vm.runInNewContext(transpile(descriptor.script.content + '\n' + template.code), {
-    exports, console, setInterval, clearInterval, FormData, window: { API: endpoint, VAPI: endpoint },
+    exports, console, setInterval, clearInterval, FormData, axios: { get: getFiles }, window: { API: endpoint, VAPI: endpoint },
     require(name) {
       if (name === 'vue') return { ...Vue, defineAsyncComponent: () => sortableModule.default };
       if (name === 'lodash-es') return { throttle };
@@ -83,11 +83,12 @@ function load(onUploaderMounted) {
 
 test('the local sortable list mounts nonempty file rows and lets the custom uploader finish mounting', async t => {
   let uploaderMounts = 0;
-  const failures = [], component = load(() => uploaderMounts++);
+  const failures = [];
   const product = Vue.reactive({ id: 9, shop_id: 3, vendor_id: 4, files: [
     { id: 1, name: 'lesson.mp3', size: 2000, downloads: 3, sample: false, created_at: '2026-11-10 10:00:00', download_at: '2026-11-11 10:00:00' },
     { id: 2, name: 'sample.pdf', size: 1000, downloads: 0, sample: true, created_at: '2026-11-10 10:00:00', download_at: null },
   ] });
+  const component = load(() => uploaderMounts++, async () => ({ data: { files: product.files, capacity: 1024, reserved_bytes: 0 } }));
   const app = Vue.createApp(component, { modern: true, product, shop: { id: 3, capacity: 1024, options: [] } });
   Object.assign(app.config.globalProperties, { $t: key => key, $route: { params: {}, matched: [] }, USER: () => ({ permissions: false }), numeralFormat: value => String(value), $store: { dispatch() {} }, $vuetify: { locale: { isRtl: false } } });
   for (const name of ['VIcon', 'VBtn', 'VTooltip', 'VRow', 'VCol', 'VListSubheader', 'VListItem', 'VListItemTitle', 'VListItemSubtitle', 'VListItemAction', 'VAvatar', 'VChip', 'VExpandTransition', 'VExpansionPanels', 'VExpansionPanel', 'VExpansionPanelTitle', 'VExpansionPanelText', 'VProgressLinear', 'VList', 'VMenu', 'VContainer', 'VDialog', 'VCard', 'VCardText', 'VCardTitle', 'VCardActions', 'VTextField', 'VLocaleProvider', 'VRadioGroup', 'VRadio', 'UWidgetHeader', 'ULoadingProgress']) app.component(name, stub(name));
@@ -95,6 +96,7 @@ test('the local sortable list mounts nonempty file rows and lets the custom uplo
   app.config.warnHandler = warning => failures.push(warning);
   t.after(() => { app.unmount(); assert.deepEqual(failures, []); });
   const manager = app.mount('#files');
+  await new Promise(resolve => setImmediate(resolve));
   await Vue.nextTick();
   const assertRows = ids => {
     const list = document.querySelector('ul.b-product-files__list');

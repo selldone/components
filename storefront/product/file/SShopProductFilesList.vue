@@ -85,7 +85,7 @@
 
       <v-list-item-action style="flex-basis: 50px">
         <div class="text-center english-field text-subtitle-2" dir="ltr">
-          {{ numeralFormat(file.size * 1024, "0.[0] b") }}
+          {{ file.size == null ? "—" : numeralFormat(file.size, "0.[0] ib") }}
         </div>
 
         <v-btn

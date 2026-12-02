@@ -61,17 +61,12 @@ export default {
     storedFiles() {
       return this.files
         .filter(
-          (file) =>
-            file &&
-            !file.uploading &&
-            Number.isFinite(file.size) &&
-            file.size > 0 &&
-            Number.isFinite(file.size * 1000),
+          (file) => file && !file.uploading && Number.isSafeInteger(file.size) && file.size > 0,
         )
         .map((file, index) => ({
           key: `file-${file.id ?? index}`,
           label: String(file.name ?? ""),
-          value: file.size * 1000,
+          value: file.size,
         }))
         .sort((a, b) => b.value - a.value);
     },
@@ -127,7 +122,7 @@ export default {
   },
   methods: {
     formatBytes(value) {
-      return numeral(value).format("0.[0] b");
+      return numeral(value).format("0.[0] ib");
     },
   },
 };

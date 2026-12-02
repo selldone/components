@@ -103,9 +103,9 @@ const settle = async () => { await Vue.nextTick(); await setImmediate(); await V
 test('native uploader retains multiple files, capacity bounds and the completion refresh', async () => {
   const f = fixture({ modern: false });
   assert.equal(f.component.props.modern.default, false);
-  assert.equal(f.state.max_file_size_mb, 2000);
-  assert.equal(f.state.max_total_files_mb, 300000);
-  assert.equal(f.state.free_capacity_mb, 299999);
+  assert.equal(f.state.max_file_size_bytes, 2000 * 1024 * 1024);
+  assert.equal(f.state.max_total_files_bytes, 300000 * 1024 * 1024);
+  assert.equal(f.state.available_bytes, 300000 * 1024 * 1024 - 1024);
   f.state.fetchFiles = () => f.requests.push({ method: 'refresh' });
   f.state.handleProcessFile(null, {});
   f.state.handleProcessFile(new Error('fixture failed'), {});
@@ -192,12 +192,12 @@ test('rename retains the original extension and closes only after successful per
   assert.equal(f.state.files[0].name, 'new-name.mp3');
 });
 
-test('sample access honors the 50 MB boundary and retains the draft after failure', async () => {
+test('sample access honors the 50 MiB boundary and retains the draft after failure', async () => {
   const f = fixture(), file = f.state.files[0];
-  file.size = 50 * 1024 + 1;
+  file.size = 50 * 1024 * 1024 + 1;
   assert.equal(await f.state.setSample(file, true), false);
   assert.equal(f.requests.length, 0);
-  file.size = 50 * 1024;
+  file.size = 50 * 1024 * 1024;
   f.state.editAccess(file); f.state.access_sample = true;
   const failed = f.state.saveAccess();
   assert.deepEqual(plain(f.requests[0].payload), { sample: true });
@@ -279,12 +279,13 @@ for (const vendor of [false, true]) test(`modern ${vendor ? 'vendor' : 'shop'} a
   assert.match(request.url, new RegExp(`/fixture/${vendor ? 'vendor/GET_MY_VENDOR_PRODUCT_FILE_UPLOAD_URL/4' : 'shop/GET_PRODUCT_FILE_UPLOAD_URL/3'}/9$`));
   assert.equal(request.payload.signal, controller.signal);
   assert.deepEqual(plain(request.payload.params), { content_id: 77, filename: 'new.pdf', size: 2048 });
-  const reserved = { id: 3, name: 'new.pdf', size: 2, uploading: true };
-  const descriptor = { success: true, capacity: 2048, file_item: reserved };
+  const reserved = { id: 3, name: 'new.pdf', size: null, uploading: true };
+  const descriptor = { success: true, capacity: 2048, reserved_bytes: 4096, file_item: reserved };
   request.resolve(descriptor);
   assert.equal(await pending, descriptor);
   await settle();
   assert.equal(f.state.shop.capacity, 2048);
+  assert.equal(f.state.reserved_upload_bytes, 4096);
   assert.equal(f.state.content.files.at(-1), reserved);
   assert.equal(f.state.product.files.length, 2);
   assert.equal(f.state.busy_request, false);
@@ -299,14 +300,45 @@ test('concurrent reservations keep both files, request locks and the latest capa
   const f = fixture(), signal = new AbortController().signal;
   const first = f.state.authorizeModernUpload({ name: 'first.pdf', size: 1024 }, signal);
   const second = f.state.authorizeModernUpload({ name: 'second.pdf', size: 1024 }, signal);
-  f.requests[1].resolve({ success: true, capacity: 4096, file_item: { id: 4, name: 'second.pdf', uploading: true } });
+  f.requests[1].resolve({ success: true, capacity: 4096, reserved_bytes: 2048, file_item: { id: 4, name: 'second.pdf', uploading: true } });
   await second;
   assert.equal(f.state.busy_request, true);
-  f.requests[0].resolve({ success: true, capacity: 3072, file_item: { id: 3, name: 'first.pdf', uploading: true } });
+  f.requests[0].resolve({ success: true, capacity: 3072, reserved_bytes: 1024, file_item: { id: 3, name: 'first.pdf', uploading: true } });
   await first;
+  await settle();
   assert.equal(f.state.busy_request, false);
   assert.equal(f.state.shop.capacity, 4096);
+  assert.equal(f.state.reserved_upload_bytes, 2048);
   assert.deepEqual(f.state.files.map(file => file.id), [1, 2, 4, 3]);
+  assert.equal(f.requests.length, 3);
+  assert.match(f.requests[2].url, /GET_PRODUCT_FILES\/3\/9$/);
+  f.requests[2].resolve({ capacity: 3000, reserved_bytes: 1024, files: f.state.files });
+  await settle();
+  assert.equal(f.state.shop.capacity, 3000);
+  assert.equal(f.state.reserved_upload_bytes, 1024);
+});
+
+test('an earlier file read cannot replace an upload reservation or its byte totals', async () => {
+  const f = fixture({ modern: false });
+  const initialRead = f.state.fetchFilesNow({ quiet: true });
+  const reservation = f.state.getUploadUrl('new.pdf', 1025);
+  const pending = { id: 3, name: 'new.pdf', size: null, uploading: true };
+  f.requests[1].resolve({ success: true, capacity: 2049, reserved_bytes: 1025, file_item: pending });
+  await reservation;
+
+  f.requests[0].resolve({ files: records(), capacity: 1024, reserved_bytes: 0 });
+  assert.equal(await initialRead, undefined);
+  assert.equal(f.state.shop.capacity, 2049);
+  assert.equal(f.state.reserved_upload_bytes, 1025);
+  assert.equal(f.state.files.at(-1), pending);
+
+  const currentRead = f.state.fetchFilesNow({ quiet: true });
+  const completed = { ...pending, uploading: false, size: 1025 };
+  f.requests[2].resolve({ files: [completed], capacity: 3074, reserved_bytes: 0 });
+  await currentRead;
+  assert.equal(f.state.shop.capacity, 3074);
+  assert.equal(f.state.reserved_upload_bytes, 0);
+  assert.deepEqual(f.state.files, [completed]);
 });
 
 for (const changed of ['product', 'shop', 'content', 'aborted']) test(`modern upload authorization discards a response after ${changed} changes`, async () => {
@@ -682,7 +714,11 @@ async function rendered(t, patch = {}) {
   for (const name of ['VIcon', 'VBtn', 'VTooltip', 'VRow', 'VCol', 'VListSubheader', 'VListItem', 'VListItemTitle', 'VListItemSubtitle', 'VListItemAction', 'VAvatar', 'VChip', 'VExpandTransition', 'VExpansionPanels', 'VExpansionPanel', 'VExpansionPanelTitle', 'VExpansionPanelText', 'VProgressLinear', 'VList', 'VMenu', 'VContainer', 'VDialog', 'VCard', 'VCardText', 'VCardTitle', 'VCardActions', 'VTextField', 'VLocaleProvider', 'VRadioGroup', 'VRadio', 'UWidgetHeader', 'ULoadingProgress']) app.component(name, stub(name));
   app.config.warnHandler = warning => failures.push(warning);
   app.config.errorHandler = error => failures.push(error);
-  const root = node('root'); app.mount(root); await settle();
+  const root = node('root'); app.mount(root);
+  const initialRead = f.requests.shift();
+  assert.equal(initialRead.method, 'get');
+  initialRead.resolve({ files: f.state.files, capacity: f.state.shop.capacity, reserved_bytes: 0 });
+  await settle();
   t.after(() => { app.unmount(); f.component.methods.fetchFiles.cancel?.(); assert.deepEqual(failures, []); });
   return { ...f, state, props, root, all: predicate => walk(root, predicate) };
 }
@@ -694,7 +730,7 @@ test('nonempty rows render with their real DateMixin, a scoped custom uploader a
   const uploader = f.all(node => node.type === 'BProductFileUploader')[0];
   assert.equal(f.all(node => node.type === 'FilePond').length, 0);
   assert.equal(uploader.props['max-file-bytes'], 2000 * 1024 * 1024);
-  assert.equal(uploader.props['available-bytes'], 300000 * 1024 * 1024 - f.state.shop.capacity * 1024);
+  assert.equal(uploader.props['available-bytes'], 300000 * 1024 * 1024 - f.state.shop.capacity);
   assert.equal(uploader.props['existing-files'], f.state.files);
   assert.equal(uploader.props.authorize, f.state.authorizeModernUpload);
   assert.equal(uploader.props.confirm, f.state.confirmModernUpload);
@@ -751,11 +787,18 @@ test('legacy uploader retains native FilePond configuration and staff-only trans
   assert.equal(f.all(node => node.type === 'BProductFileUploader').length, 0);
   assert.equal(pond.props['allow-image-preview'], true);
   assert.equal(pond.props['allow-multiple'], true);
-  assert.equal(pond.props.maxFileSize, '2000MB');
-  assert.equal(pond.props.maxTotalFileSize, '299999MB');
+  assert.equal(pond.props.maxFileSize, 2000 * 1024 * 1024);
+  assert.equal(pond.props.maxTotalFileSize, 300000 * 1024 * 1024 - 1024);
+  assert.equal(pond.props['file-size-base'], 1024);
+  assert.equal(pond.props['label-file-size-megabytes'], 'MiB');
   assert.equal(typeof pond.props.server.process, 'function');
   assert.equal(pond.props.onProcessfile, f.state.handleProcessFile);
   assert.equal(f.all(node => node.type === 'VExpansionPanels').length, 0, 'ordinary users cannot see staff transport controls');
+  f.state.shop.capacity = 300000 * 1024 * 1024 - 1025;
+  f.state.reserved_upload_bytes = 24;
+  await settle();
+  assert.equal(f.all(node => node.type === 'FilePond')[0].props.maxFileSize, 1001);
+  assert.equal(f.all(node => node.type === 'FilePond')[0].props.maxTotalFileSize, 1001);
   const staff = await rendered(t, { modern: false, permissions: true });
   assert.equal(staff.all(node => node.type === 'VExpansionPanels').length, 1);
 });

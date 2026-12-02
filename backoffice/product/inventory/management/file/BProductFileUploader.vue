@@ -847,7 +847,7 @@ export default {
       return FileHelper.GetFileExtensionImage(name);
     },
     formatBytes(value) {
-      return numeral(Number.isFinite(value) ? value : 0).format("0.[0] b");
+      return numeral(Number.isFinite(value) ? value : 0).format("0.[0] ib");
     },
     formatTime(seconds) {
       const total = Math.max(0, Math.ceil(seconds));

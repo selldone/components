@@ -53,10 +53,8 @@
           :authorize="authorizeModernUpload"
           :confirm="confirmModernUpload"
           :recover="recoverModernUpload"
-          :max-file-bytes="max_file_size_mb * 1024 * 1024"
-          :available-bytes="
-            Math.max(0, max_total_files_mb * 1024 * 1024 - shop.capacity * 1024)
-          "
+          :max-file-bytes="max_file_size_bytes"
+          :available-bytes="available_bytes"
           :existing-files="files"
           :disabled="file_busy || !!busy_delete"
           @change="updateModernUploads"
@@ -111,16 +109,12 @@
           :allow-multiple="true"
           :allow-image-preview="true"
           :label-idle="upload_label"
-          :maxFileSize="`${
-            max_file_size_mb > free_capacity_mb
-              ? free_capacity_mb
-              : max_file_size_mb
-          }MB`"
-          :maxTotalFileSize="`${
-            max_total_files_mb > free_capacity_mb
-              ? free_capacity_mb
-              : max_total_files_mb
-          }MB`"
+          :maxFileSize="Math.min(max_file_size_bytes, available_bytes)"
+          :maxTotalFileSize="available_bytes"
+          :file-size-base="1024"
+          label-file-size-kilobytes="KiB"
+          label-file-size-megabytes="MiB"
+          label-file-size-gigabytes="GiB"
           :server="server_credential"
           check-validity="true"
           class="mx-auto pointer-pointer max-width-field-large dens-filepound -dashed -drop-area-200"
@@ -137,7 +131,7 @@
                 <u-text-value-box
                   :label="$t('global.commons.speed')"
                   :value="
-                    in_uploading ? numeralFormat(upload_speed, '0 b') : '-'
+                    in_uploading ? numeralFormat(upload_speed, '0 ib') : '-'
                   "
                   class="max-w-300"
                   icon="speed"
@@ -204,14 +198,14 @@
           </div>
           <div class="b-product-files__usage">
             <span dir="ltr">{{
-              numeralFormat(shop.capacity * 1024, "0.[0] b")
+              numeralFormat(used_bytes, "0.[0] ib")
             }}</span>
             <p>
               {{
                 $t("product_file.modern.storage_of", {
                   capacity: numeralFormat(
-                    max_total_files_mb * 1000 * 1000,
-                    "0 b",
+                    max_total_files_bytes,
+                    "0 ib",
                   ),
                 })
               }}
@@ -230,7 +224,7 @@
                 $t("product_file.modern.max_file_size")
               }}</template
               ><span dir="ltr">{{
-                numeralFormat(max_file_size_mb * 1024 * 1024, "0.[0] b")
+                numeralFormat(max_file_size_bytes, "0.[0] ib")
               }}</span></u-text-value-dashed
             >
             <u-text-value-dashed
@@ -245,7 +239,7 @@
               ><template #label>{{
                 $t("product_file.modern.max_sample_size")
               }}</template
-              ><span dir="ltr">50 MB</span></u-text-value-dashed
+              ><span dir="ltr">50 MiB</span></u-text-value-dashed
             >
           </div>
           <b-product-file-storage-chart :files="files" />
@@ -283,17 +277,17 @@
             <v-col class="text-subtitle-2 max-w-300" cols="12" sm="6">
               <u-text-value-box
                 :label="$t('global.commons.capacity')"
-                :value="numeralFormat(max_total_files_mb * 1000 * 1000, '0 b')"
+                :value="numeralFormat(max_total_files_bytes, '0 ib')"
                 icon="storage"
               ></u-text-value-box>
               <u-text-value-box
                 :label="$t('global.commons.usage')"
-                :value="numeralFormat(shop.capacity * 1024, '0.[00] b')"
+                :value="numeralFormat(used_bytes, '0.[00] ib')"
                 icon="donut_small"
               ></u-text-value-box>
               <u-text-value-box
                 :label="$t('global.commons.file_max_size')"
-                :value="numeralFormat(max_file_size_mb * 1000 * 1000, '0 b')"
+                :value="numeralFormat(max_file_size_bytes, '0 ib')"
                 icon="insert_page_break"
               ></u-text-value-box>
               <u-text-value-box
@@ -371,7 +365,7 @@
           <p>
             <strong>{{ $t("product_file.modern.free_sample") }}</strong
             ><span>{{
-              $t("product_file.modern.sample_help", { size: "50 MB" })
+              $t("product_file.modern.sample_help", { size: "50 MiB" })
             }}</span>
           </p>
         </div>
@@ -720,7 +714,7 @@
                     class="sd-modern-list-header b-product-files__mobile-label"
                     >{{ $t("global.commons.size") }}</span
                   ><bdi>{{
-                    numeralFormat(element.size * 1000, "0.[0] b")
+                    element.size == null ? "—" : numeralFormat(element.size, "0.[0] ib")
                   }}</bdi>
                 </div>
                 <div class="b-product-files__actions" role="cell">
@@ -827,7 +821,7 @@
                   <v-btn
                     v-if="!content"
                     :class="{
-                      pen: !element.sample && element.size > 50 * 1024,
+                      pen: !element.sample && isFileTooLargeForSample(element),
                     }"
                     :color="element.sample ? '#009688' : '#673AB7'"
                     :loading="busy_sample === element.id"
@@ -839,7 +833,7 @@
                     @click="setSample(element, !element.sample)"
                   >
                     <v-icon v-if="!element.sample" start
-                      >{{ element.size > 50 * 1024 ? "lock" : "diamond" }}
+                      >{{ isFileTooLargeForSample(element) ? "lock" : "diamond" }}
                     </v-icon>
                     {{
                       element.sample
@@ -916,7 +910,7 @@
                       dir="ltr"
                       style="min-width: 36px"
                     >
-                      {{ numeralFormat(element.size * 1000, "0.[0] b") }}
+                      {{ element.size == null ? "—" : numeralFormat(element.size, "0.[0] ib") }}
                     </div>
 
                     <v-btn
@@ -1090,19 +1084,19 @@
           :false-description="$t('product_file.modern.paid_help')"
           :true-title="$t('product_file.modern.free_sample')"
           :true-description="
-            $t('product_file.modern.sample_help', { size: '50 MB' })
+            $t('product_file.modern.sample_help', { size: '50 MiB' })
           "
           :disabled="!!busy_sample"
         />
         <p
-          v-if="access_sample && access_file?.size > 50 * 1024"
+          v-if="access_sample && isFileTooLargeForSample(access_file)"
           class="sd-modern-notice"
           role="alert"
         >
           <v-icon color="warning" size="18" aria-hidden="true"
             >info_outline</v-icon
           ><span class="sd-modern-notice__content">{{
-            $t("product_file.modern.sample_too_large", { size: "50 MB" })
+            $t("product_file.modern.sample_too_large", { size: "50 MiB" })
           }}</span>
         </p>
         <div class="b-product-files__dialog-actions">
@@ -1117,7 +1111,7 @@
             color="primary"
             variant="elevated"
             prepend-icon="save"
-            :disabled="access_sample && access_file?.size > 50 * 1024"
+            :disabled="access_sample && isFileTooLargeForSample(access_file)"
             :loading="!!busy_sample"
             @click="saveAccess()"
             >{{ $t("global.actions.save") }}</v-btn
@@ -1199,8 +1193,13 @@ export default {
       busy_delete: null,
       busy_request: false,
       upload_url_requests: 0,
+      upload_url_sequence: 0,
+      last_applied_upload_url: 0,
+      reservation_refresh_scope: null,
       busy_fetch: false,
       file_fetch_sequence: 0,
+      file_mutation_sequence: 0,
+      reserved_upload_bytes: 0,
       fetch_error: false,
       rename_dialog: false,
       rename_file: null,
@@ -1257,16 +1256,11 @@ export default {
           const {
             attributes,
             inputs,
-            capacity,
             file_item,
             with_credentials,
             headers,
             direct_file,
           } = sell_res;
-
-          // ――――――――――― Update shop info ―――――――――――
-          this.shop.capacity = capacity;
-          this.AddOrUpdateItemByID(this.files, file_item);
 
           console.style(
             `<b>II. Signed url generated </b><b="color: green;">successfully</b>. Now send file to the <b>${attributes.action}</b>...`,
@@ -1548,19 +1542,25 @@ export default {
     max_downloads() {
       return this.files.map((i) => i.downloads).findMax();
     },
-    free_capacity_mb() {
-      return Math.round(
-        this.max_total_files_mb - this.shop.capacity /*KB*/ / 1024,
+    used_bytes() {
+      return this.shop.capacity ?? 0;
+    },
+    available_bytes() {
+      return Math.max(
+        0,
+        this.max_total_files_bytes - this.used_bytes - this.reserved_upload_bytes,
       );
     },
-    max_file_size_mb() {
-      return Eligible.GetFileUploadLimitMB(this.shop);
+    max_file_size_bytes() {
+      return Eligible.GetFileUploadLimitMB(this.shop) * 1024 * 1024;
     },
-    max_total_files_mb() {
-      return Eligible.GetMaxCapacityMB(this.shop);
+    max_total_files_bytes() {
+      return Eligible.GetMaxCapacityMB(this.shop) * 1024 * 1024;
     },
     usage_percent() {
-      return (100 * this.shop.capacity) / (this.max_total_files_mb * 1000);
+      return this.max_total_files_bytes
+        ? (100 * this.used_bytes) / this.max_total_files_bytes
+        : 0;
     },
 
     in_uploading() {
@@ -1573,6 +1573,9 @@ export default {
   },
 
   watch: {
+    shop(next, previous) {
+      if (next?.id !== previous?.id) this.reserved_upload_bytes = 0;
+    },
     product() {
       this.setFileSort("");
       this.rename_dialog = false;
@@ -1615,31 +1618,25 @@ export default {
     if (this.modern) this.updateModernUploads([]);
   },
 
-  mounted() {},
+  mounted() {
+    this.fetchFilesNow({ quiet: true });
+  },
   methods: {
+    isFileTooLargeForSample(file) {
+      return file?.size > 50 * 1024 * 1024;
+    },
+    updateShopStorage(response) {
+      if (response.capacity != null) this.shop.capacity = response.capacity;
+      if (response.reserved_bytes != null)
+        this.reserved_upload_bytes = response.reserved_bytes;
+    },
     async authorizeModernUpload(file, signal) {
-      const product = this.product;
-      const content = this.content;
-      const shop = this.shop;
       const descriptor = await this.getUploadUrl(file.name, file.size, {
         signal,
         quiet: true,
       });
-      if (
-        signal.aborted ||
-        product !== this.product ||
-        content !== this.content ||
-        shop !== this.shop
-      )
-        throw new Error("Upload scope changed");
       if (!descriptor?.success || !descriptor.file_item)
         throw new Error("Upload authorization failed");
-      // Concurrent reservations can finish out of order; an older response must not lower usage.
-      shop.capacity = Math.max(shop.capacity, descriptor.capacity);
-      this.AddOrUpdateItemByID(
-        content ? content.files : product.files,
-        descriptor.file_item,
-      );
       return descriptor;
     },
     async confirmModernUpload(file, signal) {
@@ -1798,9 +1795,13 @@ export default {
     },
 
     getUploadUrl(filename, size, { signal, quiet = false } = {}) {
+      const { shop, product, content } = this;
+      const sequence = ++this.upload_url_sequence;
       return new Promise((resolve, reject) => {
         this.upload_url_requests++;
         this.busy_request = true;
+        if (this.upload_url_requests > 1)
+          this.reservation_refresh_scope = { shop, product, content };
 
         axios
           .get(
@@ -1825,7 +1826,22 @@ export default {
             },
           )
           .then(({ data }) => {
-            if (!data.error) {
+            if (
+              signal?.aborted ||
+              shop !== this.shop ||
+              product !== this.product ||
+              content !== this.content
+            ) {
+              reject(new Error("Upload scope changed"));
+            } else if (!data.error) {
+              if (data.success && data.file_item) {
+                this.file_mutation_sequence++;
+                if (sequence > this.last_applied_upload_url) {
+                  this.last_applied_upload_url = sequence;
+                  this.updateShopStorage(data);
+                }
+                this.AddOrUpdateItemByID(this.files, data.file_item);
+              }
               resolve(data);
             } else {
               if (!quiet)
@@ -1844,6 +1860,17 @@ export default {
           .finally(() => {
             this.upload_url_requests--;
             this.busy_request = this.upload_url_requests > 0;
+            if (this.busy_request || !this.reservation_refresh_scope) return;
+            const refresh = this.reservation_refresh_scope;
+            this.reservation_refresh_scope = null;
+            if (
+              refresh.shop === this.shop &&
+              refresh.product === this.product &&
+              refresh.content === this.content
+            ) {
+              // Concurrent authorizations may reach the server in a different order.
+              this.fetchFilesNow({ quiet: true });
+            }
           });
       });
     },
@@ -1945,7 +1972,8 @@ export default {
 
                 this.DeleteItemByID(this.files, file.id);
 
-                if (data.capacity != null) this.shop.capacity = data.capacity;
+                this.file_mutation_sequence++;
+                this.updateShopStorage(data);
                 deleted = true;
               } else {
                 NotificationService.showErrorAlert(
@@ -2001,10 +2029,10 @@ export default {
     }, 3000),
     fetchFilesNow({ quiet = false, signal } = {}) {
       const sequence = ++this.file_fetch_sequence;
+      const mutations = this.file_mutation_sequence;
       this.busy_fetch = true;
       this.fetch_error = false;
-      const product = this.product;
-      const content = this.content;
+      const { shop, product, content } = this;
       return axios
         .get(
           this.IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
@@ -2024,10 +2052,18 @@ export default {
           },
         )
         .then(({ data }) => {
-          if (this.product !== product || this.content !== content) return;
+          if (
+            signal?.aborted ||
+            shop !== this.shop ||
+            product !== this.product ||
+            content !== this.content ||
+            mutations !== this.file_mutation_sequence
+          )
+            return;
           if (sequence !== this.file_fetch_sequence)
             return data.error ? undefined : data.files;
           if (!data.error) {
+            this.updateShopStorage(data);
             if (this.content) {
               // 🎗️ Subscription content
               this.content.files = data.files;
@@ -2043,8 +2079,11 @@ export default {
         })
         .catch((error) => {
           if (
-            this.product !== product ||
-            this.content !== content ||
+            signal?.aborted ||
+            shop !== this.shop ||
+            product !== this.product ||
+            content !== this.content ||
+            mutations !== this.file_mutation_sequence ||
             sequence !== this.file_fetch_sequence
           )
             return;
@@ -2151,10 +2190,10 @@ export default {
         this.uploading_array.includes(file.id)
       )
         return Promise.resolve(false);
-      if (sample && file.size > 50 * 1024) {
+      if (sample && this.isFileTooLargeForSample(file)) {
         NotificationService.showErrorAlert(
           null,
-          this.$t("product_file.modern.sample_too_large", { size: "50 MB" }),
+          this.$t("product_file.modern.sample_too_large", { size: "50 MiB" }),
         );
         return Promise.resolve(false);
       }

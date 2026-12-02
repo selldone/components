@@ -110,11 +110,6 @@ export default {
       });
       return out;
     },
-    files_size() {
-      let sum = 0;
-      this.files.forEach((item) => (sum += item.size));
-      return sum * 1024;
-    },
   },
 
   watch: {},
