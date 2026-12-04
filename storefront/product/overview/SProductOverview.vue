@@ -248,7 +248,7 @@
             ></s-product-section-price>
 
             <!-- ▁▁▁▁▁▁ 🞇 Tax + Shipping 🞇 ▁▁▁▁▁▁ -->
-            <s-product-section-tax></s-product-section-tax>
+            <s-product-section-tax :selected-vendor-product="selected_vendor_product"></s-product-section-tax>
 
             <!-- ▁▁▁▁▁▁ 🞇 Cashback Program  🞇 ▁▁▁▁▁▁ -->
             <s-product-section-cashback
@@ -354,10 +354,11 @@
 
     <v-container>
       <basket-item-user-message-form
-        v-if="basket"
+        v-if="basket && corresponding_basket_item"
         :basket="basket"
         :product="$product"
         :variant-id="current_variant ? current_variant.id : null"
+        :basket-item-id="corresponding_basket_item.id"
         class="my-10"
       ></basket-item-user-message-form>
     </v-container>
@@ -532,8 +533,10 @@ export default {
       return this.basket.items.find(
         (item) =>
           item.product_id === this.$product.id &&
-          item.variant_id ===
-            (this.current_variant ? this.current_variant.id : null),
+          item.variant_id === (this.current_variant ? this.current_variant.id : null) &&
+          (this.$product.type !== ProductType.PHYSICAL.code ||
+            !this.selected_vendor_product_id ||
+            item.vendor_product_id === this.selected_vendor_product_id),
       );
     },
 
@@ -824,6 +827,9 @@ export default {
     //―――――――――――――――――――――――― 🟣 Marketplace 🟣 ――――――――――――――――――――――
     //█████████████████████████████████████████████████████████████
     changeVendor() {
+      // A physical vendor change selects a different offer for the next add action.
+      if (this.$product.type === ProductType.PHYSICAL.code) return;
+
       let found = this.corresponding_basket_item;
       // If current variant (product) exist in the basket we send a request to server to update vendor of the item!
       if (found) {
@@ -834,8 +840,12 @@ export default {
     },
 
     assignVendor() {
-      let found = this.corresponding_basket_item;
-      this.selected_vendor_product_id = found ? found.vendor_product_id : null;
+      const found = this.basket?.items?.find((item) =>
+        item.product_id === this.$product.id &&
+        item.variant_id === (this.current_variant?.id ?? null) &&
+        this.vendor_products?.some((vendor) => vendor.id === item.vendor_product_id),
+      );
+      this.selected_vendor_product_id = found?.vendor_product_id ?? null;
 
       // Try assign first vendor:
       if (

@@ -6,6 +6,8 @@ import { parse, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
 import ts from "typescript";
 import * as Vue from "vue";
 import { JSDOM } from "jsdom";
+import chroma from "chroma-js";
+import { debounce, isString } from "lodash-es";
 
 // The real cart template/styles and native array selection run without any application HTTP.
 const calls = [];
@@ -32,6 +34,7 @@ function evaluate(source, require = () => ({})) {
 const readCore = (path) =>
   readFileSync(new URL(`../../../../core-js/${path}`, import.meta.url), "utf8");
 evaluate(readCore("prototypes/ArrayPrototypes.ts"));
+evaluate(readCore("prototypes/StringPrototypes.ts"));
 const Basket = evaluate(
   readCore("models/shop/order/basket/basket.model.ts"),
   (name) => ({ default: name, Product: { ProductType: {} } }),
@@ -48,6 +51,14 @@ const BillingPeriod = evaluate(
 ).default;
 const { OrderTypeCode } = evaluate(readCore("enums/order/OrderTypeCode.ts"));
 const { BusinessModel } = evaluate(readCore("enums/shop/BusinessModel.ts"));
+const productVariants = evaluate(readCore("enums/product/ProductVariants.ts"));
+const colorHelper = evaluate(readCore("helper/color/ColorHelper.ts"), (name) =>
+  name === "chroma-js" ? { default: chroma } : { isString },
+);
+const valuationChoiceImage = evaluate(readFileSync(new URL(
+  "../../../storefront/product/section/valuation/getValuationChoiceImage.ts",
+  import.meta.url,
+), "utf8"));
 
 const leaf = (name) =>
   Vue.defineComponent({
@@ -58,8 +69,16 @@ const leaf = (name) =>
       () => {
         calls.push({ name, attrs });
         if (name === "v-dialog" && !attrs.modelValue) return null;
+        if (name === "v-tooltip") {
+          const id = `fixture-tooltip-${Vue.getCurrentInstance().uid}`;
+          return Vue.h(Vue.Fragment, [
+            slots.activator?.({ props: { "aria-describedby": id } }),
+            Vue.h("span", { id, role: "tooltip" }, slots.default?.()),
+          ]);
+        }
         if (name === "v-data-table") {
-          const headers = attrs["show-select"]
+          const headers = attrs["show-select"] && !attrs.headers.some((header) =>
+            (header.key || header.value) === "data-table-select")
             ? [
                 { key: "data-table-select", value: "data-table-select" },
                 ...attrs.headers,
@@ -125,12 +144,13 @@ const leaf = (name) =>
             ]),
           );
         }
-        const tag =
-          name === "v-btn" ? "button" : name === "RouterLink" ? "a" : "span";
+        const tag = name === "v-btn" ? "button" : name === "RouterLink" ? "a" :
+          name === "v-dialog" ? "div" : "span";
         return Vue.h(
           tag,
           {
             class: attrs.class,
+            role: name === "v-dialog" ? "dialog" : undefined,
             "aria-label": attrs["aria-label"],
             "aria-expanded": attrs["aria-expanded"],
             "aria-pressed": attrs["aria-pressed"],
@@ -147,10 +167,16 @@ const leaf = (name) =>
   });
 function dependency(name) {
   if (name === "vue") return Vue;
+  if (name === "./BOrderCartItemDetails.vue") return { default: CartItemDetails };
+  if (name.endsWith("getValuationChoiceImage")) return valuationChoiceImage;
+  if (name.endsWith("/valuation/SProductSectionValuation.vue")) return { default: ProductValuation };
+  if (name === "lodash-es") return { debounce };
   if (name.includes('NotificationService')) return { default: { showErrorAlert() {}, showLaravelError() {}, showSuccessAlert() {} } };
   if (name.endsWith(".svg")) return { default: name };
   if (name === "@selldone/core-js") return { Basket, BasketItemReturn };
   if (name.includes("ProductType")) return { ProductType };
+  if (name.includes("/ProductVariants")) return productVariants;
+  if (name.includes("/ColorHelper")) return colorHelper;
   if (name.includes("BillingPeriod")) return { default: BillingPeriod };
   if (name.includes("OrderTypeCode")) return { OrderTypeCode };
   if (name.includes("BusinessModel")) return { BusinessModel };
@@ -180,6 +206,8 @@ context.axios = new Proxy(
   { get: () => () => assert.fail("Role cart must not call an HTTP mutation") },
 );
 context.window = {
+  $tm: () => ({ "#123456": "Fixture Blue" }),
+  CDN: { GET_PUBLIC_FILE_PATH: (path) => `/cdn-storage-public/${path}` },
   API: new Proxy(
     {},
     {
@@ -188,34 +216,39 @@ context.window = {
     },
   ),
 };
-const file = new URL("./BOrderCart.vue", import.meta.url);
-const { descriptor, errors } = parse(readFileSync(file, "utf8"), {
-  filename: file.pathname,
-});
-assert.deepEqual(errors, []);
-const template = compileTemplate({
-  source: descriptor.template.content,
-  filename: file.pathname,
-  id: "cart-role-test",
-});
-assert.deepEqual(template.errors, []);
 let css = "";
-for (const block of descriptor.styles) {
-  const result = await compileStyleAsync({
-    source: block.content,
+async function loadCartComponent(name, id) {
+  const file = new URL(name, import.meta.url);
+  const { descriptor, errors } = parse(readFileSync(file, "utf8"), {
     filename: file.pathname,
-    id: "data-v-cart-role-test",
-    scoped: block.scoped,
-    preprocessLang: block.lang,
   });
-  assert.deepEqual(result.errors, []);
-  css += result.code;
+  assert.deepEqual(errors, []);
+  const template = compileTemplate({
+    source: descriptor.template.content,
+    filename: file.pathname,
+    id,
+  });
+  assert.deepEqual(template.errors, []);
+  for (const block of descriptor.styles) {
+    const result = await compileStyleAsync({
+      source: block.content,
+      filename: file.pathname,
+      id,
+      scoped: block.scoped,
+      preprocessLang: block.lang,
+    });
+    assert.deepEqual(result.errors, []);
+    css += result.code;
+  }
+  return {
+    ...evaluate(descriptor.script.content, dependency).default,
+    __scopeId: id,
+    render: evaluate(template.code, dependency).render,
+  };
 }
-const Cart = {
-  ...evaluate(descriptor.script.content, dependency).default,
-  __scopeId: "data-v-cart-role-test",
-  render: evaluate(template.code, dependency).render,
-};
+const ProductValuation = await loadCartComponent("../../../storefront/product/section/valuation/SProductSectionValuation.vue", "data-v-cart-valuation-test");
+const CartItemDetails = await loadCartComponent("./BOrderCartItemDetails.vue", "data-v-cart-item-test");
+const Cart = await loadCartComponent("./BOrderCart.vue", "data-v-cart-role-test");
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>");
 const document = dom.window.document;
 const style = document.createElement("style");
@@ -265,6 +298,7 @@ const fixtures = [
       sku: "VARIANT-SKU",
       mpn: "VARIANT-MPN",
       color: "#123456",
+      style: "Fixture style",
       size: "Large",
     },
     subscription_price: {
@@ -372,6 +406,7 @@ function mount(overrides = {}, data = {}, route = { params: {}, matched: [] }, t
     "v-chip",
     "v-tooltip",
     "v-scale-transition",
+    "v-expand-transition",
     "v-row",
     "v-dialog",
     "v-bottom-sheet",
@@ -384,6 +419,25 @@ function mount(overrides = {}, data = {}, route = { params: {}, matched: [] }, t
     "u-check",
   ])
     app.component(name, leaf(name));
+  app.component("v-checkbox-btn", {
+    props: { modelValue: Boolean, disabled: Boolean },
+    emits: ["update:modelValue"],
+    setup: (props, { attrs, emit }) => () => Vue.h("input", {
+      ...attrs,
+      type: "checkbox",
+      checked: props.modelValue || null,
+      disabled: props.disabled || null,
+      onChange: (event) => emit("update:modelValue", event.target.checked),
+    }),
+  });
+  app.component("v-text-field", {
+    props: { label: String, modelValue: [String, Number, Boolean], readonly: Boolean },
+    setup: (props) => () => Vue.h("input", {
+      "aria-label": props.label,
+      value: props.modelValue,
+      readonly: props.readonly || null,
+    }),
+  });
   app.component("router-link", leaf("RouterLink"));
   Object.assign(app.config.globalProperties, {
     $t: translate || ((key, values = {}) => key + (values.count ? ` ${values.count}` : "")),
@@ -574,16 +628,9 @@ test("custom preferences and booleans remain available through readonly valuatio
   );
   state.showCustomizeDetail(state.items[1]);
   await Vue.nextTick();
-  const valuation = calls.findLast(
-    ({ name }) => name === "SProductSectionValuation",
-  );
-  assert.ok(valuation);
-  assert.equal(valuation.attrs.readonly, "");
-  assert.equal(
-    valuation.attrs.preferences.valuation.text,
-    "Engrave this exact text",
-  );
-  assert.equal(valuation.attrs.product.id, 52);
+  const engraving = mounted.target.querySelector('[role="dialog"] input[aria-label="Engraving"]');
+  assert.equal(engraving?.value, "Engrave this exact text");
+  assert.equal(engraving.readOnly, true);
   mounted.app.unmount();
 });
 
@@ -602,31 +649,177 @@ test("ordinary shop carts retain their existing row behavior and selection initi
   mounted.app.unmount();
 });
 
+test("processing rows keep variations, plan details and valuation in the product disclosure", async () => {
+  const { app, target, instance } = mount({ isRolePanel: false });
+  try {
+    const [productRow, customRow] = target.querySelectorAll("tbody > tr");
+    const [productDetails, customDetails] = [productRow, customRow].map((row) => {
+      const disclosures = row.querySelectorAll("details");
+      assert.equal(disclosures.length, 1, "One native disclosure per compact product row");
+      return disclosures[0];
+    });
+    const productSummary = productDetails.querySelector("summary");
+    const customSummary = customDetails.querySelector("summary");
+    assert.equal(productDetails.open, false);
+    assert.equal(customDetails.open, false);
+    assert.equal(instance.modern_headers.some(({ key }) => key === "variant"), false);
+    assert.match(productSummary.textContent, /Complete product title/);
+    assert.match(customSummary.textContent, /Personalized product/);
+    const codes = (summary) => Array.from(summary.querySelectorAll(".b-order-cart-table-modern__item-codes bdi"),
+      (code) => code.textContent);
+    assert.deepEqual(codes(productSummary), ["VARIANT-SKU", "VARIANT-MPN"]);
+    assert.deepEqual(codes(customSummary), ["CUSTOM-SKU", "CUSTOM-MPN"]);
+    assert.equal(productSummary.querySelector(".b-order-cart-table-modern__valuation-badge"), null);
+    const customized = customSummary.querySelector("button.b-order-cart-table-modern__valuation-badge");
+    assert.ok(customized, "The customized product exposes a keyboard-focusable preview");
+    assert.match(customized.textContent, /basket_item_customized/);
+    assert.notEqual(display(customized), "none");
+    assert.equal(customized.querySelector(".b-order-cart-table-modern__customization-dot").getAttribute("aria-hidden"), "true");
+    const customTooltip = document.getElementById(customized.getAttribute("aria-describedby"));
+    assert.equal(customTooltip.getAttribute("role"), "tooltip");
+    assert.deepEqual(Array.from(customTooltip.querySelectorAll("dt, dd"), (entry) => entry.textContent.trim()), [
+      "Engraving", "Engrave this exact text", "Gift wrap", "global.actions.no",
+    ]);
+    const variant = productRow.querySelector("button.b-order-cart-table-modern__variant-trigger");
+    assert.equal(variant.closest("details"), null);
+    assert.match(variant.getAttribute("aria-label"), /Complete product title/);
+    assert.equal(variant.getAttribute("aria-controls"), productDetails.id);
+    assert.match(variant.textContent, /Fixture Blue.*Fixture style/);
+    const tooltip = productRow.querySelector(".b-order-cart-table-modern__variant-help");
+    assert.match(tooltip.textContent, /global.variants.color.*Fixture Blue/);
+    assert.match(tooltip.textContent, /global.variants.style.*Fixture style/);
+    assert.ok(calls.some(({ name, attrs }) => name === "v-tooltip" &&
+      attrs["open-on-focus"] === "" && attrs["open-delay"] === 120));
+    assert.equal(customRow.querySelector("button.b-order-cart-table-modern__variant-trigger"), null);
+    await click(variant);
+    assert.equal(productDetails.open, true);
+    assert.equal(customDetails.open, false);
+    await click(variant);
+    assert.equal(productDetails.open, false);
+    for (const [details, summary, value] of [
+      [productDetails, productSummary, "Care plan"],
+      [productDetails, productSummary, "Shipping Tax"],
+      [customDetails, customSummary, "Engrave this exact text"],
+    ]) {
+      assert.ok(Array.from(details.children).some((child) => child !== summary && child.textContent.includes(value)));
+      const collapsed = summary.cloneNode(true);
+      collapsed.querySelectorAll('[role="tooltip"]').forEach((tooltip) => tooltip.remove());
+      assert.ok(!collapsed.textContent.includes(value));
+    }
+    const selected = Array.from(instance.getCheckedItems(), ({ id }) => id);
+    customized.click();
+    await Vue.nextTick();
+    assert.equal(customDetails.open, false, "Activating the tooltip leaves the native disclosure closed");
+    await click(customSummary);
+    assert.equal(customDetails.open, true);
+    assert.equal(productDetails.open, false);
+    assert.deepEqual(Array.from(instance.getCheckedItems(), ({ id }) => id), selected);
+    const preferences = Array.from(customDetails.querySelectorAll("button")).find((button) =>
+      button.textContent.includes("process_center.modern.basket_valuation_preferences"),
+    );
+    assert.equal(target.querySelector('[role="dialog"]'), null);
+    await click(preferences);
+    const dialog = target.querySelector('[role="dialog"]');
+    const engraving = dialog?.querySelector('input[aria-label="Engraving"]');
+    assert.equal(engraving?.value, "Engrave this exact text");
+    assert.equal(engraving.readOnly, true);
+    const close = Array.from(dialog.querySelectorAll("button")).find((button) =>
+      button.textContent.includes("global.actions.close"),
+    );
+    await click(close);
+    assert.equal(target.querySelector('[role="dialog"]'), null);
+    await click(customSummary);
+    assert.equal(customDetails.open, false);
+  } finally {
+    app.unmount();
+  }
+});
+
+test("row identity falls back per identifier and customization previews show recorded choices", () => {
+  const [product, custom] = fixtures;
+  const file = "https://example.test/fixture-upload.pdf";
+  const imagePath = (digit) => `shops/1/valuations/1/options/${digit.repeat(64)}.webp`;
+  const wrapImage = imagePath("a");
+  const matteImage = imagePath("b");
+  const customizableProduct = {
+    ...custom.product,
+    valuation: {
+      structure: [
+        custom.product.valuation.structure[0],
+        { name: "enabled", title: "Gift wrap", type: "switch", false_title: "Plain packaging", option_images: { true: imagePath("c"), false: wrapImage } },
+        { name: "quantity", title: "Extra copies", type: "number" },
+        { name: "finishes", title: "Finishes", type: "select", multiple: true, selects: ["Matte", "Satin", "Gloss"], option_images: { Matte: matteImage, Satin: "https://example.test/untrusted.webp", Gloss: imagePath("d") } },
+        { name: "artwork", title: "Artwork", type: "file" },
+        { name: "emptyChoices", title: "Empty choices", type: "select", multiple: true },
+      ],
+    },
+  };
+  const items = [
+    { ...product, variant: { ...product.variant, mpn: " " } },
+    {
+      ...custom, product: customizableProduct,
+      preferences: { valuation: { text: " ", enabled: false, quantity: 0, finishes: ["Matte", "Satin"], artwork: file } },
+    },
+    {
+      ...custom, id: 33, product: customizableProduct,
+      preferences: { valuation: { text: " ", emptyChoices: [], removedField: "stale value" } },
+    },
+  ];
+  const { app, target } = mount({ isRolePanel: false, items });
+  try {
+    const [normal, recorded, stale] = target.querySelectorAll("summary.b-order-cart-table-modern__item-heading");
+    assert.deepEqual(Array.from(normal.querySelectorAll(".b-order-cart-table-modern__item-codes bdi"),
+      (code) => code.textContent), ["VARIANT-SKU", "PRODUCT-MPN"]);
+    const badge = recorded.querySelector(".b-order-cart-table-modern__valuation-badge");
+    const tooltip = document.getElementById(badge.getAttribute("aria-describedby"));
+    assert.ok(tooltip, "The badge describes this item's recorded choices");
+    assert.deepEqual(Array.from(tooltip.querySelectorAll("dt"), (label) => label.textContent.trim()), [
+      "Gift wrap", "Extra copies", "Finishes", "Artwork",
+    ]);
+    const [wrap, copies, finishes, artwork] = Array.from(tooltip.querySelectorAll("dd"), (value) => value.textContent.trim());
+    assert.equal(wrap, "Plain packaging");
+    assert.equal(copies, "0");
+    assert.match(finishes, /Matte.*Satin/);
+    assert.doesNotMatch(finishes, /Gloss/);
+    assert.equal(artwork, "process_center.modern.basket_customization_file");
+    assert.doesNotMatch(tooltip.textContent, /fixture-upload\.pdf/);
+    const choiceImages = Array.from(tooltip.querySelectorAll("img"));
+    assert.deepEqual(choiceImages.map((image) => image.getAttribute("src")), [wrapImage, matteImage].map((path) => `/cdn-storage-public/${path}`));
+    assert.deepEqual(choiceImages.map((image) => image.parentElement.textContent.trim()), ["Plain packaging", "Matte"]);
+    assert.equal(display(choiceImages[0].parentElement), "inline-flex");
+    const detailsImages = Array.from(recorded.closest("details").querySelectorAll(".b-order-cart-item-details__choice img"));
+    assert.deepEqual(detailsImages.map((image) => image.getAttribute("src")), choiceImages.map((image) => image.getAttribute("src")));
+    assert.equal(stale.querySelector(".b-order-cart-table-modern__valuation-badge"), null);
+    assert.equal(stale.querySelector('[role="tooltip"]'), null);
+  } finally {
+    app.unmount();
+  }
+});
+
 const vendorRoute = { params: { vendor_id: 9, vendor_order_id: 90 }, matched: [{ meta: { vendor: true } }] };
 
 test("vendor header captions follow a live locale switch without changing native columns or selection", async () => {
   const locale = Vue.ref('en');
   const captions = {
-    'product.title': ['product_name', 'Product', 'محصول'],
-    variant: ['variant', 'Variant', 'ویژگی'],
-    'product.original': ['warranty', 'Warranty', 'ضمانت'],
-    count: ['count', 'Quantity', 'تعداد'],
-    price: ['price', 'Price', 'قیمت'],
+    'product.title': ['global.basket_list.table.product_name', 'Product', 'محصول'],
+    count: ['process_center.modern.basket_quantity', 'Qty', 'تعداد'],
+    price: ['process_center.modern.basket_vendor_line_total', 'Vendor line total', 'مبلغ ردیف فروشنده'],
+    'data-table-select': ['process_center.modern.fulfillment_availability', 'Availability', 'موجودی'],
   };
   const translate = key => {
-    const caption = Object.values(captions).find(([name]) => key === `global.basket_list.table.${name}`);
+    const caption = Object.values(captions).find(([name]) => key === name);
     return caption ? caption[locale.value === 'fa' ? 2 : 1] : key;
   };
   const mounted = mount({ isRolePanel: false }, {}, vendorRoute, translate);
   try {
-    const columns = Array.from(mounted.instance.modern_headers, ({ value, sortable }) => ({ value, sortable }));
+    const columns = Array.from(mounted.instance.modern_headers, ({ key, sortable }) => ({ key, sortable }));
     const selected = Array.from(mounted.instance.getCheckedItems(), ({ id }) => id);
     const renderedCaption = key => mounted.target.querySelector(`.b-order-cart-role__cell--${key.replace('.', '-')} > .v-data-table__td-title`).textContent;
     for (const [key, [, english]] of Object.entries(captions)) assert.equal(renderedCaption(key), english);
     locale.value = 'fa';
     await Vue.nextTick();
     for (const [key, [, , persian]] of Object.entries(captions)) assert.equal(renderedCaption(key), persian);
-    assert.deepEqual(Array.from(mounted.instance.modern_headers, ({ value, sortable }) => ({ value, sortable })), columns);
+    assert.deepEqual(Array.from(mounted.instance.modern_headers, ({ key, sortable }) => ({ key, sortable })), columns);
     assert.deepEqual(Array.from(mounted.instance.getCheckedItems(), ({ id }) => id), selected);
   } finally {
     mounted.app.unmount();
@@ -641,10 +834,12 @@ test("vendor availability retains zero selections, native metadata and the exact
   assert.match(mounted.target.textContent, /VARIANT-SKU/);
   assert.ok(calls.some(({ name, attrs }) => name === 'u-price' && attrs.amount === fixtures[0].vendor_price && attrs.currency === 'BTC'));
   await Vue.nextTick();
-  const selected = mounted.target.querySelector('[aria-pressed="true"]');
-  await click(selected);
+  const selected = mounted.target.querySelector('input[type="checkbox"]:checked');
+  assert.ok(selected);
+  selected.click();
+  await Vue.nextTick();
   assert.equal(mounted.instance.getCheckedItems().length, 0);
-  assert.ok(calls.some(({ name, attrs }) => name === 'BVendorOrderIcon' && attrs.name === 'circle'));
+  assert.equal(mounted.target.querySelector('input[type="checkbox"]:checked'), null);
   assert.equal(mounted.instance.items[0].vendor_price, fixtures[0].vendor_price);
   mounted.app.unmount();
 });
@@ -652,7 +847,7 @@ test("vendor availability retains zero selections, native metadata and the exact
 test("vendor signed quantity sheet preserves original/final quantities and its bounded VAPI payload", async () => {
   const originalAxios = context.axios, originalWindow = context.window;
   const writes = [];
-  context.window = { VAPI: { PUT_MY_VENDOR_ORDER_ITEM_SET_COUNT_ADJUSTMENT: (...ids) => `/test/vendors/${ids.join('/')}/quantity` } };
+  context.window = { ...originalWindow, VAPI: { PUT_MY_VENDOR_ORDER_ITEM_SET_COUNT_ADJUSTMENT: (...ids) => `/test/vendors/${ids.join('/')}/quantity` } };
   context.axios = { put: (url, body) => { writes.push({ url, body }); return Promise.resolve({ data: { item: { count_adjustment: body.count_adjustment } } }); } };
   const mounted = mount({ isRolePanel: false }, {}, vendorRoute);
   try {
@@ -693,11 +888,7 @@ test("vendor readonly, rejected, unpaid and sent states keep quantity writes una
     mounted.instance.setCountAdjustment();
     assert.equal(mounted.instance.count_adjustment_dialog, false);
     assert.equal(mounted.instance.busy_set_count_adjustment, false);
-    if (change.readonly) {
-      const initial = mounted.instance.getCheckedItems().length;
-      await click(mounted.target.querySelector('[aria-pressed]'));
-      assert.equal(mounted.instance.getCheckedItems().length, initial);
-    }
+    assert.equal(mounted.target.querySelector('input[type="checkbox"]'), null);
     mounted.app.unmount();
   }
 });

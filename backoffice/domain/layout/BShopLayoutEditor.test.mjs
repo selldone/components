@@ -245,6 +245,7 @@ async function fixture(t, settings = {}) {
       GET_SHOP_LAYOUT_OPTIONS: (id) => `/shops/${id}/layout/options`,
       GET_DOMAIN_LAYOUT_OPTIONS: (id, key) =>
         `/shops/${id}/domains/${key}/layout/options`,
+      POST_REDEEM_SHOP_LAYOUT_CODE: (id) => `/shops/${id}/layout/share-code`,
       POST_SET_SHOP_LAYOUT: (id) => `/shops/${id}/layout`,
       POST_SET_DOMAIN_LAYOUT: (id, key) => `/shops/${id}/domains/${key}/layout`,
     },
@@ -353,6 +354,7 @@ async function fixture(t, settings = {}) {
           },
         },
       },
+      AbortController,
       axios: { get: response(calls.reads), post: response(calls.writes) },
     });
     vm.runInContext(`(() => { ${transpile(script.content)} })()`, context);
@@ -398,6 +400,7 @@ async function fixture(t, settings = {}) {
     "VCard",
     "VCardTitle",
     "VCardText",
+    "VForm",
     "VProgressLinear",
     "VSelect",
     "VTabs",
@@ -418,6 +421,9 @@ async function fixture(t, settings = {}) {
   );
   app.config.globalProperties.$route = route;
   app.config.globalProperties.$router = {
+    resolve: ({ query }) => ({
+      href: `?${new URLSearchParams(Object.entries(query).filter(([, value]) => value != null))}`,
+    }),
     replace: (destination) => {
       calls.routes.push(destination);
       route.query = destination.query;
@@ -507,6 +513,78 @@ test("initial read is bounded to the current scope and never saves a default imp
   assert.equal(f.state.canSave, false);
   assert.match(f.rendered(), /Default storefront layout/);
   assert.match(f.rendered(), /Selldone standard/);
+});
+
+const shareCode = "039b841a-a563-42a4-be12-184513afcf28";
+const sharedLayout = { id: 76, name: "Shared Spruce", package: "spruce.shared" };
+
+test("a layout share code in either picker adds, selects, and saves without reusing the code", async (t) => {
+  for (const domainKey of ["default", "local"]) {
+    const f = await fixture(t, { props: { domainKey } });
+    f.state.openPicker();
+    f.state.sourceTab = "private";
+    await settle();
+    const action = f.nodes("VBtn").find((item) => text(item).includes("Use a share code"));
+    assert.ok(action);
+    action.props.onClick();
+    await settle();
+    assert.match(f.rendered(), /Enter the code from the layout owner/);
+
+    f.state.shareCode = ` ${shareCode.toUpperCase()} `;
+    const pending = f.state.redeemShareCode();
+    assert.deepEqual(plain(f.calls.writes[0].args.slice(0, 2)), [
+      "/shops/7/layout/share-code",
+      { share_code: shareCode },
+    ]);
+    f.calls.writes[0].resolve({ data: { success: true, shared_layout: sharedLayout } });
+    await pending;
+    await f.resolveRead(1, options({ private_total: 2 }));
+    assert.match(f.rendered(), /Shared Spruce/);
+    assert.equal(f.state.pickerSelection.layout_id, sharedLayout.id);
+    assert.equal(f.state.isDirty, false);
+    assert.equal(f.state.shareCode, "");
+
+    f.state.confirmPicker();
+    assert.equal(f.state.isDirty, true);
+    assert.equal(f.calls.writes.length, 1);
+    assert.doesNotMatch(f.state.previewLink, /share_code|039b841a/);
+    const save = f.state.save();
+    assert.deepEqual(plain(f.calls.writes[1].args), [
+      domainKey === "default" ? "/shops/7/layout" : "/shops/7/domains/local/layout",
+      { mode: "private", layout_id: sharedLayout.id, layout_version: null },
+    ]);
+    f.calls.writes[1].resolve({
+      data: options({
+        selection: { mode: "private", layout_id: sharedLayout.id },
+        layout_summary: { ...standard(), mode: "private", layout_id: sharedLayout.id },
+        private_layouts: [sharedLayout],
+      }),
+    });
+    await save;
+  }
+});
+
+test("invalid layout codes never write and a changed domain discards a pending lookup", async (t) => {
+  const f = await fixture(t);
+  f.state.openPicker();
+  f.state.sourceTab = "private";
+  f.state.shareFormOpen = true;
+  f.state.shareCode = "spruce";
+  await f.state.redeemShareCode();
+  await settle();
+  assert.equal(f.calls.writes.length, 0);
+  assert.equal(f.state.shareError, "Enter the full layout share code.");
+
+  f.state.shareCode = shareCode;
+  const pending = f.state.redeemShareCode();
+  f.props.domainKey = "local";
+  await settle();
+  assert.ok(f.calls.writes[0].args[2].signal.aborted);
+  f.calls.writes[0].resolve({ data: { success: true, shared_layout: sharedLayout } });
+  await pending;
+  assert.equal(f.state.shareCode, "");
+  assert.equal(f.state.addedSharedLayout, null);
+  assert.equal(f.calls.notices.length, 0);
 });
 
 test("picker selection stays local, Cancel preserves the assignment and Select requires explicit Save", async (t) => {

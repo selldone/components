@@ -18,7 +18,7 @@
   <div :class="{ 'sd-modern-content b-order-chat-modern': modern, 'b-order-chat-modern--dialog': isConversationDialog }">
     <template v-if="modern">
       <header v-if="isConversationDialog" class="b-order-chat-modern__dialog-header">
-        <span class="b-order-chat-modern__dialog-icon"><v-icon size="20" aria-hidden="true">question_answer</v-icon></span>
+        <span class="b-order-chat-modern__dialog-icon"><b-order-processing-icon name="chat" /></span>
         <div class="b-order-chat-modern__dialog-heading">
           <h2>{{ $t('b_order_chat_box.modern.dialog_title') }}</h2>
           <p><bdi>{{ getBasketOrderCode(basket) }}</bdi><span aria-hidden="true">·</span><span>{{ buyer?.name || $t('global.commons.guest') }}</span></p>
@@ -32,7 +32,7 @@
         <div>
           <div class="sd-modern-title">
             <span class="sd-modern-icon sd-modern-icon--plain"
-              ><v-icon aria-hidden="true">question_answer</v-icon></span
+              ><b-order-processing-icon name="chat" :size="24" /></span
             >
             <h1 class="sd-modern-title-text b-order-chat-modern__title">
               {{ $t("b_order_chat_box.modern.title") }}
@@ -350,7 +350,9 @@
     </template>
     <template v-else>
       <div v-if="chat" class="widget-box -large mb-5">
-        <u-widget-header :title="$t('global.commons.messages')" icon="3p"></u-widget-header>
+        <u-widget-header :title="$t('global.commons.messages')">
+          <template #icon><b-order-processing-icon name="chat" class="me-1" /></template>
+        </u-widget-header>
         <v-list-subheader>
           {{ $t("global.order_chat.seller.history.subtitle") }}
         </v-list-subheader>
@@ -369,8 +371,9 @@
       <div class="widget-box -large mb-5">
         <u-widget-header
           :title="$t('global.actions.add_new_message')"
-          icon="add_comment"
-        ></u-widget-header>
+        >
+          <template #icon><b-order-processing-icon name="chat" class="me-1" /></template>
+        </u-widget-header>
         <v-list-subheader>
           {{ $t("global.order_chat.seller.new_message.subtitle") }}
         </v-list-subheader>
@@ -811,6 +814,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import { VDialog, VBottomSheet } from "vuetify/components";
 import BOrderShare from "@selldone/components-vue/backoffice/order/share/BOrderShare.vue";
 import SOrderChatMessage from "@selldone/components-vue/storefront/order/chat/message/SOrderChatMessage.vue";
@@ -824,6 +828,7 @@ export default {
   emits: ["close"],
   mixins: [],
   components: {
+    BOrderProcessingIcon,
     VDialog,
     VBottomSheet,
     USmartSuggestion,

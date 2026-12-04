@@ -213,16 +213,19 @@ export default {
         ) {
           NotificationService.showErrorAlert(
             null,
-            `Acceptable file format is ${this.extension}!`,
+            this.modern
+              ? `${this.$t("global.form_builder.file_type_input")}: ${this.extension}`
+              : `Acceptable file format is ${this.extension}!`,
           );
           return;
         }
         if (file.size > this.maxFileSize) {
+          const maxMegabytes = Math.round(this.maxFileSize / (1024 * 1024));
           NotificationService.showErrorAlert(
             null,
-            `Maximum file size limited to ${Math.round(
-              this.maxFileSize / (1024 * 1024),
-            )} MB!`,
+            this.modern
+              ? `${this.$t("global.commons.file_max_size")}: ${this.$n(maxMegabytes)} MB`
+              : `Maximum file size limited to ${maxMegabytes} MB!`,
           );
           return;
         }

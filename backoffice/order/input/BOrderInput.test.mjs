@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
-import { compileTemplate, parse } from "@vue/compiler-sfc";
+import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
 import * as Vue from "vue";
 import { renderToString } from "vue/server-renderer";
 import ts from "typescript";
@@ -24,6 +24,14 @@ const compiled = {};
 vm.runInNewContext(ts.transpileModule(template.code, {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText, { exports: compiled, require: () => Vue });
+const icon = {};
+const iconFile = new URL("../icon/BOrderProcessingIcon.vue", import.meta.url);
+vm.runInNewContext(ts.transpileModule(
+  compileScript(parse(readFileSync(iconFile, "utf8")).descriptor, {
+    id: "order-input-icon", inlineTemplate: true,
+  }).content,
+  { compilerOptions: { module: ts.ModuleKind.CommonJS } },
+).outputText, { exports: icon, require: () => Vue });
 
 const passthrough = { setup: (_, { slots }) => () => Vue.h("div", slots.default?.()) };
 async function render(basket, props = {}, appendItem) {
@@ -33,13 +41,14 @@ async function render(basket, props = {}, appendItem) {
     render: () => Vue.h(target, { shop: { id: 7 }, basket, ...props },
       appendItem ? { "append-item": appendItem } : {}),
   });
+  app.component("b-order-processing-icon", icon.default);
   app.component("u-widget-header", {
     props: ["title", "to"], setup(props) {
       if (props.to) links.push(props.to);
       return () => Vue.h("h2", props.title);
     },
   });
-  for (const name of ["v-list-subheader", "v-list-item", "v-avatar", "v-icon", "v-row", "u-text-value-box"])
+  for (const name of ["v-list-subheader", "v-list-item", "v-avatar", "v-icon", "v-row", "v-tooltip", "u-text-value-box"])
     app.component(name, passthrough);
   app.component("variant-item-view-micro", {
     props: ["productVariant"], setup(props) { variants.push(props.productVariant); return () => null; },
@@ -123,6 +132,7 @@ test("modern supplier forms preserve reseller answers while linking only to the 
     return Vue.h("div", { "data-output": item.id }, "Existing item output");
   });
   assert.equal(view.document.querySelector("h1").textContent, "order_input.title");
+  assert.ok(view.document.querySelector('h1 svg[aria-hidden="true"] path[d]'));
   assert.match(view.document.querySelector(".b-order-input__breadcrumb").textContent, /global.commons.fulfillments.*DS-11/);
   assert.match(view.document.querySelector(".b-order-input__readonly").textContent, /order_input.read_only/);
   assert.equal(view.document.querySelector(".b-order-input__identity h2").textContent, item.product.title);

@@ -17,7 +17,89 @@
     class="b-valuation-form-condition"
     :class="{ 'b-valuation-form-condition--modern': modern }"
   >
-    <template v-if="can_add_conditions">
+    <template v-if="modern && can_add_conditions">
+      <div class="b-valuation-form-condition__fields">
+        <label>
+          {{ $t("valuation_add.modern.first_condition") }}
+          <select v-model="axios_x">
+            <option :value="null">
+              {{ $t("valuation_add.modern.choose_condition_field") }}
+            </option>
+            <option
+              v-for="field in structure_valuation.filter(
+                (item) => item.name !== axios_y?.name,
+              )"
+              :key="field.name"
+              :value="field"
+            >
+              {{ field.title || field.name }}
+            </option>
+          </select>
+        </label>
+        <label>
+          {{ $t("valuation_add.modern.second_condition") }}
+          <select v-model="axios_y">
+            <option :value="null">
+              {{ $t("valuation_add.modern.choose_condition_field") }}
+            </option>
+            <option
+              v-for="field in structure_valuation.filter(
+                (item) => item.name !== axios_x?.name,
+              )"
+              :key="field.name"
+              :value="field"
+            >
+              {{ field.title || field.name }}
+            </option>
+          </select>
+        </label>
+      </div>
+
+      <div
+        v-if="rulesReady && rowChoices.length && columnChoices.length"
+        class="b-valuation-form-condition__matrix"
+      >
+        <table :aria-label="$t('valuation_add.modern.conditions_title')">
+          <thead>
+            <tr>
+              <th scope="col">{{ axios_x.title || axios_x.name }}</th>
+              <th
+                v-for="column in columnChoices"
+                :key="column.value"
+                scope="col"
+              >
+                {{ column.label }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rowChoices" :key="row.value">
+              <th scope="row">{{ row.label }}</th>
+              <td v-for="column in columnChoices" :key="column.value">
+                <label>
+                  <input
+                    type="checkbox"
+                    :checked="isUnavailable(row.value, column.value)"
+                    :aria-label="
+                      $t('valuation_add.modern.condition_block_pair', {
+                        first: row.label,
+                        second: column.label,
+                      })
+                    "
+                    @change="toggleCombination(row.value, column.value)"
+                  />
+                </label>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p v-else class="sd-modern-subtitle b-valuation-form-condition__empty">
+        {{ $t("valuation_add.modern.condition_choices_empty") }}
+      </p>
+    </template>
+
+    <template v-else-if="can_add_conditions">
       <v-row no-gutters>
         <v-col class="p-1" cols="12" sm="6">
           <v-select
@@ -30,13 +112,9 @@
             clearable
             item-title="title"
             item-value="name"
-            :label="
-              modern ? $t('valuation_add.modern.first_condition') : undefined
-            "
-            :messages="modern ? undefined : 'First condition'"
+            messages="First condition"
             return-object
-            :variant="modern ? 'outlined' : 'solo'"
-            :density="modern ? 'compact' : undefined"
+            variant="solo"
           ></v-select>
         </v-col>
         <v-col class="p-1" cols="12" sm="6">
@@ -50,19 +128,15 @@
             clearable
             item-title="title"
             item-value="name"
-            :label="
-              modern ? $t('valuation_add.modern.second_condition') : undefined
-            "
-            :messages="modern ? undefined : 'Second condition'"
+            messages="Second condition"
             return-object
-            :variant="modern ? 'outlined' : 'solo'"
-            :density="modern ? 'compact' : undefined"
+            variant="solo"
           ></v-select>
         </v-col>
       </v-row>
 
       <div
-        v-if="axios_x && axios_y"
+        v-if="rulesReady && axios_x && axios_y"
         :class="{ rtl: $vuetify.locale.isRtl }"
         class="cond-table small"
       >
@@ -103,47 +177,7 @@
             :key="'c' + x"
             class="cts"
           >
-            <v-btn
-              v-if="modern"
-              class="sd-modern-icon-button"
-              icon
-              variant="text"
-              :aria-pressed="isUnavailable(x, y)"
-              :aria-label="
-                $t(
-                  isUnavailable(x, y)
-                    ? 'valuation_add.modern.condition_allow'
-                    : 'valuation_add.modern.condition_block',
-                ) +
-                ': ' +
-                x +
-                ' / ' +
-                y
-              "
-              @click="toggleCombination(x, y)"
-            >
-              <v-icon
-                :color="isUnavailable(x, y) ? 'error' : 'success'"
-                size="20"
-                >{{ isUnavailable(x, y) ? "close" : "check" }}</v-icon
-              >
-              <v-tooltip
-                activator="parent"
-                location="top"
-                :open-on-focus="true"
-                content-class="sd-modern-tooltip text-start"
-                :persistent="false"
-                >{{
-                  $t(
-                    isUnavailable(x, y)
-                      ? "valuation_add.modern.condition_allow"
-                      : "valuation_add.modern.condition_block",
-                  )
-                }}</v-tooltip
-              >
-            </v-btn>
             <u-check
-              v-else
               :model-value="
                 !(
                   modelValue.unavailable.includes(`${x}:${y}`) ||
@@ -211,7 +245,7 @@ export default {
       return (
         this.structure &&
         this.structure.filter(
-          (i) => ["select", "switch"].includes(i.type) && i.name,
+          (i) => ["select", "switch"].includes(i?.type) && i.name,
         )
       );
     },
@@ -219,9 +253,23 @@ export default {
     can_add_conditions() {
       return this.structure_valuation && this.structure_valuation.length >= 2;
     },
+    rulesReady() {
+      return Array.isArray(this.modelValue?.unavailable);
+    },
+    rowChoices() {
+      return this.choicesFor(this.axios_x);
+    },
+    columnChoices() {
+      return this.choicesFor(this.axios_y);
+    },
   },
 
   watch: {
+    structure_valuation(fields) {
+      if (!this.modern) return;
+      if (this.axios_x && !fields?.includes(this.axios_x)) this.axios_x = null;
+      if (this.axios_y && !fields?.includes(this.axios_y)) this.axios_y = null;
+    },
     can_add_conditions() {
       this.autoSelect();
     },
@@ -231,6 +279,24 @@ export default {
     this.autoSelect();
   },
   methods: {
+    choicesFor(field) {
+      if (!field) return [];
+      if (field.type === "switch") {
+        return [
+          {
+            value: `${field.name}-TRUE`,
+            label: field.true_title || this.$t("global.actions.yes"),
+          },
+          {
+            value: `${field.name}-FALSE`,
+            label: field.false_title || this.$t("global.actions.no"),
+          },
+        ];
+      }
+      return Array.isArray(field.selects)
+        ? field.selects.map((value) => ({ value, label: value }))
+        : [];
+    },
     isUnavailable(x, y) {
       return (
         this.modelValue.unavailable.includes(`${x}:${y}`) ||
@@ -338,31 +404,89 @@ export default {
 .b-valuation-form-condition--modern {
   min-width: 0;
 
-  .cond-table {
+  .b-valuation-form-condition__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    gap: 12px;
+    margin-block-end: 12px;
+
+    label {
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    select {
+      display: block;
+      width: 100%;
+      min-height: 41px;
+      margin-block-start: 5px;
+      padding-block: 7px;
+      padding-inline: 10px;
+      border: 1px solid var(--sd-modern-border, rgba(var(--v-theme-on-surface), 0.14));
+      border-radius: 8px;
+      background: rgb(var(--v-theme-surface));
+      color: rgb(var(--v-theme-on-surface));
+      appearance: auto;
+      font: inherit;
+      font-weight: 400;
+    }
+  }
+
+  .b-valuation-form-condition__matrix {
     max-width: 100%;
-    padding-block-end: 4px;
+    overflow-x: auto;
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th,
+    td {
+      min-width: 44px;
+      border-block-end: 1px solid var(--sd-modern-border, rgba(var(--v-theme-on-surface), 0.09));
+      text-align: center;
+    }
+
+    th {
+      padding: 5px 4px;
+      overflow-wrap: anywhere;
+      font-weight: 500;
+
+      &:first-child {
+        text-align: start;
+      }
+    }
+
+    label {
+      display: grid;
+      min-height: 44px;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    input {
+      margin: 0;
+      accent-color: rgb(var(--v-theme-primary));
+    }
   }
 
-  .cond-table .cts {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    color: rgb(var(--v-theme-on-surface));
-    background: rgb(var(--v-theme-surface));
-    border-color: var(
-      --sd-modern-border,
-      rgba(var(--v-theme-on-surface), 0.09)
-    );
-    overflow-wrap: anywhere;
+  :is(select, input):focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: 2px;
   }
 
-  .cond-table .cts:first-child {
-    justify-content: flex-start;
+  .b-valuation-form-condition__empty {
+    margin: 0;
   }
 
-  .cond-table .cts > b {
-    font-weight: 500;
+  @media (pointer: coarse) {
+    .b-valuation-form-condition__fields select {
+      min-height: 44px;
+      font-size: 16px;
+    }
   }
 }
 </style>

@@ -241,7 +241,6 @@ export default {
   z-index: 1;
   width: 100%;
   // background-color: var(--theme-deep-dark) ;
-  color: #fff;
   min-height: 240px;
   //padding-top: 0px;
   padding-bottom: 38px;

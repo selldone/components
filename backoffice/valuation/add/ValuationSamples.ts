@@ -1,14 +1,15 @@
 import type { Valuation } from "@selldone/core-js/models/shop/accounting/valuation/valuation.model";
-import pizzaImage from "../../../assets/valuation/samples/pizza.png";
-import notebookImage from "../../../assets/valuation/samples/notebook.png";
-import jewelryImage from "../../../assets/valuation/samples/jewelry.png";
-import cakeImage from "../../../assets/valuation/samples/cake.png";
-import flowersImage from "../../../assets/valuation/samples/flowers.png";
-import tshirtImage from "../../../assets/valuation/samples/tshirt.png";
-import mugImage from "../../../assets/valuation/samples/mug.png";
-import curtainsImage from "../../../assets/valuation/samples/curtains.png";
-import printsImage from "../../../assets/valuation/samples/prints.png";
-import cleaningImage from "../../../assets/valuation/samples/cleaning.png";
+// Bundle the compact picker artwork with the catalog so it needs no separate asset URL.
+import pizzaImage from "../../../assets/valuation/samples/pizza.png?inline";
+import notebookImage from "../../../assets/valuation/samples/notebook.png?inline";
+import jewelryImage from "../../../assets/valuation/samples/jewelry.png?inline";
+import cakeImage from "../../../assets/valuation/samples/cake.png?inline";
+import flowersImage from "../../../assets/valuation/samples/flowers.png?inline";
+import tshirtImage from "../../../assets/valuation/samples/tshirt.png?inline";
+import mugImage from "../../../assets/valuation/samples/mug.png?inline";
+import curtainsImage from "../../../assets/valuation/samples/curtains.png?inline";
+import printsImage from "../../../assets/valuation/samples/prints.png?inline";
+import cleaningImage from "../../../assets/valuation/samples/cleaning.png?inline";
 
 export interface ValuationSample {
   id: string;

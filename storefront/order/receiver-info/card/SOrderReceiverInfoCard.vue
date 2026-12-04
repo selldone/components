@@ -63,7 +63,7 @@
         >{{ receiverInfo.city }}</span
       >
     </p>
-    <p v-if="receiverInfo.address" class="mb-1">
+    <p v-if="receiverInfo.address" class="mb-1 s-order-receiver-info-card__address">
       <small>{{ $t("global.address_info.address") }}: </small
       >{{ receiverInfo.address }}
     </p>
@@ -87,7 +87,7 @@
     </p>
 
     <u-map-geo-button
-      v-if="receiverInfo.location"
+      v-if="receiverInfo.location && !hideNavigation"
       :large="large"
       :location="receiverInfo.location"
       :transportation-type="receiverInfo.type"  class="ma-1"
@@ -109,6 +109,7 @@ export default {
       default: null,
     },
     hideAvatar: Boolean,
+    hideNavigation: Boolean,
     userId: {
       require: true,
     },

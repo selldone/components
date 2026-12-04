@@ -19,9 +19,10 @@
   >
     <u-widget-header
       class="sd-modern-form-header b-order-service-location-modern__header"
-      icon="pin_drop"
       :title="$t('process_center.modern.service_location_title')"
-    ></u-widget-header>
+    >
+      <template #icon><b-order-processing-icon name="pin" class="--icon" /></template>
+    </u-widget-header>
     <p class="sd-modern-subtitle b-order-service-location-modern__subtitle">
       {{ $t("process_center.modern.service_location_subtitle") }}
     </p>
@@ -283,7 +284,15 @@
 
     <template v-if="!noDelivery">
       <!-- ========================================= Tracking Code & URL ========================================= -->
+      <b-order-dashboard-tracking-details
+        v-if="modern && delivery_info"
+        :key="basket.id"
+        :delivery-info="delivery_info"
+        :editable="active_track"
+        @set-tracking="setTracking"
+      />
       <v-expansion-panels
+        v-else-if="delivery_info"
         v-model="track_expanded"
         class="my-3 max-width-field-large mx-auto"
       >
@@ -334,7 +343,7 @@
               :loading="busy_set_tracking"
               color="success"
               variant="flat"
-              @click="setTracking"
+              @click="setTracking()"
               >{{ $t("global.actions.save") }}
             </v-btn>
           </v-expansion-panel-text>
@@ -464,6 +473,8 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
+import BOrderDashboardTrackingDetails from "../tracking/BOrderDashboardTrackingDetails.vue";
 import SOrderReceiverInfoCard from "../../../../storefront/order/receiver-info/card/SOrderReceiverInfoCard.vue";
 import SOrderBillCard from "../../../../storefront/order/billing/card/SOrderBillCard.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
@@ -479,6 +490,8 @@ export default {
   name: "BOrderDashboardServiceLocation",
   mixins: [BEventBusMixin, DateMixin],
   components: {
+    BOrderDashboardTrackingDetails,
+    BOrderProcessingIcon,
     UWidgetHeader,
     UButtonWhatsapp,
     UMapView,
@@ -641,7 +654,15 @@ export default {
       this.$emit("refresh-delivery-order", { callback });
     },
 
-    setTracking() {
+    setTracking(details?) {
+      if (this.noDelivery || !this.active_track) {
+        details?.callback(false);
+        return;
+      }
+      if (details) {
+        this.$emit("set-tracking", details);
+        return;
+      }
       this.busy_set_tracking = true;
       this.$emit("set-tracking", {
         tracking_code: this.tracking_code,
@@ -682,9 +703,6 @@ export default {
     font-size: 18px;
     font-weight: 500;
     line-height: 24px;
-  }
-  &__header :deep(h2 > .v-icon) {
-    font-size: 20px;
   }
   &__subtitle {
     margin: 4px 0 20px;

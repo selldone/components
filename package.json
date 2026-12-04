@@ -21,6 +21,7 @@
   "homepage": "https://selldone.com",
   "license": "MIT",
   "dependencies": {
+    "@lucide/vue": "1.77.0",
     "@selldone/core-js": "latest",
     "@selldone/translate": "latest",
     "@selldone/sdk-storefront": "latest",

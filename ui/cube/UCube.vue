@@ -49,6 +49,7 @@ export default {
 
   props: {
     modern: { type: Boolean, default: false },
+    cardboard: { type: Boolean, default: false },
     unit: { type: String, default: "" },
     size: {
       required: false,
@@ -201,6 +202,11 @@ export default {
       // clear the canvas
       ctx.clearRect(0, 0, size, size);
 
+      if (this.cardboard) {
+        if (this.validDimensions) this.drawCardboardBox();
+        return;
+      }
+
       // Wobble the cube using a sine wave
       const wobble = this.noAnimation
         ? size / 4
@@ -217,6 +223,53 @@ export default {
       );
 
       if (!this.noAnimation) requestAnimationFrame(this.draw);
+    },
+    drawCardboardBox() {
+      const { ctx, size } = this;
+      const dimensions = [Number(this.x), Number(this.y), Number(this.z)];
+      const longest = Math.max(...dimensions);
+      const [width, length, height] = dimensions.map(
+        (dimension) => dimension / longest,
+      );
+      const projectedWidth = width + length;
+      const projectedHeight = height + projectedWidth / 2;
+      const scale = (size * 0.8) / Math.max(projectedWidth, projectedHeight);
+      const [w, l, h] = [width * scale, length * scale, height * scale];
+      const x = (size + w - l) / 2;
+      const y = (size + projectedHeight * scale) / 2;
+      const top = y - h;
+
+      const paint = (color, [first, ...rest]) => {
+        ctx.beginPath();
+        ctx.moveTo(...first);
+        for (const point of rest) ctx.lineTo(...point);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      };
+
+      paint("#b78961", [[x, y], [x - w, y - w / 2], [x - w, top - w / 2], [x, top]]);
+      paint("#a2704a", [[x, y], [x + l, y - l / 2], [x + l, top - l / 2], [x, top]]);
+      paint("#dfbc91", [
+        [x, top],
+        [x - w, top - w / 2],
+        [x - w + l, top - (w + l) / 2],
+        [x + l, top - l / 2],
+      ]);
+
+      // The tape shares the same two points on the top edge and the side.
+      const tapeStart = l * 0.38;
+      const tapeEnd = l * 0.55;
+      const start = [x + tapeStart, top - tapeStart / 2];
+      const end = [x + tapeEnd, top - tapeEnd / 2];
+      const wrap = Math.min(h * 0.28, (w + l) * 0.12);
+      paint("#f0d7b6", [
+        start,
+        [start[0] - w, start[1] - w / 2],
+        [end[0] - w, end[1] - w / 2],
+        end,
+      ]);
+      paint("#eacda5", [start, end, [end[0], end[1] + wrap], [start[0], start[1] + wrap]]);
     },
     // Draw a cube to the specified specs
     drawCube(x, y, wx, wy, h, color) {

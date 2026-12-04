@@ -127,6 +127,7 @@ function appFor({
     tooltips = [];
   const app = createApp({ render: () => Vue.h(component, props) });
   app.config.globalProperties.$t = translator(locale);
+  app.config.globalProperties.$n = new Intl.NumberFormat(locale).format;
   app.config.warnHandler = (message) => {
     throw Error(message);
   };
@@ -295,7 +296,7 @@ test("EN/FA modern services share one heading, two rows and exact native setting
     assert.equal(rows.length, 2);
     assert.deepEqual(
       rows.map((row) => row.querySelector("h3").textContent),
-      ["SMS", t("global.commons.email")],
+      [t("global.commons.sms"), t("global.commons.email")],
     );
     assert.deepEqual(
       f.links.map((link) => link.to.name),
@@ -338,7 +339,7 @@ test("null and missing service data show Default without inventing enablement or
       assert.deepEqual(
         providers.map((node) => node.textContent.trim()),
         [
-          SmsProviders.find((provider) => provider.driver === "default").title,
+          translator(locale)("global.commons.default"),
           translator(locale)("global.commons.default"),
         ],
       );
@@ -381,7 +382,7 @@ test("configured providers retain the real catalog titles and icons", async () =
       assert.ok(
         row
           .querySelector(".s--shop-dashboard-services__state")
-          .textContent.includes(translator("en")("global.commons.enable")),
+          .textContent.includes(translator("en")("global.active")),
       );
     }
   }
@@ -410,7 +411,7 @@ test("unknown drivers stay visible and configured disabled/zero/unknown counters
         const state = row.querySelector(".s--shop-dashboard-services__state");
         assert.ok(
           state.textContent.includes(
-            translator(locale)("global.commons.disable"),
+            translator(locale)("global.inactive"),
           ),
         );
         const count = state
@@ -418,7 +419,7 @@ test("unknown drivers stay visible and configured disabled/zero/unknown counters
           .textContent.trim();
         assert.equal(
           count,
-          `${translator(locale)("admin_shop.dashboard.modern.service_errors")} · ${errors ?? translator(locale)("admin_shop.dashboard.technical.not_reported")}`,
+          `${translator(locale)("admin_shop.dashboard.modern.service_errors")} · ${errors == null ? translator(locale)("admin_shop.dashboard.technical.not_reported") : new Intl.NumberFormat(locale).format(errors)}`,
         );
         assert.equal(
           state.querySelector(".sd-modern-status__dot--success"),

@@ -244,12 +244,13 @@
       <v-lazy
         v-if="!isAvocado && has_local_processing_items"
         :options="{ threshold: 0 }"
-        min-height="200"
+        :class="{ 'b-order-dashboard__basket': modern }"
+        :min-height="modern ? undefined : 200"
       >
         <b-order-dashboard-cart
           :basket="basket"
           :modern="modern"
-          :class="{ disabled: !is_active_OrderBasketListWidget }"
+          :class="{ disabled: !modern && !is_active_OrderBasketListWidget }"
           :is-fulfillment="isFulfillment"
           :readonly="isHyper || (modernVendorPanel && (vendorReadOnly || rejected || !is_active_OrderBasketListWidget))"
           :shop="shop"
@@ -354,7 +355,7 @@
   >
     <v-card class="text-start" :class="{ 'sd-modern-widget b-order-subscription-cancel': isModernCancellation }">
       <v-card-title class="d-flex align-center justify-start">
-        <b-vendor-order-icon v-if="modernVendorPanel" name="ban" :size="20" />
+        <b-order-processing-icon name="cancel" :class="{ 'me-2': !isModernCancellation }" />
         <span>{{ $t(isModernCancellation ? "process_order_page_dashboard.cancel_order_action" : "global.commons.reject") }} |
         {{ isModernFulfillment ? order_code : modernVendorPanel ? getVendorOrderCode(basket) : getBasketOrderCode(basket) }}</span>
 
@@ -557,12 +558,14 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 import BOrderDashboardWithdrawNotice from "./withdraw/BOrderDashboardWithdrawNotice.vue";
 import BVendorOrderIcon from "../../process-center/list/icon/BVendorOrderIcon.vue";
+import BOrderProcessingIcon from "../icon/BOrderProcessingIcon.vue";
 import { VendorMemberTypes } from "@selldone/core-js/models/shop/vendor/vendor_member.model.ts";
 export default {
   name: "BOrderDashboard",
   mixins: [BEventBusMixin, MapMixin, OrderMixin, ProductMixin, DateMixin],
   components: {
     BVendorOrderIcon,
+    BOrderProcessingIcon,
     BOrderDashboardSubscription,
     BOrderDashboardWithdrawNotice,
     USmartSwitch,
@@ -1365,6 +1368,7 @@ export default {
 }
 
 .b-order-dashboard--modern {
+  .b-order-dashboard__basket:empty { min-height: 200px; }
   padding: 26px 22px 28px;
   font-family: inherit;
   font-size: 13px;

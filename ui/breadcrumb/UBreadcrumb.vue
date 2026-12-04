@@ -44,7 +44,7 @@
               />
 
               <span :title="item.text" class="link-dash">{{
-                item.text?.limitWords(4)
+                fullLabels ? item.text : item.text?.limitWords(4)
               }}</span>
             </span>
           </router-link>
@@ -58,7 +58,7 @@
               alt="Icon"
             />
 
-            {{ item.text?.limitWords(4) }}</span
+            {{ fullLabels ? item.text : item.text?.limitWords(4) }}</span
           >
         </v-breadcrumbs-item>
       </template>
@@ -161,6 +161,7 @@ export default {
       default: false,
       type: Boolean,
     },
+    fullLabels: Boolean,
     prependIcon: {},
   },
   data: function () {

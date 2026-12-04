@@ -20,7 +20,7 @@
       </div>
       <header class="sd-modern-header b-order-input__header">
         <div>
-          <h1 class="sd-modern-title-text"><v-icon size="20" aria-hidden="true">description</v-icon>{{ $t('process_center.forms.title') }}</h1>
+          <h1 class="sd-modern-title-text"><b-order-processing-icon name="note" />{{ $t('process_center.forms.title') }}</h1>
           <p class="sd-modern-subtitle">{{ $t('process_center.forms.subtitle') }}</p>
         </div>
         <span class="sd-modern-status sd-modern-status--plain">
@@ -67,7 +67,7 @@
             </div>
             <span class="b-order-input__readonly"><v-icon size="14" aria-hidden="true">lock_outline</v-icon>{{ $t('order_input.read_only') }}</span>
           </header>
-          <basket-item-user-message-form v-if="item.product.inputs?.length || item.product.message" :basket="basket" :product="item.product" :variant-id="item.variant_id" is-admin color="transparent" modern force-show readonly />
+          <basket-item-user-message-form v-if="item.product.inputs?.length || item.product.message" :basket="basket" :product="item.product" :variant-id="item.variant_id" :basket-item-id="item.id" is-admin color="transparent" modern force-show readonly />
           <div v-else class="sd-modern-notice b-order-input__no-answers" role="status"><v-icon size="17" aria-hidden="true">assignment</v-icon>{{ $t('process_center.forms.customer_empty') }}</div>
           <div v-for="field in unavailableFileFields(item)" :key="field.name" class="sd-modern-notice b-order-input__attachment" role="status">
             <v-icon size="18" aria-hidden="true">attach_file</v-icon><div class="sd-modern-notice__content"><div>{{ field.title || field.name }}</div><p>{{ $t('order_input.files_unavailable') }}</p></div>
@@ -111,7 +111,7 @@
       </div>
       <header class="sd-modern-header b-order-input__header">
         <div>
-          <h1 class="sd-modern-title-text">{{ $t("order_input.title") }}</h1>
+          <h1 class="sd-modern-title-text"><b-order-processing-icon name="note" />{{ $t("order_input.title") }}</h1>
           <p class="sd-modern-subtitle">{{ $t("order_input.subtitle") }}</p>
         </div>
         <span class="b-order-input__readonly">
@@ -149,6 +149,7 @@
             :basket="basket"
             :product="item.product"
             :variant-id="item.variant_id"
+            :basket-item-id="item.id"
             :is-admin="!isFulfillment"
             color="transparent"
             modern
@@ -211,8 +212,9 @@
         }"
         add-icon="open_in_new"
         add-text
-        icon="folder_shared"
-      ></u-widget-header>
+      >
+        <template #icon><b-order-processing-icon name="note" class="me-1" /></template>
+      </u-widget-header>
 
       <v-list-subheader>
         {{ $t("order_input.message") }}
@@ -267,6 +269,7 @@
         :basket="basket"
         :product="item.product"
         :variant-id="item.variant_id"
+        :basket-item-id="item.id"
         class="mt-3"
         color="transparent"
         force-show
@@ -290,6 +293,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BasketItemUserMessageForm from "../../../storefront/order/product-input/BasketItemUserMessageForm.vue";
 import UTextValueBox from "../../../ui/text/value-box/UTextValueBox.vue";
 import VariantItemViewMicro from "../../../storefront/product/variant/VariantItemViewMicro.vue";
@@ -299,6 +303,7 @@ export default {
   name: "BOrderInput",
   mixins: [OrderMixin],
   components: {
+    BOrderProcessingIcon,
     VariantItemViewMicro,
     UTextValueBox,
     BasketItemUserMessageForm,
@@ -420,7 +425,7 @@ export default {
   .b-order-input__breadcrumb { margin-block-end: 5px; font-size: 10px; line-height: 15px; letter-spacing: .65px; }
   .b-order-input__header { align-items: center; }
   .sd-modern-title-text { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 20px; line-height: 26px; }
-  .sd-modern-title-text > .v-icon { color: var(--sd-modern-muted); }
+  .sd-modern-title-text > .b-order-processing-icon { color: var(--sd-modern-muted); }
   .sd-modern-subtitle { margin-block-start: 5px; font-size: 12px; line-height: 18px; }
   .b-order-input__header > .sd-modern-status { flex: none; font-size: 12px; line-height: 18px; }
   .b-order-input__product-header { align-items: center; flex-wrap: wrap; gap: 13px; padding: 20px; border-block-end: 1px solid var(--sd-modern-border); }

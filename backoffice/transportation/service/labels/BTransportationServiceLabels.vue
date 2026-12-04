@@ -13,7 +13,120 @@
   -->
 
 <template>
-  <div>
+  <div v-if="modern && orderPageMode" class="b-transportation-labels-modern">
+    <!-- Modern order page: one order, so its rates are a short list instead of a table. -->
+    <div v-if="$slots.service || !valid_origin" class="b-transportation-labels-modern__head">
+      <!-- The host supplies the service picker; it shares one row with the pickup origin. -->
+      <div v-if="$slots.service" class="b-transportation-labels-modern__field b-transportation-labels-modern__field--service">
+        <span class="b-transportation-labels-modern__label">{{ $t("shipping.service") }}</span>
+        <slot name="service"></slot>
+      </div>
+      <template v-if="!valid_origin">
+        <div class="b-transportation-labels-modern__field">
+          <span class="b-transportation-labels-modern__label">{{ $t("shipping.pickup_from") }}</span>
+          <span class="b-transportation-labels-modern__address">
+            <b-order-processing-icon name="pickup" :size="16" />
+            {{ origin_address }}
+          </span>
+        </div>
+        <v-btn
+          :disabled="busy_rates"
+          :loading="busy_rates"
+          color="primary"
+          variant="text"
+          class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-transportation-labels-modern__refresh"
+          @click="calculateRates()"
+        >
+          <v-icon start size="16" aria-hidden="true">refresh</v-icon>
+          {{ $t("shipping.refresh_rates") }}
+        </v-btn>
+      </template>
+    </div>
+    <div v-if="valid_origin" class="sd-modern-notice sd-modern-notice--compact" role="alert">
+      <v-icon size="18" color="error" aria-hidden="true">error_outline</v-icon>
+      <div class="sd-modern-notice__content">
+        <strong>{{ $t("shipping.warehouse_error") }}</strong>
+        <ul>
+          <li v-if="!warehouse?.location">{{ $t("shipping.errors.set_origin") }}</li>
+          <li v-if="!warehouse?.country">{{ $t("shipping.errors.set_country") }}</li>
+          <li v-if="!warehouse?.address">{{ $t("shipping.errors.set_address") }}</li>
+          <li v-if="!warehouse?.postal">{{ $t("shipping.errors.set_zip") }}</li>
+        </ul>
+      </div>
+      <v-btn
+        :to="{ name: IS_VENDOR_PANEL ? 'VPageVendorProfile' : 'BPageShopLogisticWarehouse' }"
+        variant="outlined"
+        class="sd-modern-button sd-modern-button--small"
+      >
+        {{ $t("shipping.set_warehouse") }}
+      </v-btn>
+    </div>
+
+    <template v-for="item in baskets" :key="item.id">
+      <delivery-service-fulfilled-button
+        v-if="transportation_orders.some((i) => i.basket_id === item.id)"
+        :deliveryService="deliveryService"
+        :transportation-order="transportation_orders.find((i) => i.basket_id === item.id)"
+      />
+      <template v-else>
+        <div
+          v-if="getRates(item).length"
+          role="radiogroup"
+          :aria-label="$t('global.commons.shipping_rates')"
+          class="b-transportation-labels-modern__rates"
+        >
+          <button
+            v-for="rate in getRates(item)"
+            :key="rate.uid"
+            type="button"
+            role="radio"
+            :aria-checked="item.rate?.uid === rate.uid"
+            class="b-transportation-labels-modern__rate"
+            :class="{ 'b-transportation-labels-modern__rate--selected': item.rate?.uid === rate.uid }"
+            @click="item.rate = rate"
+          >
+            <span class="b-transportation-labels-modern__dot" aria-hidden="true"></span>
+            <v-img v-if="rate.icon" :src="rate.icon" width="24" height="24" class="flex-grow-0" alt="" />
+            <span class="b-transportation-labels-modern__rate-body">
+              <span class="b-transportation-labels-modern__name">{{ rate.provider }}</span>
+              <v-chip v-if="!rate.live" color="amber" size="x-small" variant="tonal">{{ $t("global.commons.debug") }}</v-chip>
+              <span v-if="rateMeta(rate)" class="b-transportation-labels-modern__eta">{{ rateMeta(rate) }}</span>
+            </span>
+            <u-price :amount="rate.amount_local" :currency="rate.currency_local" class="b-transportation-labels-modern__price" />
+          </button>
+        </div>
+        <p v-else-if="!busy_rates" class="b-transportation-labels-modern__empty">{{ $t("shipping.no_rate") }}</p>
+
+        <details v-if="getErrors(item)" class="b-transportation-labels-modern__messages">
+          <summary>{{ $t("shipping.view_messages") }}</summary>
+          <ul>
+            <li v-for="(msg, i) in getErrors(item)" :key="i">{{ msg }}</li>
+          </ul>
+        </details>
+
+        <div class="b-transportation-labels-modern__action">
+          <v-btn
+            class="sd-modern-button"
+            :class="{ 'sd-modern-button--x-large': prominentAction && item.rate && !busy_request?.includes(item.id) }"
+            :size="prominentAction && item.rate && !busy_request?.includes(item.id) ? 'x-large' : undefined"
+            :disabled="!item.rate"
+            :loading="busy_request && busy_request.includes(item.id)"
+            :color="prominentAction && item.rate && !busy_request?.includes(item.id) ? 'primary' : undefined"
+            :variant="prominentAction && item.rate && !busy_request?.includes(item.id) ? 'flat' : 'outlined'"
+            @click.stop="requestService([item.id], item.rate)"
+          >
+            <v-icon start aria-hidden="true">local_shipping</v-icon>
+            <span>
+              {{ item.rate?.action || $t("shipping.buy_label") }}
+              <template v-if="item.rate"> · <u-price :amount="item.rate.amount_local" :currency="item.rate.currency_local" /></template>
+            </span>
+          </v-btn>
+          <span class="b-transportation-labels-modern__note">{{ $t("shipping.tracking_auto_note") }}</span>
+        </div>
+      </template>
+    </template>
+  </div>
+  <div v-else>
     <v-alert
       v-if="valid_origin"
       density="compact"
@@ -409,11 +522,13 @@ import { BEventBusMixin } from "../../../../utils/events/BEventBusMixin.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
+import BOrderProcessingIcon from "../../../order/icon/BOrderProcessingIcon.vue";
 
 export default {
   name: "BTransportationServiceLabels",
   mixins: [BEventBusMixin,DateMixin ],
   components: {
+    BOrderProcessingIcon,
     BTransportationServiceRate,
     UTextValueDashed,
     DeliveryServiceFulfilledButton,
@@ -826,6 +941,14 @@ export default {
       return DateConverter.SecondsToString(d * 60);
     },
 
+    // Service level and delivery estimate, shown after the carrier name in the modern list.
+    rateMeta(rate) {
+      return [
+        rate.servicelevel?.name,
+        rate.duration_terms || (rate.estimated_minutes ? this.convert_estimated_minutes(rate.estimated_minutes) : null),
+      ].filter(Boolean).join(" · ");
+    },
+
     // --------------------- Receiver info detail menu ---------------------
     setActivator(node, item) {
       //console.log("setActivator", node);
@@ -836,4 +959,61 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.b-transportation-labels-modern {
+  display: grid;
+  gap: 14px;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+
+  ul { margin: 4px 0 0; padding-inline-start: 18px; }
+  &__head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px 24px; }
+  &__field { flex: 1 1 280px; min-width: 0; }
+  &__field--service { flex: 0 1 260px; min-width: 200px; }
+  // Same caption scale as the order delivery card that hosts this list.
+  &__label { display: block; color: var(--sd-modern-muted); font-size: 10px; line-height: 15px; letter-spacing: 0.65px; text-transform: uppercase; }
+  .v-locale--is-rtl &__label { font-size: 11px; letter-spacing: 0; }
+  &__address { display: flex; align-items: center; gap: 8px; min-height: 42px; margin-block-start: 4px; overflow-wrap: anywhere; }
+  &__refresh { margin-block-end: 5px; }
+  &__rates { overflow: hidden; border: 1px solid var(--sd-modern-border); border-radius: 12px; }
+  &__rate {
+    display: flex;
+    align-items: center;
+    gap: 6px 12px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 14px;
+    border: 0;
+    background: rgb(var(--v-theme-surface));
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  &__rate + &__rate { border-block-start: 1px solid var(--sd-modern-border); }
+  &__rate--selected { background: rgba(var(--v-theme-primary), 0.05); }
+  &__rate:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; }
+  &__dot {
+    flex: none;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid rgba(var(--v-theme-on-surface), 0.5);
+    border-radius: 50%;
+    background: rgb(var(--v-theme-surface));
+  }
+  &__rate--selected &__dot { border: 5px solid rgb(var(--v-theme-primary)); }
+  &__rate-body { flex: 1 1 auto; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; min-width: 0; }
+  &__name { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+  &__eta { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  &__price { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  &__empty { margin: 0; color: var(--sd-modern-muted); }
+  &__messages { color: var(--sd-modern-muted); }
+  &__messages summary { cursor: pointer; }
+  &__messages ul { color: rgb(var(--v-theme-error)); }
+  &__action { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+  &__note { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+}
+</style>

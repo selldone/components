@@ -14,7 +14,8 @@ const { descriptor, errors } = parse(source, { filename });
 assert.deepEqual(errors, []);
 const script = compileScript(descriptor, { id: "product-tax-profile-test" });
 const template = compileTemplate({ source: descriptor.template.content, filename,
-  id: "product-tax-profile-test", compilerOptions: { bindingMetadata: script.bindings } });
+  id: "product-tax-profile-test", compilerOptions: { bindingMetadata: script.bindings },
+  transformAssetUrls: { includeAbsolute: true } });
 assert.deepEqual(template.errors, []);
 const transpile = code => ts.transpileModule(code, {
   compilerOptions: { esModuleInterop: false, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -44,7 +45,8 @@ const renderer = Vue.createRenderer({
 });
 const settle = async () => { await Vue.nextTick(); await new Promise(setImmediate); await Vue.nextTick(); };
 const allNodes = current => [current, ...current.children.flatMap(allNodes)];
-const text = current => allNodes(current).map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
+const text = current => allNodes(current).filter(item => item.type !== "comment")
+  .map(item => item.text).join(" ").replace(/\s+/g, " ").trim();
 const taxProfile = (extra = {}) => ({ id: 1, name: "Appliances", enable: true, fix: true,
   fix_vat: 20, shipping: true, fix_shipping: 5, included: false, icon: "devices", ...extra });
 const shop = (extra = {}) => ({ id: 7, tax: taxProfile({ id: undefined, name: "Shop default", fix_vat: 10, shipping: false }),
@@ -73,6 +75,10 @@ async function fixture(t, options = {}) {
       if (name.endsWith("BTaxProfileInput.vue")) return { default: leaf("BTaxProfileInput", {
         modelValue: [Number, String], shop: Object, modern: Boolean,
       }) };
+      if (name.endsWith("/stripe-icon.png")) {
+        assert.ok(readFileSync(new URL(name, import.meta.url)).length);
+        return { default: "/fixture-stripe-icon.png" };
+      }
       if (name.endsWith(".vue")) return { default: leaf(name.split("/").at(-1).replace(".vue", "")) };
       return {};
     },
@@ -90,6 +96,7 @@ async function fixture(t, options = {}) {
   };
   const app = renderer.createApp({ render: () => Vue.h(mountedComponent, { ...props }) });
   app.provide("calls", calls);
+  app.directive("ctrl", {});
   for (const name of ["VListItem", "VListItemTitle", "VListItemSubtitle", "VListItemAction", "VBtn", "VIcon", "VCard", "VCardTitle", "VCardText", "VCardActions", "VAvatar", "VListSubheader", "UWidgetHeader", "VChip", "VExpandTransition", "VDivider", "VLocaleProvider"]) app.component(name, leaf(name));
   app.component("VTooltip", leaf("VTooltip", { modelValue: Boolean }));
   app.component("VDialog", leaf("VDialog", { modelValue: Boolean, fullscreen: Boolean, maxWidth: [Number, String] }));
@@ -115,6 +122,114 @@ test("the tax picker template and scoped styles compile", async () => {
   for (const style of descriptor.styles) assert.deepEqual((await compileStyleAsync({
     source: style.content, filename, id: "product-tax-profile-test", scoped: style.scoped, preprocessLang: style.lang,
   })).errors, []);
+});
+
+test("the inline workspace shows the saved profile and collapses the editor after a successful save", async t => {
+  const saves = [];
+  const f = await fixture(t, { inline: true, active: true, shop: shop({ icon: 'fixture-shop.png' }), onSave: value => saves.push(value) });
+  const ruleSource = () => f.find("dl").children.find(item => item.props.class === "b-product-tax-summary__rule-source");
+  const sourceValue = () => ruleSource().children.find(item => item.type === "dd");
+  const applicationHelp = () => allNodes(f.find("dl")).find(item => item.type === "VTooltip");
+  assert.equal(f.find("VDialog"), undefined);
+  assert.equal(f.find("BTaxProfileInput"), undefined);
+  assert.equal(f.find("details").props.open, undefined);
+  assert.match(text(f.find("dl")), /20\s*%.*Tax application.*Tax excluded/);
+  assert.equal(text(applicationHelp()), "Tax is added to the product price at checkout.");
+  assert.equal(text(ruleSource()), "Rule source Appliances");
+  assert.equal(sourceValue().children.find(item => item.type === "VIcon")?.props.icon, "devices");
+  assert.doesNotMatch(text(f.find("header")), /Appliances/);
+  assert.doesNotMatch(text(f.find("dl")), /Store default/);
+  await f.open();
+  assert.equal(f.find("BTaxProfileInput").props.modelValue, 1);
+  assert.equal(f.state.hasUnsavedChanges, false);
+
+  await f.choose(2);
+  assert.equal(f.state.goodsTaxValue, "20%");
+  assert.equal(f.state.hasUnsavedChanges, true);
+  f.props.active = false;
+  await settle();
+  f.state.saveInline();
+  assert.deepEqual(saves, []);
+  f.props.active = true;
+  await settle();
+  f.state.saveInline();
+  assert.deepEqual(saves, [2]);
+  assert.equal(f.props.product.tax_id, 1);
+  assert.equal(f.state.tax_dialog, true, "The editor stays open until the saved assignment comes back");
+
+  f.props.product.tax_id = 2;
+  await settle();
+  assert.equal(f.find("BTaxProfileInput"), undefined);
+  assert.equal(f.state.hasUnsavedChanges, false);
+  assert.match(text(f.find("dl")), /8\s*%.*Tax application.*Tax included/);
+  assert.equal(text(applicationHelp()), "The product price already includes tax.");
+  f.props.shop.tax_profiles[1].icon = null;
+  await settle();
+  assert.match(text(sourceValue()), /\bBooks$/);
+  assert.equal(sourceValue().children.some(item => item.type === "VIcon"), false);
+  await f.open();
+  await f.choose(null);
+  f.state.closeTaxDialog();
+  await settle();
+  assert.equal(f.find("BTaxProfileInput"), undefined);
+  assert.equal(f.state.hasUnsavedChanges, false);
+  await f.open();
+  await f.choose(null);
+  f.props.readOnly = true;
+  await settle();
+  f.state.saveInline();
+  assert.deepEqual(saves, [2]);
+  f.props.readOnly = false;
+  await settle();
+  await f.open();
+  await f.choose(null);
+  f.state.saveInline();
+  assert.deepEqual(saves, [2, null]);
+
+  f.props.product.tax_id = null;
+  await settle();
+  assert.match(text(f.find("dl")), /10\s*%/);
+  assert.equal(text(ruleSource()), "Rule source Store default");
+  assert.equal(sourceValue().children.find(item => item.type === "img")?.props.src, "/synthetic-product.png");
+  f.props.shop.icon = null;
+  await settle();
+  assert(sourceValue().children.some(item => item.type === "BProductEditInfoIcon" && item.props.name === "Store"));
+  const action = allNodes(f.root).find(item => item.type === "VBtn" && text(item) === "Select tax profile");
+  assert.equal(action.props.variant, "text");
+  assert.equal(action.props.color, "primary");
+});
+
+test("the inline rule follows checkout precedence for inactive, disabled and older external profiles", async t => {
+  const inactive = taxProfile({ enable: false });
+  const f = await fixture(t, { inline: true, shop: shop({ tax_profiles: [inactive] }) });
+  const stripeLogo = () => allNodes(f.find("dl")).find(item => item.type === "img" && item.props.alt === "Stripe Tax");
+  assert.match(text(f.find("dl")), /Selected profile Appliances/);
+  assert.equal(f.state.goodsTaxValue, "10%");
+  assert.match(f.rendered(), /default rules apply/);
+  assert.equal(stripeLogo(), undefined);
+
+  f.props.shop.tax_profiles = [taxProfile({ meta: { external_tax: { enabled: true, tax_behavior: 'inclusive' } } })];
+  await settle();
+  assert.equal(f.state.taxMode, "external");
+  assert.equal(f.state.dialog_tax_included, true);
+  assert.match(f.rendered(), /Stripe/);
+  assert.equal(stripeLogo()?.props.src, "/fixture-stripe-icon.png");
+  assert.equal(stripeLogo()?.parent.children.find(item => item.type === "VIcon")?.props.icon, "devices");
+  f.props.shop.tax_profiles[0].meta.external_tax.provider = "different_provider";
+  await settle();
+  assert.equal(stripeLogo(), undefined);
+  f.props.shop.tax_profiles[0].meta.external_tax.provider = "stripe_tax";
+  await settle();
+  assert.equal(stripeLogo()?.props.src, "/fixture-stripe-icon.png");
+  f.props.product.type = "SUBSCRIPTION";
+  await settle();
+  assert.equal(stripeLogo(), undefined);
+  f.props.product.type = "PHYSICAL";
+  f.props.shop.tax.enable = false;
+  await settle();
+  assert.equal(f.state.taxMode, "disabled");
+  assert.match(f.rendered(), /turned off in the store/);
+  assert.equal(stripeLogo(), undefined);
 });
 
 test("opening the native selector and changing selection leaves the product draft unchanged until Confirm", async t => {
@@ -368,6 +483,12 @@ test("subscription products retain the provider pricing-plan warning", async t =
   assert.equal(f.state.isSubscription, true);
   const content = allNodes(f.root).map(item => item.props.innerHTML || item.text).join(" ");
   assert.match(content, /pricing plans|Inventory/);
+
+  const inline = await fixture(t, { inline: true, product: product({ type: "SUBSCRIPTION" }) });
+  assert.match(text(inline.find("dl")), /Rule source Appliances/);
+  assert.doesNotMatch(text(inline.find("header")), /Appliances/);
+  const notice = allNodes(inline.root).find(item => item.props.class === "sd-modern-notice__content");
+  assert.match(notice.props.innerHTML, /pricing plans|Inventory/);
 });
 
 test("Refined tax copy exists in English and Persian with matching interpolation", () => {

@@ -4,6 +4,8 @@
 
 The default supports standard, official and private layouts. A domain supports those modes plus inheritance from the shop default. Custom domains and hosted `local`/`sub` addresses use the same editor. Existing domain rows, metadata, status indicators, details and actions remain intact; `BDomainLayoutMark` adds a compact link to the existing Storefront route. `DomainsHelper` forwards server summaries without inferring assignments from names or missing fields.
 
+Open **My layouts → Use a share code** and enter the code from the layout owner. Adding the layout makes it available under My layouts for the signed-in account. Use **Select** to stage the choice, then **Save** to apply it to the shop default or domain.
+
 The assignment link's existing tooltip also shows the effective custom layout's
 real `layout_summary.image_url` when available, including inherited assignments.
 The contained thumbnail is limited to 150px high within the shared mobile-safe
@@ -17,6 +19,7 @@ No additional catalog request or assignment change is performed.
 
 - Default: `GET /shops/{shop}/layout/options`, `POST /shops/{shop}/layout`.
 - Domain: `GET /shops/{shop}/domains/{numeric-id|local|sub}/layout/options`, `POST /shops/{shop}/domains/{numeric-id|local|sub}/layout`.
+- Share-code redemption uses `POST /shops/{shop}/layout/share-code` with `share_code` in the request body. The returned `shared_layout` uses the private candidate shape. Later options reads include the available layout in `private_layouts`.
 - Options and successful writes return `selection`, `layout_summary`, `official_layouts`, `private_layouts`, `can_write` and `preview_url`. Default responses also return `domain_summaries` for authoritative refresh of inherited indicators.
 - Writes send `mode` plus `official_layout_id` for official layouts, or `layout_id` and nullable `layout_version` for private layouts. Other modes send no stale target IDs. Official releases are pinned by the server. The server enforces current authorization and target availability.
 - Missing or unavailable current assignments remain visible and are never automatically cleared. Search requests preserve the draft. Resource changes invalidate pending reads and Save responses. Read-only and pending-save states block local mutation and duplicate writes.

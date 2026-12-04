@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import * as Vue from "vue";
 import { renderToString } from "vue/server-renderer";
-import { parse, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
+import { parse, compileScript, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
 
 // Synthetic connect orders only: no requests, no provider calls, no live values.
 const Connect = {
@@ -133,14 +133,21 @@ const item = await load("./BOrderConnectItem.vue", {
   "UTextValueDashed.vue": { default: passthrough },
   "UAvatarFolder.vue": { default: passthrough },
 });
+const iconSource = readFileSync(new URL("../../icon/BOrderProcessingIcon.vue", import.meta.url), "utf8");
+const icon = evaluate(
+  compileScript(parse(iconSource).descriptor, { id: "connect-icon", inlineTemplate: true }).content,
+  () => Vue,
+).default;
 const list = await load("../list/BOrderConnectsList.vue", {
   "BOrderConnectItem.vue": { default: item },
+  "BOrderProcessingIcon.vue": { default: icon },
   "UWidgetHeader.vue": {
     default: {
       props: ["title", "icon"],
       render() {
         return Vue.h("header", [
           Vue.h("h2", { "data-icon": this.icon }, [
+            this.$slots.icon?.(),
             this.$slots.title?.(),
             this.title,
           ]),
@@ -305,7 +312,14 @@ async function render(connectOrder, modern = true) {
 }
 const html = await render(order({ error: "Access <token> invalid" }));
 assert.match(html, /sd-modern-widget b-order-connect-modern/);
-assert.match(html, /data-icon="hub"/);
+const assertHeaderIcon = (markup) => {
+  const heading = markup.match(/<h2[^>]*>.*?<\/h2>/)?.[0];
+  assert.ok(heading);
+  assert.doesNotMatch(heading, /data-icon=/);
+  assert.equal(heading.match(/<svg\b/g)?.length, 1);
+  assert.match(heading, /<svg[^>]*aria-hidden="true"[^>]*><path d="M[^"]+"/);
+};
+assertHeaderIcon(html);
 assert.match(html, /order_connect_list\.help/);
 assert.match(html, /connect_mode\.Dropshipping\.title/);
 assert.match(html, /Fixture &lt;provider&gt;/);
@@ -329,6 +343,7 @@ assert.match(fulfilled, /sd-modern-status__dot--success/);
 assert.match(fulfilled, /order_connect_list\.costs_unavailable/);
 assert.doesNotMatch(fulfilled, /role="alert"/);
 const legacy = await render(order(), false);
+assertHeaderIcon(legacy);
 assert.match(legacy, /widget shadow/);
 assert.match(legacy, /text-gradient/);
 assert.match(legacy, /data-modern="false"/);

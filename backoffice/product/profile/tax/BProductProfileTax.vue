@@ -13,7 +13,125 @@
   -->
 
 <template>
+  <section v-if="inline" class="sd-modern-widget b-product-tax-summary text-start" :aria-busy="busy">
+    <header class="b-product-tax-summary__header">
+      <div class="b-product-tax-summary__identity">
+        <b-product-edit-info-icon name="TaxReceipt" :size="18" class="b-product-tax-summary__icon" />
+        <h3>{{ t('profile_title') }}</h3>
+      </div>
+      <v-btn
+        v-if="!readOnly"
+        ref="changeProfile"
+        class="sd-modern-button sd-modern-button--inline"
+        color="primary"
+        variant="text"
+        :aria-expanded="tax_dialog"
+        :aria-controls="profileFormId"
+        :disabled="busy"
+        @click="tax_dialog ? closeTaxDialog() : showSetTax()"
+      >{{ product.tax_id == null ? t('title') : $t('add_product.edit_tax.change_profile') }}</v-btn>
+    </header>
+
+    <div v-if="!readOnly" :id="profileFormId" v-show="tax_dialog">
+      <form v-if="tax_dialog" class="b-product-tax-summary__form" @submit.prevent="saveInline">
+        <div class="b-product-tax-summary__selection">
+          <b-tax-profile-input
+            ref="profilePicker"
+            :model-value="tax_input_profile?.id ?? tax_input"
+            :shop="shop"
+            :disabled="busy"
+            modern
+            @update:model-value="tax_input = $event"
+          />
+          <v-btn class="sd-modern-button sd-modern-button--inline" color="primary" variant="text" :disabled="busy || tax_input == null" @click="tax_input = null">{{ t('use_default') }}</v-btn>
+          <p v-if="missingTaxProfile" class="b-product-tax-summary__message" role="status">{{ t('profile_unavailable') }}</p>
+        </div>
+        <div class="b-product-tax-summary__actions">
+          <v-btn class="sd-modern-button b-product-tax-summary__button" variant="text" :disabled="busy" @click="closeTaxDialog">{{ $t('global.actions.cancel') }}</v-btn>
+          <v-btn v-if="active" class="sd-modern-button sd-modern-button--primary b-product-tax-summary__button" color="primary" variant="elevated" type="submit" :loading="busy" :disabled="inlineSaveBlocked" aria-keyshortcuts="Control+s" v-ctrl.s="saveInline">
+            {{ $t('add_product.edit_tax.save_profile') }}
+          </v-btn>
+        </div>
+      </form>
+    </div>
+
+    <dl class="b-product-tax-summary__facts" aria-live="polite">
+      <template v-if="!isSubscription">
+        <div><dt>{{ $t('add_product.edit_tax.product_tax') }}</dt><dd><bdi>{{ goodsTaxValue }}</bdi></dd></div>
+        <div><dt>{{ t('shipping') }}</dt><dd><bdi>{{ shippingTaxValue }}</bdi></dd></div>
+        <div>
+          <dt>
+            <span>{{ $t('add_product.edit_tax.tax_application') }}</span>
+            <v-tooltip location="top" content-class="sd-modern-tooltip text-start" open-on-focus open-on-click>
+              <template #activator="{ props: infoProps }">
+                <v-btn v-bind="infoProps" class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t('add_product.edit_tax.tax_application_help')">
+                  <b-product-edit-info-icon name="Info" :size="14" />
+                </v-btn>
+              </template>
+              {{ taxApplicationHelp }}
+            </v-tooltip>
+          </dt>
+          <dd>{{ taxPriceLabel }}</dd>
+        </div>
+      </template>
+      <div class="b-product-tax-summary__rule-source">
+        <dt>{{ t(product.tax_id != null && !isSubscription && !taxUsesProfile ? 'label_selected' : 'rule_source') }}</dt>
+        <dd>
+          <template v-if="product.tax_id == null">
+            <img v-if="shop.icon" :src="getShopImagePath(shop.icon, 64)" class="b-product-tax-summary__shop-icon no-inv" width="16" height="16" alt="" />
+            <b-product-edit-info-icon v-else name="Store" :size="16" />
+            <span>{{ t('store_default') }}</span>
+          </template>
+          <template v-else>
+            <v-icon v-if="current_tax_profile?.icon" :icon="current_tax_profile.icon" size="16" aria-hidden="true" />
+            <span>{{ current_tax_profile?.name || t('unavailable') }}</span>
+          </template>
+          <img
+            v-if="!isSubscription && taxMode === 'external' && taxProviderKey(dialog_tax_rule) === 'stripe_tax'"
+            :src="stripeIcon"
+            :alt="t('provider_stripe')"
+            class="b-product-tax-summary__provider-icon no-inv"
+            width="16"
+            height="16"
+          />
+        </dd>
+      </div>
+    </dl>
+    <div v-if="isSubscription" class="sd-modern-notice">
+      <b-product-edit-info-icon class="sd-modern-notice__icon" name="Info" :size="16" />
+      <div class="sd-modern-notice__content" v-html="$t('product_tax_profile.dialog.subscription_tips')" />
+    </div>
+    <p v-if="isSubscription && current_tax_profile" class="b-product-tax-summary__message">{{ t(current_tax_profile.included ? 'tax_included' : 'tax_excluded') }}</p>
+    <p v-if="!isSubscription && current_tax_profile && !current_tax_profile.enable && shop.tax?.enable" class="b-product-tax-summary__message" role="status">{{ $t('add_product.edit_tax.inactive_profile') }}</p>
+    <p v-if="!isSubscription && taxMode === 'disabled'" class="b-product-tax-summary__message" role="status">{{ taxSummary }}</p>
+
+    <details class="sd-modern-disclosure b-product-tax-summary__details">
+      <summary class="sd-modern-disclosure__summary">
+        <span><b-product-edit-info-icon name="Info" :size="16" />{{ t('details') }}</span>
+        <b-product-edit-info-icon name="ChevronDown" :size="16" class="sd-modern-disclosure__chevron" />
+      </summary>
+      <div class="b-product-tax-summary__rule">
+        <template v-if="!isSubscription && taxMode !== 'disabled'">
+          <p>{{ t(taxUsesProfile ? 'dedicated_source' : 'default_source') }} · {{ taxSummary }}</p>
+          <div v-if="taxMode === 'internal'" class="b-product-tax-summary__flow" :aria-label="t('flow_label')">
+            <span><b-product-edit-info-icon name="Tag" :size="16" />{{ t(dialog_tax_included ? 'tax_included' : 'product_price') }}</span>
+            <template v-if="!dialog_tax_included">
+              <span class="b-product-tax-summary__operator" aria-hidden="true">+</span>
+              <span><b-product-edit-info-icon name="ReceiptText" :size="16" />{{ t('tax_part') }}<bdi v-if="fixedTaxRate">{{ goodsTaxValue }}</bdi></span>
+            </template>
+            <span class="b-product-tax-summary__operator" aria-hidden="true">=</span>
+            <span><b-product-edit-info-icon name="ShoppingCart" :size="16" />{{ t('checkout') }}</span>
+          </div>
+        </template>
+        <v-btn class="sd-modern-button sd-modern-button--inline" color="primary" variant="text" :to="{ name: 'BPageShopFinanceTax', params: { shop_id: shop.id } }" target="_blank" rel="noopener noreferrer">
+          {{ t('manage') }}<template #append><v-icon size="16">north_east</v-icon></template>
+        </v-btn>
+      </div>
+    </details>
+  </section>
+
   <v-list-item
+    v-if="!inline"
     :prepend-icon="
       product.tax_id && current_tax_profile?.icon
         ? current_tax_profile.icon
@@ -96,6 +214,7 @@
   <!-- ██████████████████████ Dialog > Select Tax profile ██████████████████████ -->
 
   <v-dialog
+    v-if="!inline"
     v-model="tax_dialog"
     :fullscreen="!modern || $vuetify.display.xs"
     :max-width="modern ? 820 : undefined"
@@ -169,7 +288,7 @@
           <details v-if="dialog_tax_rule" class="b-product-profile-tax__details">
             <summary><span>{{ t('details') }}</span><b-product-edit-info-icon name="ChevronDown" :size="16" /></summary>
             <dl class="b-product-profile-tax__rules">
-              <div><dt>{{ t('rule_source') }}</dt><dd>{{ t(tax_input == null ? 'default_source' : 'dedicated_source') }}</dd></div>
+              <div><dt>{{ t('rule_source') }}</dt><dd>{{ t(taxUsesProfile ? 'dedicated_source' : 'default_source') }}</dd></div>
               <div><dt>{{ t('calculation') }}</dt><dd>{{ taxCalculationDescription }}</dd></div>
               <div><dt>{{ t('price_behavior') }}</dt><dd>{{ t(taxMode === 'disabled' ? 'disabled_rule' : dialog_tax_included ? 'included_rule' : 'added_rule') }}</dd></div>
               <div><dt>{{ t('shipping') }}</dt><dd>{{ taxShippingDescription }}</dd></div>
@@ -313,18 +432,25 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from "vue";
+import { defineComponent, useId } from "vue";
 import BTaxProfileInput from "../../../tax/profile/input/BTaxProfileInput.vue";
 import BTaxProfileIncludePod from "../../../tax/profile/include-pod/BTaxProfileIncludePod.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import BProductEditInfoIcon from "../../edit/info/BProductEditInfoIcon.vue";
+import stripeIcon from "../../../../assets/trademark/stripe-icon.png";
 
 export default defineComponent({
   name: "BProductProfileTax",
+  setup: () => ({ profileFormId: useId(), stripeIcon }),
   components: { BProductEditInfoIcon, BTaxProfileInput, BTaxProfileIncludePod },
+  emits: ['save'],
 
   props: {
     modern: { type: Boolean, default: false },
+    inline: Boolean,
+    active: Boolean,
+    busy: Boolean,
+    readOnly: Boolean,
     product: {
       required: true,
       type: Object,
@@ -340,7 +466,7 @@ export default defineComponent({
   data: function () {
     return {
       tax_dialog: false,
-      tax_input: null,
+      tax_input: this.inline ? this.product.tax_id ?? null : null,
       tax_help: null,
     };
   },
@@ -358,11 +484,29 @@ export default defineComponent({
     missingTaxProfile() {
       return this.tax_input != null && !this.tax_input_profile;
     },
+    hasUnsavedChanges() {
+      return this.inline && String(this.tax_input ?? '') !== String(this.product.tax_id ?? '');
+    },
+    inlineSaveBlocked() {
+      return !this.tax_dialog || !this.active || this.busy || this.readOnly || !this.hasUnsavedChanges || this.missingTaxProfile;
+    },
+    taxUsesProfile() {
+      return this.inline ? this.dialog_tax_rule === this.current_tax_profile : this.tax_input != null;
+    },
     dialog_tax_rule() {
+      // Match checkout: the shop switch wins, then an enabled product profile, then store defaults.
+      if (this.inline) {
+        if (!this.shop.tax?.enable) return this.shop.tax || { enable: false };
+        return this.current_tax_profile?.enable ? this.current_tax_profile : this.shop.tax;
+      }
       if (this.modern && this.missingTaxProfile) return null;
       return this.tax_input_profile || this.shop.tax;
     },
     dialog_tax_included() {
+      if (this.inline && this.taxMode === 'external') {
+        const behavior = this.externalTaxMeta(this.dialog_tax_rule)?.tax_behavior;
+        if (behavior === 'inclusive' || behavior === 'exclusive') return behavior === 'inclusive';
+      }
       return Boolean(this.dialog_tax_rule?.included);
     },
     dialog_tax_disabled() {
@@ -388,6 +532,7 @@ export default defineComponent({
         : this.t(this.taxMode === 'internal' ? 'internal_method' : this.taxMode);
     },
     taxSummary() {
+      if (this.inline && this.taxMode === 'disabled') return this.$t('add_product.edit_tax.shop_disabled');
       const key = this.taxMode === 'unavailable' ? 'unavailable_summary'
         : this.taxMode === 'disabled' ? 'disabled_summary'
         : this.taxMode === 'external' ? 'external_summary'
@@ -409,6 +554,10 @@ export default defineComponent({
     },
     taxPriceLabel() {
       return this.t(this.taxMode === 'unavailable' ? 'unavailable' : this.taxMode === 'disabled' ? 'no_tax' : this.dialog_tax_included ? 'tax_included' : 'tax_excluded');
+    },
+    taxApplicationHelp() {
+      if (this.taxMode === 'disabled' || this.taxMode === 'unavailable') return this.taxSummary;
+      return this.t(this.dialog_tax_included ? 'included_summary' : 'added_summary');
     },
     taxCalculationDescription() {
       return this.t(this.taxMode === 'disabled' ? 'disabled_rule' : this.taxMode === 'external' ? 'external_rule' : this.fixedTaxRate ? 'fixed_rule' : 'location_rule', {
@@ -494,6 +643,8 @@ export default defineComponent({
     tax_dialog(open) { if (!open) this.tax_help = null; },
     product() { this.closeTaxDialog(); },
     'product.id'() { this.closeTaxDialog(); },
+    'product.tax_id'() { if (this.inline) this.closeTaxDialog(); },
+    readOnly(value) { if (this.inline && value) this.closeTaxDialog(); },
     shop() { this.closeTaxDialog(); },
     'shop.id'() { this.closeTaxDialog(); },
   },
@@ -517,30 +668,40 @@ export default defineComponent({
       const sign = new Intl.NumberFormat(locale, { style: 'percent' }).formatToParts(0).find(part => part.type === 'percentSign').value;
       return `${rate}${sign}`;
     },
+    taxProviderKey(tax) {
+      return this.externalTaxMeta(tax)?.provider || (this.inline ? 'stripe_tax' : null);
+    },
     taxProviderName(tax) {
-      return this.t(this.externalTaxMeta(tax)?.provider === 'stripe_tax' ? 'provider_stripe' : 'external');
+      return this.t(this.taxProviderKey(tax) === 'stripe_tax' ? 'provider_stripe' : 'external');
     },
     // ████████████████████ Set Tax ████████████████████
     showSetTax() {
       this.tax_help = null;
       this.tax_input = this.product.tax_id ?? null;
       this.tax_dialog = true;
+      if (this.inline) this.$nextTick(() => this.$refs.profilePicker?.$el?.querySelector?.('input')?.focus());
     },
     closeTaxDialog() {
+      const returnFocus = this.inline && this.active && this.tax_dialog;
       this.tax_help = null;
       this.tax_dialog = false;
       this.tax_input = this.product.tax_id ?? null;
+      if (returnFocus) this.$nextTick(() => this.$refs.changeProfile?.$el?.focus?.());
     },
     selectTax(tax_id) {
       if (this.modern && tax_id != null && !this.tax_profiles.some(tax => String(tax.id) === String(tax_id))) return;
       this.product.tax_id = tax_id ?? null;
       this.tax_dialog = false;
     },
+    saveInline() {
+      if (!this.inlineSaveBlocked) this.$emit('save', this.tax_input ?? null);
+    },
     externalTaxMeta(tax) {
       return tax?.meta?.external_tax || null;
     },
     isExternalTaxRule(tax) {
       const meta = this.externalTaxMeta(tax);
+      if (this.inline) return this.taxUsesProfile && Boolean(meta?.enabled);
       return Boolean(meta?.enabled && meta?.provider);
     },
     externalTaxProviderTitle(tax) {
@@ -788,6 +949,63 @@ export default defineComponent({
     .b-product-profile-tax__details summary { min-height: 44px; }
   }
   @media (pointer: coarse) { .b-product-profile-tax__details summary { min-height: 44px; } }
+}
+
+.b-product-tax-summary.sd-modern-widget {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border-radius: 16px;
+
+  .b-product-tax-summary__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; }
+  .b-product-tax-summary__identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .b-product-tax-summary__icon { flex: none; color: var(--sd-modern-muted); }
+  h3 { margin: 0; font-size: 17px; font-weight: 620; line-height: 1.3; letter-spacing: -.01em; }
+  .b-product-tax-summary__button { --v-btn-height: 38px; min-height: 38px; padding: 7px 12px; font-size: 13px; font-weight: 560; line-height: 20px; border-radius: 8px; }
+  .b-product-tax-summary__form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding-block-start: 13px; border-block-start: 1px solid var(--sd-modern-border); }
+  .b-product-tax-summary__selection { min-width: 0; }
+  .b-product-tax-summary__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .b-product-tax-summary__facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.22fr); margin: 0; padding-block: 13px; border-radius: 11px; background: var(--sd-modern-inset); }
+  .b-product-tax-summary__facts > div { min-width: 0; padding-inline: 14px; }
+  .b-product-tax-summary__facts > div + div:not(.b-product-tax-summary__rule-source) { border-inline-start: 1px solid var(--sd-modern-border); }
+  .b-product-tax-summary__facts dt { color: var(--sd-modern-muted); font-size: 11px; line-height: 16px; font-weight: 550; }
+  .b-product-tax-summary__facts > div:not(.b-product-tax-summary__rule-source) > dt { display: flex; align-items: center; gap: 4px; min-block-size: 28px; }
+  .b-product-tax-summary__facts dt .sd-modern-info-button { flex: none; }
+  .b-product-tax-summary__facts dd { margin: 4px 0 0; font-size: 17px; line-height: 24px; font-weight: 620; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .b-product-tax-summary__rule-source { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .b-product-tax-summary__facts > div + .b-product-tax-summary__rule-source { margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--sd-modern-border); }
+  .b-product-tax-summary__facts .b-product-tax-summary__rule-source {
+    dt, dd { line-height: 18px; }
+    dd { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 12px; font-weight: 550; letter-spacing: normal; }
+    dd > :is(img, svg, .v-icon) { flex: none; }
+  }
+  .b-product-tax-summary__shop-icon { object-fit: contain; border-radius: 50%; }
+  .b-product-tax-summary__provider-icon { object-fit: contain; border-radius: 3px; }
+  .b-product-tax-summary__message { margin: 0; font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
+  .b-product-tax-summary__details { min-width: 0; margin-block: -6px -9px; }
+  .b-product-tax-summary__details .sd-modern-disclosure__summary { align-items: center; justify-content: space-between; gap: 8px; min-height: 35px; padding: 4px 7px; border-radius: 7px; color: var(--sd-modern-muted); font-size: 12px; font-weight: 550; line-height: 18px; }
+  .b-product-tax-summary__details summary > span { display: flex; align-items: center; gap: 8px; }
+  .b-product-tax-summary__rule { margin-block-start: 5px; padding: 12px 7px 8px; border-block-start: 1px solid var(--sd-modern-border); }
+  .b-product-tax-summary__rule p { margin: 0; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); }
+  .b-product-tax-summary__flow { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-block-start: 10px; }
+  .b-product-tax-summary__flow > span:not(.b-product-tax-summary__operator) { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 7px; background: var(--sd-modern-inset); font-size: 12px; line-height: 18px; }
+  .b-product-tax-summary__flow > span:last-child { background: rgba(var(--v-theme-primary), .07); }
+  .b-product-tax-summary__operator { color: var(--sd-modern-muted); }
+
+  @media (max-width: 570px) {
+    gap: 13px;
+    padding: 13px;
+    .b-product-tax-summary__form { grid-template-columns: minmax(0, 1fr); }
+    .b-product-tax-summary__facts > div { padding-inline: 7px; }
+    .b-product-tax-summary__facts dd { font-size: 14px; line-height: 20px; }
+  }
+  @media (max-width: 599px), (pointer: coarse) {
+    .b-product-tax-summary__facts > div:not(.b-product-tax-summary__rule-source) > dt { min-block-size: 44px; }
+    .b-product-tax-summary__header .sd-modern-button--inline,
+    .b-product-tax-summary__button { --v-btn-height: 44px; min-height: 44px; }
+    .b-product-tax-summary__details .sd-modern-disclosure__summary { min-height: 44px; }
+  }
 }
 
 .b-product-profile-tax--modern {

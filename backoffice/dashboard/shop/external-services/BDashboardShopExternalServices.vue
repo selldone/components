@@ -77,16 +77,17 @@
               {{
                 $t(
                   item.service.enable
-                    ? "global.commons.enable"
-                    : "global.commons.disable",
+                    ? "global.active"
+                    : "global.inactive",
                 )
               }}
             </span>
             <span>
               {{ $t("admin_shop.dashboard.modern.service_errors") }} ·
               {{
-                item.service.errors ??
-                $t("admin_shop.dashboard.technical.not_reported")
+                item.service.errors == null
+                  ? $t("admin_shop.dashboard.technical.not_reported")
+                  : $n(Number(item.service.errors))
               }}
             </span>
           </div>
@@ -284,11 +285,10 @@ export default {
     services() {
       return [
         {
-          type: "SMS",
+          type: this.$t("global.commons.sms"),
           description: "admin_shop.dashboard.technical.sms_description",
           title:
-            this.sms_provider?.title ||
-            this.sms_service?.driver ||
+            (this.sms_provider.driver !== "default" && this.sms_provider.title) ||
             this.$t("global.commons.default"),
           icon:
             this.sms_provider?.driver !== "default"

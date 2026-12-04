@@ -485,50 +485,48 @@ export default {
 
   data: () => ({
     tab: 0,
-
-    contents: [
-      {
-        title: "20 Min 😄 | Work with Selldone",
-        image: require("../onboarding/assets/20min-full-vedo-cover.jpg"),
-        video: "https://youtu.be/mlw4KxlVFCc",
-      },
-
-      {
-        title: "Why No-plugin Platform = Business OS!?",
-        image: require("../onboarding/assets/video-3j85CI2kRmY.jpg"),
-        video: "https://youtu.be/3j85CI2kRmY",
-      },
-
-      {
-        title: "What is Selldone and How does it work?",
-        image: require("../onboarding/assets/video-XpojjG8cbFk.jpg"),
-        video: "https://youtu.be/XpojjG8cbFk",
-      },
-      {
-        title: "Selldone Fast Overview",
-        image: require("../../assets/guides/video-full-review.jpg"),
-        video: "https://youtu.be/8iWXswJxQ7Q",
-      },
-
-      {
-        title: "Google Merchant Center",
-        image: require("../onboarding/assets/video-JIESHSJPdKM.jpg"),
-        video: "https://youtu.be/JIESHSJPdKM",
-      },
-      {
-        title: "Printful Online Store in 60sec",
-        image: require("../onboarding/assets/video-CqgZG3Vkf64.jpg"),
-        video: "https://youtu.be/CqgZG3Vkf64",
-      },
-      {
-        title: "Printify Online Store in 60sec",
-        image: require("../onboarding/assets/video-Gj5svwRfo1A.jpg"),
-        video: "https://youtu.be/Gj5svwRfo1A",
-      },
-    ],
   }),
 
   computed: {
+    contents() {
+      return [
+        {
+          title: this.$t("onboarding.video_titles.working_with_selldone"),
+          image: require("../onboarding/assets/20min-full-vedo-cover.jpg"),
+          video: "https://youtu.be/mlw4KxlVFCc",
+        },
+        {
+          title: this.$t("onboarding.video_titles.no_plugins"),
+          image: require("../onboarding/assets/video-3j85CI2kRmY.jpg"),
+          video: "https://youtu.be/3j85CI2kRmY",
+        },
+        {
+          title: this.$t("onboarding.video_titles.how_it_works"),
+          image: require("../onboarding/assets/video-XpojjG8cbFk.jpg"),
+          video: "https://youtu.be/XpojjG8cbFk",
+        },
+        {
+          title: this.$t("onboarding.video_titles.overview"),
+          image: require("../../assets/guides/video-full-review.jpg"),
+          video: "https://youtu.be/8iWXswJxQ7Q",
+        },
+        {
+          title: "Google Merchant Center",
+          image: require("../onboarding/assets/video-JIESHSJPdKM.jpg"),
+          video: "https://youtu.be/JIESHSJPdKM",
+        },
+        {
+          title: this.$t("onboarding.video_titles.printful"),
+          image: require("../onboarding/assets/video-CqgZG3Vkf64.jpg"),
+          video: "https://youtu.be/CqgZG3Vkf64",
+        },
+        {
+          title: this.$t("onboarding.video_titles.printify"),
+          image: require("../onboarding/assets/video-Gj5svwRfo1A.jpg"),
+          video: "https://youtu.be/Gj5svwRfo1A",
+        },
+      ];
+    },
     setup_steps() {
       const steps = [
         {

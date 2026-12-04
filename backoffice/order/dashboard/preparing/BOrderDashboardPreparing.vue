@@ -20,6 +20,7 @@
             'sd-modern-widget b-order-preparation-modern',
             { 'b-order-preparation-modern--compact': compactShipping },
             { 'b-order-preparation-modern--vendor': modernVendorPanel },
+            { 'b-order-preparation-modern--merchant': modernMerchantLayout },
           ]
         : {
             '-activated': in_this_step,
@@ -29,13 +30,18 @@
     class="text-start"
   >
     <u-widget-header
-      :icon="modernVendorPanel ? undefined : modern ? 'inventory_2' : 'precision_manufacturing'"
       :class="{
         'sd-modern-form-header b-order-preparation-modern__header': modern,
       }"
       :title="$t('process_center.preparing.title')"
     >
-      <template v-if="modernVendorPanel" #icon><b-vendor-order-icon name="package" :size="20" class="b-order-preparation-modern__vendor-heading-icon" /></template>
+      <template #icon>
+        <b-order-processing-icon
+          name="preparation"
+          :size="modernVendorPanel ? 20 : 22"
+          :class="modernVendorPanel ? 'b-order-preparation-modern__vendor-heading-icon' : 'me-2'"
+        />
+      </template>
       <template v-if="modernVendorPanel && show_inputs && !vendorPackageWarning" #actions>
         <button type="button" class="b-order-preparation-modern__vendor-toggle" :aria-expanded="vendorPackageExpanded" @click="vendor_package_expanded = !vendorPackageExpanded"><b-vendor-order-icon name="chevron-down" :size="16" :class="{ 'rotate-180': vendorPackageExpanded }" />{{ $t(vendorPackageExpanded ? 'vendor_fulfillment.hide_preparation' : 'vendor_fulfillment.show_preparation') }}</button>
       </template>
@@ -69,6 +75,7 @@
         location="top"
         content-class="sd-modern-tooltip text-start"
         :open-on-click="true"
+        :open-on-focus="true"
       >
         <template #activator="{ props }">
           <v-btn
@@ -77,7 +84,10 @@
             variant="text"
             class="sd-modern-icon-button sd-modern-info-button b-order-preparation-modern__help"
             :aria-label="$t('process_center.modern.preparation_help')"
-          ><b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" /></v-btn>
+          >
+            <b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" />
+            <v-icon v-else-if="modernMerchantLayout" size="14" aria-hidden="true">info_outline</v-icon>
+          </v-btn>
         </template>
         {{ $tm("process_center.preparing.checklist").join(" ") }}
       </v-tooltip>
@@ -172,10 +182,6 @@
         :class="{ 'b-order-preparation-modern__grid': modern }"
         no-gutters
       >
-        <div
-          :class="{ 'b-order-preparation-modern__column': modern }"
-          :style="modern ? undefined : 'display: contents'"
-        >
           <v-col
             v-if="has_shipping_services"
             :class="{ 'b-order-preparation-modern__method': modern }"
@@ -184,7 +190,10 @@
           >
             <!-- Delivery Type -->
 
-            <p class="mt-2 small text-muted">
+            <h3 v-if="modernMerchantLayout" class="b-order-preparation-modern__section-title">
+              {{ $t("process_center.preparing.delivery_type") }}
+            </h3>
+            <p v-else class="mt-2 small text-muted">
               <b-vendor-order-icon v-if="modernVendorPanel" name="truck" :size="16" class="me-1" /><v-icon v-else size="small">{{
                 modern ? "local_shipping" : "fa:fas fa-shipping-fast"
               }}</v-icon>
@@ -192,8 +201,75 @@
             </p>
 
             <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃ Select Type ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
+            <template v-if="modernMerchantLayout && !compactShipping && !isModernFulfillment">
+              <div
+                v-if="selectedTransportation || (!is_ready_action_disabled && transportation_items.length)"
+                class="b-order-preparation-modern__carrier"
+              >
+                <v-avatar v-if="selectedTransportation" size="36" rounded="lg" class="b-order-preparation-modern__carrier-icon">
+                  <img :src="selectedTransportation.image" width="24" height="24" alt="" />
+                </v-avatar>
+                <div v-if="selectedTransportation" class="b-order-preparation-modern__carrier-name">
+                  <strong>{{ selectedTransportation.title }}</strong>
+                  <p v-if="selectedTransportation.desc">{{ selectedTransportation.desc }}</p>
+                </div>
+                <v-menu
+                  v-if="!is_ready_action_disabled && transportation_items.length"
+                  content-class="sd-modern-select-menu text-start"
+                  location="bottom end"
+                  max-height="420"
+                  max-width="420"
+                >
+                  <template #activator="{ props }">
+                    <v-btn
+                      v-bind="props"
+                      aria-haspopup="listbox"
+                      :aria-label="selectedTransportation
+                        ? `${$t('process_center.modern.preparation_change_shipping')} · ${$t('process_center.preparing.delivery_type')}`
+                        : undefined"
+                      append-icon="expand_more"
+                      class="b-order-preparation-modern__change"
+                      color="primary"
+                      min-height="44"
+                      variant="text"
+                    >{{ $t(selectedTransportation
+                        ? "process_center.modern.preparation_change_shipping"
+                        : "process_center.modern.preparation_choose_shipping") }}</v-btn>
+                  </template>
+                  <v-list
+                    :aria-label="$t('process_center.preparing.delivery_type')"
+                    density="compact"
+                    role="listbox"
+                  >
+                    <v-list-item
+                      v-for="item in transportation_items"
+                      :key="item.value"
+                      :active="transportation === item.value"
+                      :aria-selected="transportation === item.value"
+                      :title="item.title"
+                      :subtitle="item.desc"
+                      :value="item.value"
+                      class="b-order-preparation-modern__method-option"
+                      role="option"
+                      @click="transportation = item.value"
+                    >
+                      <template #prepend>
+                        <v-avatar size="24" rounded="0" class="me-2">
+                          <img :src="item.image" width="24" height="24" alt="" />
+                        </v-avatar>
+                      </template>
+                    </v-list-item>
+                  </v-list>
+                </v-menu>
+              </div>
+              <div v-else class="sd-modern-subtitle">
+                {{ $t(transportation_items.length
+                  ? "process_center.modern.preparation_no_shipping_selected"
+                  : "process_center.modern.preparation_no_shipping_methods") }}
+              </div>
+            </template>
             <v-select
-              v-if="modern && compactShipping"
+              v-else-if="modern && compactShipping"
               v-model="transportation"
               :items="transportation_items"
               :disabled="is_ready_action_disabled"
@@ -241,7 +317,7 @@
                     <span
                       v-if="transportationLimits(item.raw).length"
                       class="b-order-preparation-modern__option-limits"
-                      >{{ transportationLimits(item.raw).join(" · ") }}</span
+                      >{{ transportationLimits(item.raw).map(({ label, value }) => `${$t(label)}: ${value}`).join(" · ") }}</span
                     >
                     <span class="b-order-preparation-modern__option-services">
                       <s-dense-images-circles
@@ -278,6 +354,7 @@
               v-model="transportation"
               :items="transportation_items"
               :readonly="!isActive || ((modernVendorPanel || isModernFulfillment) && is_ready_action_disabled)"
+              :accessible="modernMerchantLayout"
               border
               :class="
                 modern ? 'b-order-preparation-modern__method-select' : 'my-5'
@@ -290,6 +367,7 @@
             >
               <template v-slot:append-title="{ item }">
                 <span
+                  v-if="!modernMerchantLayout || item.value !== transportation"
                   :class="{
                     'b-order-preparation-modern__method-limits': modern,
                   }"
@@ -350,6 +428,7 @@
 
               <template v-slot:description="{ item }">
                 <div
+                  v-if="!modernMerchantLayout || item.value !== transportation"
                   :class="
                     modern
                       ? 'b-order-preparation-modern__method-services'
@@ -402,7 +481,66 @@
                 </div>
               </template>
             </u-smart-select>
+            <template v-if="modernMerchantLayout">
+              <div v-if="selectedTransportationLimits.length" class="b-order-preparation-modern__carrier-limits">
+                <h4>{{ $t("process_center.modern.preparation_carrier_limits") }}</h4>
+                <dl>
+                  <div v-for="limit in selectedTransportationLimits" :key="limit.label">
+                    <dt>
+                      {{ $t(limit.label) }}
+                      <small v-if="limit.dimensions">
+                        {{ $t("add_product.shipping_modern.width_short") }} ×
+                        {{ $t("add_product.shipping_modern.length_short") }} ×
+                        {{ $t("add_product.shipping_modern.height_short") }}
+                      </small>
+                    </dt>
+                    <dd><bdi>{{ limit.value }}</bdi></dd>
+                  </div>
+                </dl>
+              </div>
+              <div v-if="selectedTransportation?.info" class="b-order-preparation-modern__method-services">
+                <s-dense-images-circles
+                  v-if="Array.isArray(selectedTransportation.info.service_ids) && selectedTransportation.info.service_ids.length"
+                  :images="selectedTransportation.info.service_ids.map((id) => DeliveryServiceHelper.GetDeliveryServiceIconById(id))"
+                  :limit="20"
+                  :size="24"
+                  :title="$t('global.commons.delivery_services')"
+                  color="#673AB7"
+                />
+                <u-dense-circles-users
+                  v-if="Array.isArray(selectedTransportation.info.user_ids) && selectedTransportation.info.user_ids.length"
+                  :ids="selectedTransportation.info.user_ids"
+                  :limit="20"
+                  :size="24"
+                  :title="$t('vendor_add.shipping.couriers')"
+                  color="#FFA000"
+                />
+              </div>
+              <v-alert
+                v-if="distance_warning"
+                class="sd-modern-notice sd-modern-notice--compact b-order-preparation-modern__warning"
+                density="compact"
+                icon="warning_amber"
+                :icon-size="18"
+                variant="flat"
+              >
+                {{ $t("process_center.preparing.distance_warning") }}
+                <bdi>{{ $t("global.commons.max") }} {{ shop_transportation?.distance }} {{ distance_unit }}</bdi>
+              </v-alert>
+            </template>
           </v-col>
+          <div
+            :class="{
+              'b-order-preparation-modern__column': modern,
+              'b-order-preparation-modern__package': modernMerchantLayout,
+            }"
+            :style="modern ? undefined : 'display: contents'"
+          >
+          <h3 v-if="modernMerchantLayout" class="b-order-preparation-modern__section-title">
+            {{ $t(compactShipping
+              ? "process_center.modern.subscription_package_title"
+              : "process_center.modern.preparation_package_title") }}
+          </h3>
           <div
             v-if="
               modern && !isRolePanel && (!IS_VENDOR_PANEL || CAN_ADD_SHIPPING)
@@ -413,7 +551,7 @@
               v-if="compactShipping"
               class="b-order-preparation-modern__package-heading"
             >
-              <h3 class="sd-modern-list-header">
+              <h3 v-if="!modernMerchantLayout" class="sd-modern-list-header">
                 {{ $t("process_center.modern.subscription_package_title") }}
               </h3>
               <p>
@@ -422,10 +560,11 @@
             </div>
             <b-box-input
               v-model="box_id"
-              :modern="modern && (compactShipping || modernVendorPanel)"
-              :disabled="compactShipping || modernVendorPanel || isModernFulfillment ? is_ready_action_disabled : undefined"
+              :modern="modern && (compactShipping || modernVendorPanel || modernMerchantLayout)"
+              :disabled="compactShipping || modernVendorPanel || isModernFulfillment || modernMerchantLayout ? is_ready_action_disabled : undefined"
               :dimension-unit="size_unit"
               :weight-unit="mass_unit"
+              :hide-details="modernMerchantLayout ? 'auto' : undefined"
               :label="$t('process_center.modern.load_package_measurements')"
               class="sd-modern-underlined-field b-order-preparation-modern__box-input"
               @update:model-value="loadPackageMeasurements"
@@ -463,9 +602,11 @@
                   : `Total items weight: ${total_items_weight} ${mass_unit}`
               "
               :min="total_items_weight"
+              :hide-details="modernMerchantLayout"
+              :text-center="!modernMerchantLayout"
               :readonly="
                 !isActive ||
-                (modern && (compactShipping || modernVendorPanel || isModernFulfillment) && is_ready_action_disabled)
+                (modern && (compactShipping || modernVendorPanel || isModernFulfillment || modernMerchantLayout) && is_ready_action_disabled)
               "
               :suffix="mass_unit"
               :class="
@@ -485,21 +626,26 @@
             </p>
 
             <div
-              v-if="has_shipping_services"
+              v-if="has_shipping_services && (!modernMerchantLayout || weight_warning || volume_warning)"
               :class="modern ? 'b-order-preparation-modern__warnings' : 'mt-5'"
             >
               <v-alert
+                v-if="!modernMerchantLayout"
                 :model-value="distance_warning"
                 :class="
                   modern
-                    ? 'sd-modern-notice b-order-preparation-modern__warning'
+                    ? 'sd-modern-notice sd-modern-notice--compact b-order-preparation-modern__warning'
                     : 'small mb-2'
                 "
                 :color="modern ? undefined : '#F57C00'"
                 density="compact"
                 :variant="modern ? 'flat' : 'tonal'"
               >
-                <b-vendor-order-icon v-if="modernVendorPanel" name="navigation" :size="17" class="me-2" /><v-icon v-else start>fa:fas fa-compass</v-icon>
+                <template v-if="modern" #prepend>
+                  <b-vendor-order-icon v-if="modernVendorPanel" name="navigation" :size="18" aria-hidden="true" />
+                  <v-icon v-else size="18" aria-hidden="true">explore</v-icon>
+                </template>
+                <v-icon v-if="!modern" start>fa:fas fa-compass</v-icon>
                 {{ $t("process_center.preparing.distance_warning") }}
                 <v-chip
                   class="ma-1"
@@ -514,14 +660,18 @@
                 :model-value="weight_warning"
                 :class="
                   modern
-                    ? 'sd-modern-notice b-order-preparation-modern__warning'
+                    ? 'sd-modern-notice sd-modern-notice--compact b-order-preparation-modern__warning'
                     : 'small mb-2'
                 "
                 :color="modern ? undefined : '#F57C00'"
                 density="compact"
                 :variant="modern ? 'flat' : 'tonal'"
               >
-                <b-vendor-order-icon v-if="modernVendorPanel" name="weight" :size="17" class="me-2" /><v-icon v-else start>fa:fas fa-weight-hanging</v-icon>
+                <template v-if="modern" #prepend>
+                  <b-vendor-order-icon v-if="modernVendorPanel" name="weight" :size="18" aria-hidden="true" />
+                  <v-icon v-else size="18" aria-hidden="true">scale</v-icon>
+                </template>
+                <v-icon v-if="!modern" start>fa:fas fa-weight-hanging</v-icon>
                 {{ $t("process_center.preparing.weight_warning") }}
                 <v-chip
                   class="ma-1"
@@ -536,14 +686,18 @@
                 :model-value="volume_warning"
                 :class="
                   modern
-                    ? 'sd-modern-notice b-order-preparation-modern__warning'
+                    ? 'sd-modern-notice sd-modern-notice--compact b-order-preparation-modern__warning'
                     : 'small mb-2'
                 "
                 :color="modern ? undefined : '#F57C00'"
                 density="compact"
                 :variant="modern ? 'flat' : 'tonal'"
               >
-                <b-vendor-order-icon v-if="modernVendorPanel" name="ruler" :size="17" class="me-2" /><v-icon v-else start>fa:fas fa-ruler-combined</v-icon>
+                <template v-if="modern" #prepend>
+                  <b-vendor-order-icon v-if="modernVendorPanel" name="ruler" :size="18" aria-hidden="true" />
+                  <v-icon v-else size="18" aria-hidden="true">straighten</v-icon>
+                </template>
+                <v-icon v-if="!modern" start>fa:fas fa-ruler-combined</v-icon>
 
                 {{ $t("process_center.preparing.volume_warning") }}
                 <v-chip
@@ -573,13 +727,7 @@
               </v-alert>
             </div>
           </v-col>
-        </div>
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Size ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-
-        <div
-          :class="{ 'b-order-preparation-modern__column': modern }"
-          :style="modern ? undefined : 'display: contents'"
-        >
           <v-col
             :class="
               modern
@@ -598,9 +746,11 @@
               v-model="width"
               :label="$t('product_extra_physical.width')"
               :min="0"
+              :hide-details="modernMerchantLayout"
+              :text-center="!modernMerchantLayout"
               :readonly="
                 !isActive ||
-                (modern && (compactShipping || modernVendorPanel || isModernFulfillment) && is_ready_action_disabled)
+                (modern && (compactShipping || modernVendorPanel || isModernFulfillment || modernMerchantLayout) && is_ready_action_disabled)
               "
               :step="10"
               :suffix="size_unit"
@@ -615,9 +765,11 @@
               v-model="length"
               :label="$t('product_extra_physical.length')"
               :min="0"
+              :hide-details="modernMerchantLayout"
+              :text-center="!modernMerchantLayout"
               :readonly="
                 !isActive ||
-                (modern && (compactShipping || modernVendorPanel || isModernFulfillment) && is_ready_action_disabled)
+                (modern && (compactShipping || modernVendorPanel || isModernFulfillment || modernMerchantLayout) && is_ready_action_disabled)
               "
               :step="10"
               :suffix="size_unit"
@@ -632,9 +784,11 @@
               v-model="height"
               :label="$t('product_extra_physical.height')"
               :min="0"
+              :hide-details="modernMerchantLayout"
+              :text-center="!modernMerchantLayout"
               :readonly="
                 !isActive ||
-                (modern && (compactShipping || modernVendorPanel || isModernFulfillment) && is_ready_action_disabled)
+                (modern && (compactShipping || modernVendorPanel || isModernFulfillment || modernMerchantLayout) && is_ready_action_disabled)
               "
               :step="10"
               :suffix="size_unit"
@@ -680,8 +834,35 @@
               "
             ></b-box-input>
 
+            <div
+              v-if="modernMerchantLayout || modernVendorPanel"
+              class="b-order-preparation-modern__preview"
+              role="img"
+              :aria-label="has_box_size
+                ? $t('add_product.shipping_modern.preview_accessibility', { width, length, height, unit: size_unit })
+                : $t('add_product.shipping_modern.preview_empty')"
+            >
+              <u-cube
+                v-if="has_box_size"
+                :x="width"
+                :y="length"
+                :z="height"
+                :size="96"
+                cardboard
+                aria-hidden="true"
+              />
+              <u-cube
+                v-else
+                modern
+                :x="width"
+                :y="length"
+                :z="height"
+                aria-hidden="true"
+                class="b-order-preparation-modern__preview-outline"
+              />
+            </div>
             <u-cube
-              v-if="has_box_size"
+              v-else-if="has_box_size"
               :x="width"
               :y="length"
               :z="height"
@@ -739,6 +920,7 @@ import SDenseImagesCircles from "../../../../ui/image/SDenseImagesCircles.vue";
 import { Basket, DeliveryServiceHelper } from "@selldone/core-js";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
 import BVendorOrderIcon from "../../../process-center/list/icon/BVendorOrderIcon.vue";
+import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
 import { VendorMemberTypes } from "@selldone/core-js/models/shop/vendor/vendor_member.model.ts";
 import BBoxInput from "@selldone/components-vue/backoffice/box/input/BBoxInput.vue";
 
@@ -746,6 +928,7 @@ export default {
   name: "BOrderDashboardPreparing",
   components: {
     BVendorOrderIcon,
+    BOrderProcessingIcon,
     BBoxInput,
     UWidgetHeader,
     SDenseImagesCircles,
@@ -803,6 +986,9 @@ export default {
   },
 
   computed: {
+    modernMerchantLayout() {
+      return this.modern && !this.modernVendorPanel && !this.isRolePanel;
+    },
     isModernFulfillment() {
       return this.modern && this.isFulfillment;
     },
@@ -903,7 +1089,9 @@ export default {
     },
 
     has_box_size() {
-      return this.width > 0 && this.length > 0 && this.height > 0;
+      return [this.width, this.length, this.height].every(
+        (value) => Number.isFinite(Number(value)) && Number(value) > 0,
+      );
     },
     isActive() {
       return (
@@ -1005,6 +1193,26 @@ export default {
       return out;
     },
 
+    selectedTransportation() {
+      return this.transportation_items.find((item) => item.value === this.transportation);
+    },
+
+    selectedTransportationLimits() {
+      const item = this.selectedTransportation;
+      if (!item) return [];
+      const limits = this.transportationLimits(item);
+      const { max_w, max_l, max_h } = item.transportation;
+      if (!max_w || !max_l || !max_h) return limits;
+      return [
+        ...limits.slice(0, -3),
+        {
+          label: "process_center.preparing.packing_size",
+          value: `${max_w} × ${max_l} × ${max_h} ${this.size_unit}`,
+          dimensions: true,
+        },
+      ];
+    },
+
     total_items_weight() {
       return BasketHelper.GetTotalBasketItemsWeight(this.basket);
     },
@@ -1013,26 +1221,18 @@ export default {
     transportationLimits(item) {
       const limits = item.transportation;
       return [
-        limits?.distance
-          ? `${this.$t("global.commons.distance")}: ${limits.distance} ${this.distance_unit}`
-          : null,
-        limits?.max_weight
-          ? `${this.$t("global.commons.weight")}: ${limits.max_weight} ${this.mass_unit}`
-          : null,
-        limits?.max_w
-          ? `${this.$t("global.commons.width")}: ${limits.max_w} ${this.size_unit}`
-          : null,
-        limits?.max_l
-          ? `${this.$t("global.commons.length")}: ${limits.max_l} ${this.size_unit}`
-          : null,
-        limits?.max_h
-          ? `${this.$t("global.commons.height")}: ${limits.max_h} ${this.size_unit}`
-          : null,
-      ].filter(Boolean);
+        ["global.commons.distance", limits?.distance, this.distance_unit],
+        ["global.commons.weight", limits?.max_weight, this.mass_unit],
+        ["global.commons.width", limits?.max_w, this.size_unit],
+        ["global.commons.length", limits?.max_l, this.size_unit],
+        ["global.commons.height", limits?.max_h, this.size_unit],
+      ]
+        .filter(([, value]) => value)
+        .map(([label, value, unit]) => ({ label, value: `${value} ${unit}` }));
     },
     loadPackageMeasurements(packageInfo) {
-      // Clearing the preset keeps the measurements available for manual editing.
-      if (!packageInfo) return;
+      // Clearing or typing in the combobox keeps the current measurements.
+      if (!packageInfo || typeof packageInfo !== "object") return;
       this.width = packageInfo.width;
       this.length = packageInfo.length;
       this.height = packageInfo.height;
@@ -1450,12 +1650,287 @@ export default {
     }
   }
 }
+.b-order-preparation-modern--merchant {
+  container-type: inline-size;
+
+  .b-order-preparation-modern__subtitle {
+    margin-block-end: 14px;
+  }
+
+  .b-order-preparation-modern__grid {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    align-items: stretch;
+    gap: 24px;
+    padding-block: 18px;
+    border-block: 1px solid var(--sd-modern-border);
+  }
+
+  .b-order-preparation-modern__method {
+    grid-area: auto;
+    min-width: 0;
+  }
+
+  .b-order-preparation-modern__section-title {
+    margin: 0;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .b-order-preparation-modern__method > .b-order-preparation-modern__section-title {
+    margin-block-end: 12px;
+  }
+
+  .b-order-preparation-modern__carrier {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+  }
+
+  .b-order-preparation-modern__carrier-icon {
+    background: var(--sd-modern-inset);
+  }
+
+  .b-order-preparation-modern__carrier-icon img {
+    object-fit: contain;
+  }
+
+  .b-order-preparation-modern__carrier-name {
+    flex: 1 1 100px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    p {
+      margin: 2px 0 0;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+    }
+  }
+
+  .b-order-preparation-modern__change {
+    max-width: 100%;
+    text-transform: none;
+
+    :deep(.v-btn__content) {
+      white-space: normal;
+      text-align: start;
+    }
+  }
+
+  .b-order-preparation-modern__carrier-limits {
+    margin-block: 14px 10px;
+    font-size: 12px;
+
+    h4 {
+      margin: 0 0 3px;
+      font-size: inherit;
+      font-weight: 500;
+    }
+
+    dl,
+    dd {
+      margin: 0;
+    }
+
+    dl > div {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding-block: 5px;
+      border-block-end: 1px solid var(--sd-modern-border);
+    }
+
+    dt {
+      color: var(--sd-modern-muted);
+    }
+
+    small {
+      margin-inline-start: 4px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    dd {
+      text-align: end;
+      overflow-wrap: anywhere;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .b-order-preparation-modern__method-services:empty {
+    display: none;
+  }
+
+  .b-order-preparation-modern__method > .b-order-preparation-modern__warning {
+    margin-block: 12px 0;
+  }
+
+  .b-order-preparation-modern__package {
+    --preparation-field-label-inset: 18px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) clamp(64px, 17cqi, 104px);
+    align-content: start;
+    gap: 12px;
+    min-width: 0;
+    padding-inline-start: 24px;
+    border-inline-start: 1px solid var(--sd-modern-border);
+  }
+
+  .b-order-preparation-modern__package > .b-order-preparation-modern__section-title,
+  .b-order-preparation-modern__package-picker,
+  .b-order-preparation-modern__weight-help,
+  .b-order-preparation-modern__warnings {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .b-order-preparation-modern__box-input {
+    max-width: none;
+  }
+
+  .b-order-preparation-modern__input,
+  .b-order-preparation-modern__box-input {
+    --sd-modern-field-height: 56px;
+
+    :deep(.v-field--variant-underlined) {
+      --v-field-padding-top: 24px;
+      --v-field-padding-bottom: 6px;
+      --v-input-padding-top: 0px;
+    }
+
+    :deep(.v-field--variant-underlined .v-field__input),
+    :deep(.v-field--variant-underlined .v-field__append-inner) {
+      padding-block: var(--v-field-padding-top) var(--v-field-padding-bottom);
+    }
+
+    :deep(.v-field--variant-underlined .v-field-label--floating) {
+      inset-block-start: var(--preparation-field-label-inset);
+    }
+  }
+
+  .b-order-preparation-modern__input {
+    --preparation-input-size: 14px;
+
+    :deep(.v-field__input),
+    :deep(.v-text-field__suffix) {
+      font-size: var(--preparation-input-size);
+      line-height: 24px;
+    }
+  }
+
+  .b-order-preparation-modern__weight-field :deep(.v-field__append-inner > .v-chip) {
+    display: none;
+  }
+
+  @media (max-width: 680px), (pointer: coarse) {
+    .b-order-preparation-modern__input {
+      --preparation-input-size: 16px;
+    }
+  }
+
+  .b-order-preparation-modern__weight-field { grid-area: 3 / 1; }
+  .b-order-preparation-modern__width-field { grid-area: 3 / 2; }
+  .b-order-preparation-modern__length-field { grid-area: 4 / 1; }
+  .b-order-preparation-modern__height-field { grid-area: 4 / 2; }
+
+  .b-order-preparation-modern__weight-help {
+    grid-row: 5;
+    margin: 0;
+  }
+
+  .b-order-preparation-modern__warnings {
+    grid-row: 6;
+  }
+
+  .b-order-preparation-modern__preview {
+    grid-area: 3 / 3 / 5;
+    justify-self: stretch;
+    // Center on the visible label-to-underline span of both field rows.
+    margin-block-start: var(--preparation-field-label-inset);
+  }
+
+  @container (max-width: 610px) {
+    .b-order-preparation-modern__grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 18px;
+    }
+
+    .b-order-preparation-modern__package {
+      padding: 16px 0 0;
+      border-inline-start: 0;
+      border-block-start: 1px solid var(--sd-modern-border);
+    }
+  }
+
+  @container (max-width: 340px) {
+    .b-order-preparation-modern__action {
+      width: 100%;
+    }
+  }
+
+  @container (max-width: 270px) {
+    .b-order-preparation-modern__package {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .b-order-preparation-modern__preview {
+      grid-area: 7 / 1 / 8 / -1;
+      justify-self: start;
+      width: 80px;
+      margin-block-start: 0;
+    }
+  }
+}
+
+.b-order-preparation-modern--merchant,
+.b-order-preparation-modern--vendor {
+  .b-order-preparation-modern__preview {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    aspect-ratio: 1;
+    border-radius: 12px;
+    background: var(--sd-modern-inset);
+
+    :deep(canvas) {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+  }
+
+  .b-order-preparation-modern__preview-outline {
+    :deep(svg) {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 1;
+      transform: translateY(-5%) scale(1.16);
+    }
+
+    :deep(polygon) {
+      fill: none;
+      stroke: var(--sd-modern-muted);
+      stroke-dasharray: 4 3;
+      vector-effect: non-scaling-stroke;
+    }
+
+    :deep(svg g) {
+      display: none;
+    }
+  }
+}
+
 .b-order-preparation-modern--vendor {
   .b-order-preparation-modern__vendor-heading-icon { margin-inline-end: 10px; color: var(--sd-modern-muted); }
   .b-order-preparation-modern__vendor-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 0; color: var(--sd-modern-muted); font: inherit; font-size: 12px; line-height: 20px; text-align: start; }
   .b-order-preparation-modern__vendor-toggle:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 4px; border-radius: 4px; }
   .b-order-preparation-modern__action { justify-self: start; }
-  .b-order-preparation-modern__preview { padding: 10px; background: var(--sd-modern-inset); border-radius: 12px; }
+  .b-order-preparation-modern__preview { width: min(100%, 140px); padding: 10px; }
   .b-order-preparation-modern__warning { font-size: 13px; line-height: 21px; }
   @media (max-width: 700px) {
     &.sd-modern-widget { padding: 18px 16px; }

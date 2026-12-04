@@ -19,9 +19,9 @@
   >
     <u-widget-header
       class="sd-modern-form-header b-order-virtual-preparation-modern__header"
-      icon="inventory_2"
       :title="$t('process_center.modern.virtual_preparation')"
     >
+      <template #icon><b-order-processing-icon name="virtual" class="--icon" /></template>
       <template #append-actions>
         <span
           class="sd-modern-status sd-modern-status--plain b-order-virtual-preparation-modern__stage"
@@ -175,8 +175,8 @@
   </section>
   <div v-else class="widget shadow m-3">
     <div class="d-flex align-center">
-      <h2>
-        <v-icon class="me-1" color="#111">switch_access_shortcut_add</v-icon>
+      <h2 class="d-flex align-center">
+        <b-order-processing-icon name="virtual" class="me-1" />
         {{ $t("process_center.preparing.title") }}
       </h2>
       <v-spacer></v-spacer>
@@ -212,6 +212,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import { Basket } from "@selldone/core-js";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
@@ -219,7 +220,7 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 export default {
   name: "BOrderDashboardVirtualPreparing",
   mixins: [DateMixin],
-  components: {},
+  components: { BOrderProcessingIcon },
   emits: ["confirm-preparing"],
   props: {
     modern: { type: Boolean, default: false },

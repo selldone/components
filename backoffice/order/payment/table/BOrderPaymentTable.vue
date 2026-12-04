@@ -485,7 +485,7 @@
         <tr
           v-if="tax || has_tax_detail"
           class="text-start"
-          @click="show_tax_detail = !show_tax_detail"
+          @click="!taxDetailsOutsideLedger && (show_tax_detail = !show_tax_detail)"
         >
           <td>
             <img
@@ -511,7 +511,7 @@
           </td>
           <td>
             <v-btn
-              v-if="has_tax_detail"
+              v-if="has_tax_detail && !taxDetailsOutsideLedger"
               class="tnt"
               :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }"
               color="primary"
@@ -531,7 +531,7 @@
         </tr>
 
         <b-order-payment-row-tax
-          v-if="show_tax_detail && has_tax_detail"
+          v-if="show_tax_detail && has_tax_detail && !taxDetailsOutsideLedger"
           :order="order"
           :shop="shop"
           class="fadeIn"
@@ -1062,7 +1062,7 @@
           <td class="text-left">
             <u-price :amount="wage" :currency="order.currency"></u-price>
           </td>
-          <td>
+          <td class="b-order-payment-table__fee-account">
             <b-account-box
               v-if="linked_account"
               :account="linked_account"
@@ -1494,6 +1494,7 @@ export default {
     },
     isRolePanel: Boolean,
     isFulfillment: Boolean,
+    taxDetailsOutsideLedger: Boolean,
     modern: { type: Boolean, default: false },
     billDisplay: {
       type: String,
@@ -2241,6 +2242,8 @@ export default {
 
 <style lang="scss" scoped>
 .b-order-payment-table--modern {
+  --payment-row-padding-block: 9px;
+
   font-family: inherit;
   background: transparent;
   color: rgb(var(--v-theme-on-surface));
@@ -2251,11 +2254,19 @@ export default {
   :deep(> .v-table__wrapper > table > thead > tr > th:first-child) { width: 26%; }
   :deep(> .v-table__wrapper > table > thead > tr > th:nth-child(2)) { width: 15%; }
   :deep(> .v-table__wrapper > table > thead > tr > th:nth-child(3)) { width: 30%; }
-  :deep(> .v-table__wrapper > table > tbody > tr > td) { min-width: 0 !important; height: auto !important; padding: 12px 9px !important; font-family: inherit; font-size: 12px; font-weight: 400; line-height: 18px; vertical-align: middle; overflow-wrap: anywhere; }
+  :deep(> .v-table__wrapper > table > tbody > tr > td) { min-width: 0 !important; height: auto !important; padding: var(--payment-row-padding-block) 9px !important; font-family: inherit; font-size: 12px; font-weight: 400; line-height: 18px; vertical-align: middle; overflow-wrap: anywhere; }
   :deep(> .v-table__wrapper > table > tbody > tr > td:nth-child(2)) { font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   :deep(> .v-table__wrapper > table > tbody > tr > td:nth-child(4)) { text-align: start !important; }
   :deep(.sd-modern-button--inline) { margin: 0 !important; box-shadow: none; }
   .b-order-payment-table__fee-rate { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; font-weight: 400; }
+  .b-order-payment-table__fee-account > :deep(.v-btn) {
+    margin-block: 0 !important;
+    height: 32px !important;
+
+    @media (max-width: 680px), (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
   .b-order-payment-table__bill-help { display: flex; align-items: center; gap: 4px; color: var(--sd-modern-muted); }
   .b-order-payment-table__bill-help p { margin: 0; font-size: 11px; line-height: 17px; }
   .b-order-payment-table__bill-state { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -2274,6 +2285,8 @@ export default {
   :deep(.sd-modern-info-button) { vertical-align: middle; }
 
   &.b-order-payment-table--bills {
+    --payment-row-padding-block: 12px;
+
     :deep(> .v-table__wrapper > table > tbody > tr.b-order-payment-table__bill-row > td:first-child) { width: 33%; }
     :deep(> .v-table__wrapper > table > tbody > tr.b-order-payment-table__bill-row > td:nth-child(2)) { width: 15%; }
     :deep(> .v-table__wrapper > table > tbody > tr.b-order-payment-table__bill-row > td:nth-child(3)) { width: 27%; }
@@ -2307,7 +2320,7 @@ export default {
   }
   @media (max-width: 680px) {
     :deep(> .v-table__wrapper > table > thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    :deep(> .v-table__wrapper > table > tbody > tr) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 9px; padding-block: 12px; border-block-end: 1px solid var(--sd-modern-border); }
+    :deep(> .v-table__wrapper > table > tbody > tr) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 9px; padding-block: var(--payment-row-padding-block); border-block-end: 1px solid var(--sd-modern-border); }
     :deep(> .v-table__wrapper > table > tbody > .b-order-payment-table__bill-row) { padding-inline: 12px; }
     :deep(> .v-table__wrapper > table > tbody > tr > td) { padding: 0 !important; border: 0 !important; min-width: 0; max-width: 100%; font-size: 12px; }
     :deep(> .v-table__wrapper > table > tbody > tr > td:first-child) { grid-column: 1; grid-row: 1; }

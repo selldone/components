@@ -16,7 +16,7 @@
   <section v-if="modern" class="sd-modern-widget b-vendor-payment-modern text-start" v-bind="$attrs">
     <header class="b-vendor-payment-modern__header">
       <div class="b-vendor-payment-modern__heading">
-        <b-vendor-order-icon name="wallet-cards" :size="20" />
+        <b-order-processing-icon name="payment" :size="20" />
         <div>
           <h2 class="sd-modern-title-text">{{ $t('process_center.payment_widget.title') }}</h2>
           <p class="sd-modern-subtitle">
@@ -149,10 +149,9 @@
       "
       add-icon="open_in_new"
       add-text
-      icon="payment"
-      icon-color="#111"
       target="_blank"
     >
+      <template #icon><b-order-processing-icon name="payment" class="me-1" /></template>
     </u-widget-header>
     <v-spacer></v-spacer>
 
@@ -396,6 +395,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BVendorPayoutReverse from "../../../vendor/payout/reverse/BVendorPayoutReverse.vue";
 import BVendorOrderRefund from "../../../vendor/order/refund/BVendorOrderRefund.vue";
 import UPodsPanel from "../../../../ui/pod/panel/UPodsPanel.vue";
@@ -410,6 +410,7 @@ export default {
   name: "BOrderVendorPaymentManagement",
   mixins: [DateMixin],
   components: {
+    BOrderProcessingIcon,
     BVendorOrderIcon,
     UArrow,
     UPodWire,

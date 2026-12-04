@@ -75,7 +75,7 @@
       </header>
       <div class="b-dashboard-orders-summary__total">
         <strong>{{
-          numeralFormat(totalPendingOrders + totalPendingOrders_Avocado, "0,0")
+          $n(Number(totalPendingOrders + totalPendingOrders_Avocado))
         }}</strong>
         <span>{{
           $t("admin_shop.dashboard.modern.pending_enabled_types")
@@ -155,14 +155,14 @@
                 class="b-dashboard-orders-summary__stage"
                 :class="{ '-muted': !value }"
               >
-                {{ value === null ? "—" : numeralFormat(value, "0,0") }}
+                {{ value === null ? "—" : $n(value) }}
               </td>
             </template>
             <td
               class="b-dashboard-orders-summary__count"
               :class="{ '-muted': !row.total }"
             >
-              {{ numeralFormat(row.total, "0,0") }}
+              {{ $n(row.total) }}
             </td>
             <td v-if="can_open_process" class="b-dashboard-orders-summary__go">
               <v-icon size="18" class="flip-rtl" aria-hidden="true"
@@ -248,17 +248,12 @@
           >
             <div>
               <dt>{{ funnel_labels[0] }}</dt>
-              <dd>{{ numeralFormat(funnel_stages[0].total, "0,0") }}</dd>
+              <dd>{{ $n(funnel_stages[0].total) }}</dd>
             </div>
             <div>
               <dt>{{ funnel_labels[funnel_labels.length - 1] }}</dt>
               <dd>
-                {{
-                  numeralFormat(
-                    funnel_stages[funnel_stages.length - 1].total,
-                    "0,0",
-                  )
-                }}
+                {{ $n(funnel_stages[funnel_stages.length - 1].total) }}
               </dd>
             </div>
             <div>
@@ -270,7 +265,7 @@
                 {{ $t("admin_shop.dashboard.modern.funnel_biggest_drop") }}
               </dt>
               <dd>
-                −{{ funnelPercent(1 - funnel_drop.step) }}
+                {{ funnelPercent(funnel_drop.step - 1) }}
                 <small
                   >{{ funnel_stages[funnel_drop.index - 1].label }} →
                   {{ funnel_drop.label }}</small
@@ -299,11 +294,11 @@
                     v-for="part in stage.parts"
                     :key="part.key"
                     :style="{ flexGrow: part.value, background: part.color }"
-                    :title="`${part.label} · ${numeralFormat(part.value, '0,0')}`"
+                    :title="`${part.label} · ${$n(part.value)}`"
                 /></span>
               </span>
               <span class="b-dashboard-orders-detail__stage-count">{{
-                numeralFormat(stage.total, "0,0")
+                $n(stage.total)
               }}</span>
               <span class="b-dashboard-orders-detail__stage-step">{{
                 index ? funnelPercent(stage.step) : "—"
@@ -409,17 +404,8 @@
                     hide-dates
                   />
                 </td>
-                <td>{{ numeralFormat(getTotalPendingOrders(item), "0,0") }}</td>
-                <td>
-                  {{
-                    numeralFormat(
-                      timeSeries.totalOf(
-                        `sell_products_${item.code.toLowerCase()}`,
-                      ),
-                      "0,0",
-                    )
-                  }}
-                </td>
+                <td>{{ $n(Number(getTotalPendingOrders(item))) }}</td>
+                <td>{{ $n(Number(timeSeries.totalOf(`sell_products_${item.code.toLowerCase()}`))) }}</td>
                 <td>
                   <v-btn
                     v-if="can_open_process"
@@ -686,7 +672,7 @@
             <u-chart-funnel-simple
               :colors="available_types.map((t) => t.colors)"
               :labels="[
-                $t('global.commons.leads'),
+                $t('global.commons.sessions'),
                 $t('global.commons.new_carts'),
                 $t('global.commons.checkouts'),
                 $t('global.commons.sells'),
@@ -1294,7 +1280,7 @@ export default {
       return getReportStartDate(this.timeSeries);
     },
     funnel_labels() {
-      return ["leads", "new_carts", "checkouts", "sells"].map((key) =>
+      return ["sessions", "new_carts", "checkouts", "sells"].map((key) =>
         this.$t(`global.commons.${key}`),
       );
     },
@@ -1503,7 +1489,10 @@ export default {
   },
   methods: {
     funnelPercent(fraction) {
-      return `${this.numeralFormat(100 * (fraction || 0), "0.[0]")}%`;
+      return this.$n(fraction || 0, {
+        style: "percent",
+        maximumFractionDigits: 1,
+      });
     },
     // Presets set the funnel period directly; Custom shows the range slider instead.
     selectFunnelRange(item) {

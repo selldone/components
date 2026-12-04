@@ -18,7 +18,7 @@
       <div>
         <div class="sd-modern-title">
           <span class="sd-modern-icon sd-modern-icon--plain"
-            ><v-icon aria-hidden="true">location_searching</v-icon></span
+            ><b-order-processing-icon name="pin" :size="24" /></span
           >
           <h1 class="sd-modern-title-text">
             {{ $t("b_order_session.modern.title") }}
@@ -233,8 +233,10 @@
     v-else-if="session"
     :title="$t('global.commons.session')"
     active
-    icon="location_searching"
   >
+    <template #top-left>
+      <b-order-processing-icon name="pin" :size="24" class="mx-2" />
+    </template>
     <template v-slot:actions>
       <v-row no-gutters>
         <v-col class="p-2" cols="12" md="6">
@@ -315,6 +317,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import SWidgetBox from "../../../ui/widget/box/SWidgetBox.vue";
 import { Analytics } from "@selldone/core-js";
 import UMapView from "@selldone/components-vue/ui/map/view/UMapView.vue";
@@ -326,6 +329,7 @@ const recordedText = (value: unknown): string =>
 export default {
   name: "BOrderSession",
   components: {
+    BOrderProcessingIcon,
     UMapView,
     SWidgetBox,
   },

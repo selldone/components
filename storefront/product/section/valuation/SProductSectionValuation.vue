@@ -15,9 +15,12 @@
 <template>
   <div
     v-if="
-      structure && preferences_valuation && $product.price_input === 'custom'
+      structure && preferences_valuation && valuationProduct?.price_input === 'custom'
     "
-    :class="{ '-preview': previewMode }"
+    :class="{
+      '-preview': previewMode,
+      's-product-section-valuation--compact-preview': compactPreview,
+    }"
     class="s-product-section-valuation pricing-form text-start"
   >
     <u-loading-progress v-if="busy_save"></u-loading-progress>
@@ -30,12 +33,27 @@
           next_required_index === index,
       }"
     >
+      <label
+        v-if="
+          compactPreview &&
+          (!item.type ||
+            item.type === 'number' ||
+            (item.type === 'select' && hasOptions(item)))
+        "
+        :for="`valuation-choice-${$.uid}-${index}`"
+        class="s-product-section-valuation__label"
+      >
+        {{ item.title }}
+      </label>
       <v-expand-transition group>
         <!-- Normal -->
         <v-text-field
           v-if="!item.type"
+          :id="compactPreview ? `valuation-choice-${$.uid}-${index}` : undefined"
           v-model="preferences_valuation[item.name]"
-          :label="item.title"
+          :label="compactPreview ? undefined : item.title"
+          :density="compactPreview ? 'compact' : undefined"
+          :hide-details="compactPreview ? 'auto' : undefined"
           :persistent-placeholder="!!item.placeholder"
           :placeholder="item.placeholder"
           :readonly="readonly"
@@ -54,8 +72,12 @@
         <!-- Number -->
         <u-number-input
           v-else-if="item.type === 'number'"
+          :id="compactPreview ? `valuation-choice-${$.uid}-${index}` : undefined"
           v-model="preferences_valuation[item.name]"
-          :label="item.title"
+          :label="compactPreview ? undefined : item.title"
+          :dense="compactPreview"
+          :hide-details="compactPreview"
+          :text-center="!compactPreview"
           :min="0"
           :readonly="readonly"
           background-color="transparent"
@@ -71,14 +93,20 @@
         <!-- Select -->
         <v-select
           v-else-if="item.type === 'select' && hasOptions(item)"
+          :id="compactPreview ? `valuation-choice-${$.uid}-${index}` : undefined"
           v-model="preferences_valuation[item.name]"
           :chips="item.multiple"
           :disabled="readonly"
-          :items="filterSelects(item.selects, preferences_valuation[item.name])"
-          :label="item.title"
+          :items="selectItems(item)"
+          :label="compactPreview ? undefined : item.title"
+          :density="compactPreview ? 'compact' : undefined"
+          :hide-details="compactPreview ? 'auto' : undefined"
           :multiple="item.multiple"
-          :persistent-placeholder="!!item.placeholder"
-          :placeholder="item.placeholder"
+          :persistent-placeholder="compactPreview || !!item.placeholder"
+          :placeholder="
+            item.placeholder ||
+            (compactPreview ? $t('valuation_add.modern.preview_choose_option') : undefined)
+          "
           :readonly="readonly"
           :return-object="false"
           aria-required="true"
@@ -94,11 +122,30 @@
             debounceSavePreferences();
           "
         >
+          <template
+            v-if="item.option_images && !item.multiple"
+            #selection="{ internalItem }"
+          >
+            <span class="s-product-section-valuation__selection">
+              <img
+                v-if="internalItem.props.prependAvatar"
+                :src="internalItem.props.prependAvatar"
+                alt=""
+                width="24"
+                height="24"
+                class="s-product-section-valuation__option-image"
+              />
+              <span class="v-select__selection-text">
+                {{ internalItem.title }}
+              </span>
+            </span>
+          </template>
         </v-select>
         <!-- switch -->
         <u-smart-switch
           v-else-if="item.type === 'switch' && hasOptions(item)"
           v-model="preferences_valuation[item.name]"
+          v-bind="switchChoiceVisuals(item)"
           :false-description="item.false_desc"
           :false-disabled="!checkAvailable(`${item.name}-FALSE`)"
           :false-title="
@@ -112,9 +159,11 @@
             item.true_title ? item.true_title : $t('global.actions.yes')
           "
           :dark="$vuetify.theme.current.dark"
+          :accessible="compactPreview"
+          :aria-label="compactPreview ? item.title : undefined"
+          :border="compactPreview"
+          :class="{ 'sd-modern-smart-select': compactPreview }"
           class="s-product-section-valuation__switch"
-          false-icon="close"
-          true-icon="check"
           @change="debounceSavePreferences"
           @update:model-value="
             $emit('update:preferences', preferences);
@@ -136,13 +185,18 @@ import { FileHelper } from "@selldone/core-js/utils/file/FileHelper.ts";
 import USmartSwitch from "../../../../ui/smart/switch/USmartSwitch.vue";
 import UNumberInput from "../../../../ui/number/input/UNumberInput.vue";
 import { debounce } from "lodash-es";
+import { getValuationChoiceImage } from "./getValuationChoiceImage";
 
 export default {
   name: "SProductSectionValuation",
   components: { UNumberInput, USmartSwitch },
-  inject: ["$shop", "$product"],
+  inject: {
+    $shop: { default: null },
+    $product: { default: null },
+  },
   props: {
     currentVariant: {},
+    product: Object,
     preferences: {
       required: true,
       type: Object,
@@ -156,6 +210,7 @@ export default {
     correspondingBasketItem: {},
 
     previewMode: Boolean,
+    compactPreview: Boolean,
   },
 
   data: () => ({
@@ -169,8 +224,11 @@ export default {
   }),
 
   computed: {
+    valuationProduct() {
+      return this.readonly ? this.product ?? this.$product : this.$product;
+    },
     valuation() {
-      return this.$product.valuation;
+      return this.valuationProduct?.valuation;
     },
 
     structure() {
@@ -227,6 +285,31 @@ export default {
   },
 
   methods: {
+    selectItems(item) {
+      const options = this.filterSelects(
+        item.selects,
+        this.preferences_valuation[item.name],
+      );
+      if (!item.option_images) return options;
+
+      return options.map((value) => {
+        const image = getValuationChoiceImage(item, value);
+        return image ? { title: value, value, props: { prependAvatar: image } } : value;
+      });
+    },
+
+    switchChoiceVisuals(item) {
+      const trueImage = getValuationChoiceImage(item, true);
+      const falseImage = getValuationChoiceImage(item, false);
+
+      return {
+        trueImage,
+        falseImage,
+        trueIcon: trueImage ? undefined : "check",
+        falseIcon: falseImage ? undefined : "close",
+      };
+    },
+
     hasOptions(item) {
       if (item.type === "select") {
         return this.filterSelects(
@@ -294,6 +377,7 @@ export default {
           ),
           {
             basket_id: this.basket.id,
+            basket_item_id: this.correspondingBasketItem.id,
             variant_id: this.currentVariant ? this.currentVariant.id : null,
             preferences: this.preferences,
           },
@@ -366,6 +450,20 @@ export default {
     font-weight: 400;
   }
 
+  &__selection {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &__option-image {
+    display: block;
+    flex-shrink: 0;
+    border-radius: 4px;
+    object-fit: cover;
+  }
+
   &__switch {
     margin: 0;
   }
@@ -389,6 +487,39 @@ export default {
 
   @media (max-width: 600px) {
     padding: 16px;
+  }
+}
+
+.s-product-section-valuation--compact-preview {
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+
+  .s-product-section-valuation__field {
+    margin-block-end: 13px;
+
+    &:last-of-type {
+      margin-block-end: 0;
+    }
+  }
+
+  .s-product-section-valuation__label {
+    display: block;
+    margin-block-end: 5px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .s-product-section-valuation__input :deep(.v-field) {
+    font-size: 14px;
+
+    .v-field__input {
+      font-size: inherit;
+    }
   }
 }
 </style>

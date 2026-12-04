@@ -13,7 +13,8 @@
   -->
 
 <template>
-  <div>
+  <component :is="$slots.summary ? 'details' : 'div'">
+    <slot name="summary" :final-price="final_price" />
     <b class="mb-2 d-block">{{ $t("global.commons.bill") }}</b>
 
     <!-- ------------------------ Raw Price ------------------------ -->
@@ -154,7 +155,8 @@
         {{ billing.address }}
       </u-text-value-dashed>
     </template>
-  </div>
+    <slot name="append" />
+  </component>
 </template>
 
 <script lang="ts">

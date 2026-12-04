@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import * as Vue from "vue";
 import { renderToString } from "vue/server-renderer";
-import { parse, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
+import { parse, compileScript, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
 
 // Synthetic baskets only: no requests, delivery changes or live output values.
 const states = Object.fromEntries(
@@ -80,6 +80,15 @@ const countdown = {
     return Vue.h("time", { datetime: this.end.toISOString() }, "countdown");
   },
 };
+const iconFile = new URL("../../icon/BOrderProcessingIcon.vue", import.meta.url);
+const icon = evaluate(
+  compileScript(parse(readFileSync(iconFile, "utf8")).descriptor, {
+    id: "virtual-preparation-icon",
+    inlineTemplate: true,
+  }).content,
+  () => Vue,
+).default;
+
 async function load(file) {
   const filename = new URL(file, import.meta.url);
   const { descriptor, errors } = parse(readFileSync(filename, "utf8"));
@@ -108,6 +117,7 @@ async function load(file) {
       return { default: dateMixin };
     if (name.includes("DateConverter")) return { DateConverter };
     if (name.includes("UCountDown.vue")) return { default: countdown };
+    if (name.endsWith("/BOrderProcessingIcon.vue")) return { default: icon };
     throw new Error(`Unexpected import: ${name}`);
   }).default;
   component.render = evaluate(template.code, () => Vue).render;
@@ -256,7 +266,7 @@ async function render(component, basket, modern = true, slot) {
     props: ["title"],
     render() {
       return Vue.h("header", [
-        Vue.h("h2", this.title),
+        Vue.h("h2", [this.$slots.icon?.(), this.title]),
         this.$slots["append-actions"]?.(),
       ]);
     },
@@ -264,6 +274,7 @@ async function render(component, basket, modern = true, slot) {
   return renderToString(app);
 }
 const html = await render(preparation, fixture);
+assert.match(html.replace(/<!--.*?-->/g, ""), /<h2><svg[^>]*aria-hidden="true"[^>]*><path d="M[^"]+"/);
 assert.match(html, /Fixture &lt;digital&gt; product/);
 assert.match(html, /\/fixture\/products\/47.png/);
 assert.match(html, /VIT-5/);

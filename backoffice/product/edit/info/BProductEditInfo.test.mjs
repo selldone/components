@@ -284,6 +284,11 @@ test("tax summary uses the current string-safe selection and preserves custom or
   assert.equal(tax().materialIcon, "account_balance");
   assert.equal(tax().title, "global.commons.tax");
   assert.match(state.profilesDigest, /Current tax/);
+  state.taxInOwnTab = true;
+  assert.equal(tax(), undefined);
+  assert.match(state.profilesDigest, /digest_none/);
+  assert.equal(state.$product.tax_id, "7");
+  state.taxInOwnTab = false;
   state.$product.tax_id = "8";
   assert.equal(tax().icon, "ReceiptText");
   assert.equal(tax().materialIcon, undefined);

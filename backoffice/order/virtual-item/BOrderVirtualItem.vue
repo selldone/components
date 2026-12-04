@@ -15,7 +15,10 @@
 <template>
   <section v-if="modern" class="b-order-virtual-item-modern text-start" :aria-label="`VIT-${virtualItem.id}`">
     <header class="b-order-virtual-item-modern__header">
-      <h4><bdi>VIT-{{ virtualItem.id }}</bdi></h4>
+      <h4 class="d-flex align-center ga-1">
+        <b-order-processing-icon name="virtual" :size="16" class="text-medium-emphasis" />
+        <bdi>VIT-{{ virtualItem.id }}</bdi>
+      </h4>
       <v-progress-linear
         v-if="has_progress"
         :model-value="fill_percent"
@@ -130,8 +133,8 @@
       }"
       add-icon="settings_suggest"
       add-text
-      icon="output"
     >
+      <template #icon><b-order-processing-icon name="virtual" class="me-1" /></template>
     </u-widget-header>
 
     <v-list-subheader
@@ -284,6 +287,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
@@ -291,7 +295,7 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 export default {
   name: "BOrderVirtualItem",
   mixins: [],
-  components: {},
+  components: { BOrderProcessingIcon },
   emits: ["edit"],
   props: {
     modern: { type: Boolean, default: false },

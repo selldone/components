@@ -2280,14 +2280,18 @@ export default {
   }
 
   .b-process-center-list__statuses {
+    width: fit-content !important;
+    max-width: 100%;
     padding: 4px !important;
     border-radius: 11px !important;
     background: rgba(var(--v-theme-on-surface), 0.025) !important;
     box-shadow: none !important;
 
     :deep(.v-btn-toggle) {
+      flex-wrap: wrap;
       gap: 4px;
       height: auto;
+      min-width: 0;
       background: transparent;
       box-shadow: none;
       overflow: visible;
@@ -2523,12 +2527,7 @@ export default {
     .b-process-center-list__toolbar { gap: 10px; padding: 12px !important; }
     .b-process-center-list__toolbar > .flex-grow-1 { min-width: 0; width: 100%; }
     .b-process-center-list__search { flex: 1 1 120px; min-width: 110px !important; max-width: none; :deep(.v-field__input) { font-size: 16px !important; } }
-    .b-process-center-list__statuses {
-      width: 100% !important;
-      max-width: 100%;
-      :deep(.v-btn-toggle) { display: flex; flex-wrap: wrap; width: 100%; min-width: 0 !important; max-width: 100%; }
-      :deep(.v-btn) { height: 44px !important; min-height: 44px; }
-    }
+    .b-process-center-list__statuses :deep(.v-btn) { height: 44px !important; min-height: 44px; }
   }
   @media (pointer: coarse) {
     .b-process-center-list__stepper :deep(.progressbar li:hover) { transform: none; }

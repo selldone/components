@@ -91,6 +91,18 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     },
   );
   const file = { value: null };
+  const fileEvent = (name = "fixture.json") => ({
+    name,
+    text() {
+      if (controls.deferFileReads) {
+        return new Promise((resolve) => fileReads.push({
+          resolve: (value) => resolve(JSON.stringify(value)),
+        }));
+      }
+      fileReads.push(name);
+      return Promise.resolve(JSON.stringify(file.value));
+    },
+  });
   const confirmation = { value: true };
   const globals = {
     window: {
@@ -126,18 +138,6 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     if (name.includes("NotificationService")) return { default: notification };
     if (name.includes("LanguagesRepository")) return { default: Repository };
     if (name.includes("/language/Language")) return { Language };
-    if (name === "@selldone/core-js")
-      return {
-        FileHelper: {
-          LoadFile(event) {
-            if (controls.deferFileReads) {
-              return new Promise((resolve, reject) => fileReads.push({ event, resolve, reject }));
-            }
-            fileReads.push(event);
-            return Promise.resolve(file.value);
-          },
-        },
-      };
     if (name.endsWith(".vue")) return { default: {} };
     throw new Error("Unexpected dependency: " + name);
   };
@@ -157,6 +157,7 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     ...overrides,
     $t: (key, args = {}) =>
       key + (Object.keys(args).length ? JSON.stringify(args) : ""),
+    $n: (number) => new Intl.NumberFormat("fa").format(number),
     $emit: (name, value) => emitted.push([name, value]),
   });
   for (const [name, method] of Object.entries({
@@ -173,6 +174,7 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     notices,
     emitted,
     file,
+    fileEvent,
     fileReads,
     repositoryLoads,
     confirmations,
@@ -293,12 +295,16 @@ test("JSON imports retain the selected package and reject unrelated files", asyn
   f.state.pack_default = f.structure;
   f.state.pack_override = { actions: { buy: "Keep this", search: "" } };
   f.file.value = { shop: { actions: { buy: "Wrong package" } } };
-  f.state.importPack({ name: "fixture.json" });
+  f.state.importPack(f.fileEvent());
   await settle();
   assert.equal(f.state.pack_override.actions.buy, "Keep this");
-  assert.ok(f.notices.some(([method]) => method === "showErrorAlert"));
+  assert.deepEqual(f.notices.at(-1), [
+    "showErrorAlert",
+    'shop_languages.override_invalid_file{"package":"shop_languages.override_global"}',
+    "shop_languages.override_invalid_file_description",
+  ]);
   f.file.value = { global: { actions: { buy: "Imported {name}" } } };
-  f.state.importPack({ name: "fixture.json" });
+  f.state.importPack(f.fileEvent());
   await settle();
   assert.deepEqual(plain(f.state.pack_override), {
     actions: { buy: "Imported {name}" },
@@ -311,7 +317,7 @@ test("read-only modern views preserve reads while blocking writes and pending im
   f.state.pack_default = f.structure;
   f.state.pack_override = {};
   f.state.saveLanguage();
-  f.state.importPack({ name: "fixture.json" });
+  f.state.importPack(f.fileEvent());
   assert.deepEqual(f.requests, []);
   assert.deepEqual(f.fileReads, []);
   const done = f.state.init();
@@ -320,7 +326,7 @@ test("read-only modern views preserve reads while blocking writes and pending im
   await done;
   f.state.readOnly = false;
   f.file.value = { global: { actions: { buy: "Pending import" } } };
-  f.state.importPack({ name: "fixture.json" });
+  f.state.importPack(f.fileEvent());
   f.state.readOnly = true;
   await settle();
   assert.deepEqual(plain(f.state.pack_override), {});
@@ -371,7 +377,7 @@ test("pending imports bind their original package and shop and preserve untouche
   const f = fixture("dialog", {}, { deferFileReads: true });
   f.state.pack_default = f.structure;
   f.state.pack_override = { actions: { buy: "Keep current {name}" }, unknown: "Preserve me" };
-  f.state.importPack({ name: "package.json" });
+  f.state.importPack(f.fileEvent("package.json"));
   f.state.selected_package = f.state.PACKAGES[1];
   f.fileReads[0].resolve({ global: { actions: { buy: "Old import" } }, shop: { title: "Wrong scope" } });
   await settle();
@@ -380,7 +386,7 @@ test("pending imports bind their original package and shop and preserve untouche
   const g = fixture("dialog", {}, { deferFileReads: true });
   g.state.pack_default = g.structure;
   g.state.pack_override = { actions: { buy: "Keep this shop" }, unknown: "Preserve me" };
-  g.state.importPack({ name: "shop.json" });
+  g.state.importPack(g.fileEvent("shop.json"));
   g.state.shop = { id: 9 };
   g.fileReads[0].resolve({ global: { title: "Old shop import" } });
   await settle();
@@ -459,12 +465,27 @@ test("modern imports reject non-object package roots without replacing the curre
   f.state.pack_override = { actions: { buy: "Keep current {name}" } };
   for (const invalid of [null, [], "invalid", 12, true]) {
     f.file.value = { global: invalid };
-    f.state.importPack({ name: "invalid.json" });
+    f.state.importPack(f.fileEvent("invalid.json"));
     await settle();
     assert.equal(f.state.pack_override.actions.buy, "Keep current {name}");
     assert.equal(f.state.busy_import, false);
   }
   assert.equal(f.notices.filter(([method]) => method === "showErrorAlert").length, 5);
+});
+
+test("malformed JSON shows a localized error and releases import without replacing the draft", async () => {
+  const f = fixture();
+  f.state.pack_default = f.structure;
+  f.state.pack_override = { actions: { buy: "Keep current {name}" } };
+  await f.state.importPack(new Blob(['{"global":']));
+  assert.deepEqual(f.notices, [["showErrorAlert", null, "shop_languages.override_import_error"]]);
+  assert.equal(f.state.pack_override.actions.buy, "Keep current {name}");
+  assert.equal(f.state.pack_dirty, false);
+  assert.equal(f.state.busy_import, false);
+
+  await f.state.importPack(new Blob(['{"global":{"actions":{"buy":"Imported {name}"}}}']));
+  assert.equal(f.state.pack_override.actions.buy, "Imported {name}");
+  assert.equal(f.state.pack_dirty, true);
 });
 
 test("clearing all custom strings saves an empty pack so stored overrides can be removed", async () => {
@@ -565,18 +586,18 @@ test("JSON picker rejects extension and size failures without emitting the rejec
   const f = fixture("drop", {
     multiple: false,
     extension: ".json",
-    maxFileSize: 1024,
+    maxFileSize: 20 * 1024 * 1024,
   });
   const wrongExtension = { name: "fixture.txt", size: 10 };
   f.state.processFile(wrongExtension, "");
   assert.deepEqual(f.emitted, [["select:file", null]]);
-  const oversized = { name: "fixture.json", size: 2048 };
+  const oversized = { name: "fixture.json", size: 21 * 1024 * 1024 };
   assert.doesNotThrow(() => f.state.processFile(oversized, ""));
   assert.deepEqual(f.emitted.at(-1), ["select:file", null]);
-  assert.equal(
-    f.notices.filter(([method]) => method === "showErrorAlert").length,
-    2,
-  );
+  assert.deepEqual(f.notices, [
+    ["showErrorAlert", null, "global.form_builder.file_type_input: .json"],
+    ["showErrorAlert", null, "global.commons.file_max_size: ۲۰ MB"],
+  ]);
   const valid = { name: "fixture.JSON", size: 512 };
   f.state.processFile(valid, "");
   assert.equal(f.emitted.at(-1)[1], valid);

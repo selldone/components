@@ -451,12 +451,13 @@ export default {
 
     // 🞇 Find item in basket by product id and variant code
     find_existed_in_basket() {
-      if (!this.basket) return false;
+      if (!this.basket) return undefined;
 
       let found = BasketHelper.FindItem(
         this.basket,
         this.product,
         this.currentVariant,
+        this.is_marketplace && this.isPhysical ? (this.vendorProduct?.id ?? null) : undefined,
       );
 
       // 🞇 If change found item in basket change => set select order count
@@ -702,9 +703,12 @@ export default {
         preferences,
         this.vendorProduct, // 🟣 Marketplace 🟣
         this.selectedSubscriptionPrice, // 🎗️ Subscription
+        this.is_marketplace && this.isPhysical ? this.find_existed_in_basket?.id : undefined,
       );
     },
     buyRemoveAction() {
+      const itemId = this.find_existed_in_basket?.id;
+      if (!itemId) return;
       this.busy = true;
 
       let variant_id = this.currentVariant ? this.currentVariant.id : null;
@@ -718,6 +722,7 @@ export default {
         (basket) => {
           this.busy = false;
         },
+        itemId,
       );
     },
 

@@ -63,12 +63,13 @@ export default {
       },
 
       chartConfig: (config) => {
-        config.sankey().sankey().nodePadding(16);
+        const sankey = config.sankey();
+        sankey.sankey().nodePadding(16);
 
-        config.sankey().nodeDraggableY(true);
-        if (this.color) config.sankey().nodeColor(this.color);
+        sankey.nodeKey((node) => node.id).nodeDraggableY(true);
+        if (this.color) sankey.nodeColor(this.color);
         // Native gradients blend node colors; palette mode uses safe, instance-local IDs.
-        config.sankey().linkKey((d, index, source, target) =>
+        sankey.linkKey((d, index, source, target) =>
           this.colors.length
             ? `${this.gradientId}-${index}`
             : `${source}-${target}`,
@@ -80,6 +81,9 @@ export default {
   computed: {},
 
   watch: {
+    "$i18n.locale"() {
+      this.refreshChart();
+    },
     color() {
       this.refreshChart();
     },
@@ -120,7 +124,7 @@ export default {
         if (!datum) return;
         const name = datum.data?.name;
         const brand =
-          name === this.$t("global.commons.organic_search")
+          datum.data?.id === "organic_search"
             ? Brands.find((item) => item.name === "Google")
             : Brands.find(
                 (item) => item.name.toLowerCase() === name?.toLowerCase(),
@@ -166,44 +170,41 @@ export default {
       });
     },
     refreshChart() {
-      this.chartData.nodes = [
-        { name: this.$t("global.commons.sessions") },
-        { name: this.$t("global.commons.direct") },
-        { name: this.$t("global.commons.social") },
-        { name: this.$t("global.commons.organic_search") },
-        { name: this.$t("global.commons.other") },
-      ];
+      this.chartData.nodes = ["sessions", "direct", "social", "organic_search", "other"].map(
+        (id) => ({ id, name: this.$t(`global.commons.${id}`) }),
+      );
       this.chartData.links = [
         {
-          source: this.$t("global.commons.sessions"),
-          target: this.$t("global.commons.direct"),
+          source: "sessions",
+          target: "direct",
           value: this.direct,
         },
 
         {
-          source: this.$t("global.commons.sessions"),
-          target: this.$t("global.commons.social"),
+          source: "sessions",
+          target: "social",
           value: this.Social,
         },
         {
-          source: this.$t("global.commons.sessions"),
-          target: this.$t("global.commons.organic_search"),
+          source: "sessions",
+          target: "organic_search",
           value: this.search,
         },
 
         {
-          source: this.$t("global.commons.sessions"),
-          target: this.$t("global.commons.other"),
+          source: "sessions",
+          target: "other",
           value: this.other,
         },
       ];
 
       if (this.socialDetails) {
         Object.keys(this.socialDetails).forEach((network) => {
-          this.chartData.nodes.push({ name: network });
+          const id = `social:${network}`;
+          this.chartData.nodes.push({ id, name: network });
           this.chartData.links.push({
-            source: this.$t("global.commons.social"),
-            target: network,
+            source: "social",
+            target: id,
             value: this.socialDetails[network],
           });
         });

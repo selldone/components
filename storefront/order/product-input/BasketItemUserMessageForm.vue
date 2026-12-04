@@ -131,6 +131,7 @@ export default {
     variantId: {
       require: false,
     },
+    basketItemId: Number,
     basket: {
       require: true,
     },
@@ -175,11 +176,13 @@ export default {
       return this.has_fields;
     },
     corresponding_basket_item() {
-      return this.basket.items.find(
+      const matching = this.basket?.items?.filter(
         (item) =>
           item.product_id === this.product.id &&
-          item.variant_id === this.variantId,
+          (item.variant_id ?? null) === (this.variantId ?? null) &&
+          (this.basketItemId == null || item.id === this.basketItemId),
       );
+      return matching?.length === 1 ? matching[0] : null;
     },
 
     show_inputs() {
@@ -227,11 +230,14 @@ export default {
   },
   methods: {
     saveBasketItemMessage(product_id, variant_id) {
+      const item = this.corresponding_basket_item;
+      if (!item) return;
       this.busy = true;
 
       let formData = new FormData();
 
       formData.append("basket_id", this.basket.id);
+      formData.append("basket_item_id", String(item.id));
       if (variant_id) {
         formData.append("variant_id", variant_id);
       }

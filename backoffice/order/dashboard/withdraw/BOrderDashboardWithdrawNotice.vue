@@ -2,11 +2,12 @@
   <v-alert
     class="mb-5 text-start"
     :color="modern ? undefined : '#D32F2F'"
-    :class="{ 'sd-modern-notice b-order-withdraw-notice--modern': modern }"
-    icon="assignment_return"
+    :class="{ 'sd-modern-notice sd-modern-notice--compact b-order-withdraw-notice--modern': modern }"
     :variant="modern ? 'flat' : 'tonal'"
   >
-    <template v-if="modern" #prepend><v-icon color="error" size="20">assignment_return</v-icon></template>
+    <template #prepend>
+      <b-order-processing-icon name="return" :class="{ 'text-error': modern }" />
+    </template>
     <div class="font-weight-bold mb-1">{{ modern ? $t('process_center.modern.withdraw_title') : 'Customer withdrawal requested' }}</div>
     <div>
       {{ modern ? $t('process_center.modern.withdraw_at') : 'This order has been withdrawn by the customer on' }}
@@ -25,11 +26,13 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import { defineComponent } from "vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 export default defineComponent({
   name: "BOrderDashboardWithdrawNotice",
+  components: { BOrderProcessingIcon },
   mixins: [DateMixin],
   props: {
     modern: {

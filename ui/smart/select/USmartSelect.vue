@@ -123,6 +123,7 @@
           >
             <img
               :src="isOptionFunction(itemImage) ? itemImage(task) : task[itemImage]"
+              alt=""
           /></v-avatar>
         </div>
       </div>

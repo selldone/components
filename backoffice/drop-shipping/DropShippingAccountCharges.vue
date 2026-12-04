@@ -13,16 +13,16 @@
   -->
 
 <template>
-  <div class="widget-box -large s-table-loading">
-    <u-widget-header icon="paid" title="Wallet top-ups"></u-widget-header>
-    <v-list-subheader>
+  <div class="s-table-loading" :class="{ 'widget-box -large': !embedded }">
+    <u-widget-header v-if="!embedded" icon="paid" title="Wallet top-ups"></u-widget-header>
+    <v-list-subheader v-if="!embedded">
       This is the list of all transactions between you and the wholesaler in this wallet.
     </v-list-subheader>
     <b-list-loading-state v-if="busy_fetch && charges?.length" kind="payment" compact class="sd-modern-list-refresh" />
     <v-data-table-server
       :aria-busy="busy_fetch"
       :loading="busy_fetch"
-        :mobile="$vuetify.display.xs"
+      :mobile="$vuetify.display.xs"
       v-model:options="options"
       v-model:page="page"
       v-model:sort-by="sortBy"
@@ -38,11 +38,18 @@
           };
         }
       "
-      class="bg-transparent min-height-40vh"
+      class="bg-transparent"
+      :class="embedded ? 'sd-modern-data-table' : 'min-height-40vh'"
       hide-default-footer
       item-key="id"
       style="width: 100%"
     >
+      <template v-if="embedded" #caption>
+        <caption class="d-sr-only">
+          {{ $t("dropship_accounts.modern.activity") }}
+        </caption>
+      </template>
+
       <template v-if="!charges?.length" #loading>
         <b-list-loading-state kind="payment" />
       </template>
@@ -60,15 +67,41 @@
       </template>
 
       <template v-slot:item.completed="{ item }">
-        <u-check v-if="item.completed" :model-value="item.completed" read-only></u-check>
-        <v-btn
-          v-else
-          :loading="busy_refresh === item.id"
-          icon variant="text"
-          @click="refreshState(item)"
-        >
-          <v-icon>refresh</v-icon>
-        </v-btn>
+        <div :class="embedded ? 'd-inline-flex flex-wrap align-center ga-2' : undefined">
+          <span v-if="embedded" class="sd-modern-status sd-modern-status--plain">
+            <span
+              class="sd-modern-status__dot"
+              :class="{ 'sd-modern-status__dot--success': item.completed }"
+              aria-hidden="true"
+            ></span>
+            {{
+              $t(item.completed
+                ? "global.commons.completed"
+                : "dropship_accounts.modern.payment_unconfirmed")
+            }}
+          </span>
+          <u-check v-if="item.completed && !embedded" :model-value="item.completed" read-only />
+          <v-btn
+            v-if="!item.completed"
+            :class="embedded ? 'sd-modern-icon-button' : undefined"
+            :aria-label="embedded ? $t('dropship_accounts.modern.refresh_payment_status') : undefined"
+            :loading="busy_refresh === item.id"
+            icon
+            variant="text"
+            @click="refreshState(item)"
+          >
+            <v-icon aria-hidden="true">refresh</v-icon>
+            <v-tooltip
+              v-if="embedded"
+              activator="parent"
+              :open-on-focus="true"
+              location="top"
+              content-class="sd-modern-tooltip text-start"
+            >
+              {{ $t("dropship_accounts.modern.refresh_payment_status") }}
+            </v-tooltip>
+          </v-btn>
+        </div>
       </template>
 
       <template v-slot:item.created_at="{ item }">
@@ -77,7 +110,18 @@
       </template>
 
       <template v-slot:bottom>
-        <v-pagination v-model="page" :length="pageCount" rounded />
+        <div
+          v-if="!embedded || pageCount > 1"
+          :class="embedded ? 'sd-modern-table-footer' : undefined"
+        >
+          <v-pagination
+            v-model="page"
+            :class="embedded ? 'sd-modern-pagination' : undefined"
+            :length="pageCount"
+            :total-visible="embedded && $vuetify.display.xs ? 3 : undefined"
+            rounded
+          />
+        </div>
       </template>
     </v-data-table-server>
   </div>
@@ -106,6 +150,8 @@ export default {
       required: true,
       type: Object,
     },
+
+    embedded: Boolean,
   },
 
   data: () => ({

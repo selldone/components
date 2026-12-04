@@ -25,6 +25,7 @@ const paths = [
   "backoffice/order/dashboard/cart/BOrderDashboardCart.vue",
   "backoffice/order/dashboard/payment/BOrderDashboardPayment.vue",
   "backoffice/order/dashboard/delivery/BOrderDashboardDelivery.vue",
+  "backoffice/order/dashboard/tracking/BOrderDashboardTrackingDetails.vue",
   "backoffice/order/dashboard/preparing/BOrderDashboardPreparing.vue",
   "backoffice/order/payment/table/BOrderPaymentTable.vue",
   "backoffice/order/payment/row/pending/BOrderPaymentRowPending.vue",
@@ -64,6 +65,7 @@ for (const path of paths) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
     exports,
+    URL,
     require: () => unknownModule,
     axios: new Proxy({}, { get: () => () => assert.fail("Role context must not call a shop API") }),
   });
@@ -221,11 +223,15 @@ delivery.methods.toCustomer.call(received);
 assert.equal(received.busy_toCustomer, false);
 assert.equal(received.dialog_received_by_customer, false);
 
-async function childScreen(name, props, globals = {}) {
-  const component = components.get(name), code = templates.get(name), exports = {};
+function renderChild(name) {
+  const code = templates.get(name), exports = {};
   vm.runInNewContext(ts.transpileModule(code, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports, require: (path) => path === "vue" ? Vue : "/fixture/icon.svg" });
+  return exports.render;
+}
+async function childScreen(name, props, globals = {}) {
+  const component = components.get(name);
   const passthrough = { inheritAttrs: false, setup: (_, { slots, attrs }) => () => Vue.h("div", attrs,
     [slots.title?.(), slots.actions?.(), slots.default?.()]) };
   const button = { setup: (_, { slots, attrs }) => () => Vue.h("button", {
@@ -237,13 +243,22 @@ async function childScreen(name, props, globals = {}) {
   locals.UNumberInput = { props: ["label"], setup: (props) => () => Vue.h("span", { "data-manual-input": "true" }, props.label) };
   locals.UPrice = { props: ["amount"], setup: (props) => () => Vue.h("output", { "data-amount": props.amount }, String(props.amount)) };
   locals.BTransportationServiceLabels = { render: () => Vue.h("span", { "data-carrier-booking": "true" }) };
-  const app = Vue.createSSRApp({ ...component, mixins: [], components: locals, render: exports.render,
+  locals.SOrderBillCard = { setup: (_, { slots }) => () => Vue.h("details", [
+    slots.summary?.({ finalPrice: 40 }), slots["billing-header"]?.(), slots.append?.(),
+  ]) };
+  locals.BOrderDashboardTrackingDetails = {
+    ...components.get("BOrderDashboardTrackingDetails"), render: renderChild("BOrderDashboardTrackingDetails"),
+  };
+  const app = Vue.createSSRApp({ ...component, mixins: [], components: locals, render: renderChild(name),
     methods: { ...component.methods, formatCard: (value) => String(value), getLocalDateString: () => "fixture date",
       getFromNowString: () => "fixture elapsed", getLocalTimeString: () => "fixture time",
       getShopImagePath: (value) => value, getUserAvatar: (id) => `/fixture/avatar/${id}` },
   }, props);
+  const code = templates.get(name) + templates.get("BOrderDashboardTrackingDetails");
   for (const name of new Set(Array.from(code.matchAll(/resolveComponent\("([^"]+)"/g), (match) => match[1]))) {
-    app.component(name, name === "v-btn" ? button : passthrough);
+    app.component(name, name === "v-btn" ? button : name === "v-tooltip" ? {
+      setup: (_, { slots }) => () => Vue.h("span", slots.activator?.({ props: {} })),
+    } : passthrough);
   }
   Object.assign(app.config.globalProperties, {
     $t: (key) => key, $tm: () => [], $route: { params: {}, matched: [] },
@@ -261,7 +276,8 @@ for (const state of ["CheckQueue", "PreparingOrder", "SentOrder", "ToCustomer"])
     modern: true, isRolePanel: false, shop: { id: 1 },
     vendor: { id: 7, warehouse: {}, transportations: [{ type: "Post", title: "Fixture courier", transportation_services: [{ id: 3, delivery_service: { name: "Fixture service", icon: "/fixture/service.svg" } }] }] },
     basket: { id: 2, status: "Payed", delivery_state: state, reserved_at: "2026-10-29", buyer: { id: 3 },
-      delivery_info: { type: "Post", tracking_code: "TRACK-FIXTURE" }, receiver_info: { name: "Fixture receiver" }, billing: {}, items: [] },
+      delivery_info: { type: "Post", tracking_code: "TRACK-FIXTURE", tracking_url: "https://courier.example.test/track" },
+      receiver_info: { name: "Fixture receiver" }, billing: {}, items: [] },
   }, { $route: { params: { vendor_id: 7 }, matched: [{ meta: { vendor: true } }] }, writeVendorAccess: () => canWrite,
     $vuetify: { display: { xs: false, smAndUp: true }, locale: { isRtl: false } },
   });
@@ -272,7 +288,13 @@ for (const state of ["CheckQueue", "PreparingOrder", "SentOrder", "ToCustomer"])
   assert.ok(document.body.textContent.includes("process_center.modern.bill_summary"), "Bill remains available while delivery details collapse");
   assert.ok(document.body.textContent.includes("Fixture receiver"), "Receiver remains available while delivery details collapse");
   assert.equal(document.querySelectorAll("[data-carrier-booking]").length, state === "PreparingOrder" && canWrite ? 1 : 0);
-  if (!canWrite || state === "ToCustomer") assert.ok(document.querySelectorAll("[readonly]").length >= 2, "Readonly and completed orders keep both tracking fields readonly");
+  const canEditTracking = canWrite && ["PreparingOrder", "SentOrder"].includes(state);
+  assert.equal(Array.from(document.querySelectorAll("button")).some((button) =>
+    button.textContent.includes("process_center.modern.tracking_edit")), canEditTracking);
+  assert.ok(Array.from(document.querySelectorAll("button")).some((button) =>
+    button.textContent.includes("process_center.modern.tracking_copy_code")));
+  assert.equal(document.querySelector('a[href="https://courier.example.test/track"]')?.target, "_blank");
+  assert.equal(document.querySelector('[label="order_delivery.tracking.code"]'), null, "Saved tracking is readable without opening its editor");
   if (state === "CheckQueue") assert.equal(document.querySelector(".b-order-delivery-modern__location").style.display, "none");
 }
 for (const modern of [true, false]) for (const isRolePanel of [true, false]) {

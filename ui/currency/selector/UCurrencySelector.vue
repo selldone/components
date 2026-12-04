@@ -20,7 +20,7 @@
       :tooltip="selectedCurrency"
       dense
       @click="dialog = true"
-      aria-label="Select Currency"
+      :aria-label="$t('global.currency_selector.label')"
     >
       <template v-slot:default>
         <u-currency-icon
@@ -89,6 +89,7 @@
     :loading="loading"
     :menu-props="{ minWidth: '200px' }"
     :multiple="false"
+    :no-data-text="$t('global.commons.no_data')"
     :return-object="false"
     :rounded="rounded"
     :single-line="singleLine"
@@ -108,7 +109,7 @@
     class="s--currency-selector"
     item-value="code"
     @update:model-value="selectCurrency"
-    aria-label="Select Currency"
+    :aria-label="$t('global.currency_selector.label')"
   >
     <template v-slot:item="{ internalItem: item, props }">
       <v-list-item :title="$t(item.raw.name)" v-bind="props">

@@ -21,12 +21,14 @@
     "
   >
     <u-widget-header
-      icon="hub"
       :class="{
         'sd-modern-form-header b-order-connect-modern__header': modern,
       }"
       :title="modern ? 'Connect OS' : undefined"
     >
+      <template #icon>
+      <b-order-processing-icon name="connect" class="--icon" :class="{ 'me-1': !modern }" />
+      </template>
       <template v-if="!modern" v-slot:title>
         Connect <span class="text-gradient bg-desert-hump">OS</span>
       </template>
@@ -79,12 +81,13 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BOrderConnectItem from "../../../order/connect/item/BOrderConnectItem.vue";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
 
 export default {
   name: "BOrderConnectsList",
-  components: { UWidgetHeader, BOrderConnectItem },
+  components: { BOrderProcessingIcon, UWidgetHeader, BOrderConnectItem },
   emits: ["show-edit-address"],
   props: {
     shop: {

@@ -291,7 +291,7 @@
           <div v-if="$product.id" class="b-product-add-full__product">
             <hr />
             <p class="b-product-add-full__completion"><b-product-edit-info-icon name="CircleCheck" :size="14" />{{ $t('add_product.completed') }} · {{ series[0] }}%</p>
-            <b-product-breadcrumbs class="b-product-add-full__hierarchy" :image-size="20" :product="$product" :shop="shop" />
+            <b-product-breadcrumbs class="b-product-add-full__hierarchy" :image-size="20" :product="$product" :shop="shop" full-labels />
           </div>
           <div v-if="canShowGooglePreview" class="b-product-add-full__preview-tools">
             <hr />
@@ -352,7 +352,7 @@
                 {{ $t('add_product.flow.position', { current: flowStepIndex + 1, total: flowTabs.length }) }}
                 <template v-if="type && step !== TAB_TYPE"><span aria-hidden="true">·</span>{{ $t(type.name) }}</template>
               </p>
-              <h2 :class="{ 'b-product-add-full__ar-heading': step === TAB_AR }"><img v-if="step === TAB_AR" :src="arIcon" class="b-product-add-full__ar-icon no-inv" width="23" height="23" alt="" />{{ step === TAB_AR ? $t('product_ar.title') : flowCurrentTab?.title }}</h2>
+              <h2 :class="{ 'b-product-add-full__ar-heading': step === TAB_AR, 'b-product-add-full__tax-heading': step === TAB_TAX }"><img v-if="step === TAB_AR" :src="arIcon" class="b-product-add-full__ar-icon no-inv" width="23" height="23" alt="" />{{ step === TAB_AR ? $t('product_ar.title') : flowCurrentTab?.title }}</h2>
               <p class="b-product-add-full__subtitle">{{ modernGeneral && step === TAB_GENERAL_INFO ? $t('add_product.edit_info.modern.page_subtitle') : flowSubtitle }}</p>
             </div>
             <span v-if="modernGeneral && type && step !== TAB_AR" class="b-product-add-full__type-label"><b-product-edit-info-icon name="PackageOpen" :size="14" />{{ $t(type.name) }}</span>
@@ -397,6 +397,7 @@
       :ref="(editor) => setStepEditor(editor, TAB_GENERAL_INFO)"
       :modern="modernWorkspace"
       :external-action-buttons="modernWorkspace"
+      :tax-in-own-tab="taxAvailable"
       :class="{ 'b-product-add-full__general-editor sd-modern-underlined-field': modernWorkspace }"
       :busy="busy"
       :product="$product"
@@ -472,6 +473,28 @@
       has-button-next
       @next="nextStep()"
     />
+    </div>
+
+    <!-- ███████████████████████ Product Tax ███████████████████████ -->
+
+    <div
+      v-if="taxAvailable && isStepMounted(TAB_TAX)"
+      v-show="step === TAB_TAX"
+      :key="`${shop.id}:${$product.id}`"
+      class="b-product-add-full__tax"
+    >
+      <b-product-profile-tax
+        :ref="(editor) => setStepEditor(editor, TAB_TAX)"
+        :product="$product"
+        :shop="shop"
+        :busy="busy"
+        :active="step === TAB_TAX"
+        :read-only="!writeShopAccess('PRODUCTS')"
+        modern
+        inline
+        @save="saveProductTax"
+      />
+      <slot name="tax-lab" :product="$product" :shop="shop" :disabled="!!stepEditors[TAB_TAX]?.hasUnsavedChanges || busy" />
     </div>
 
     <!-- ███████████████████████ Product Inputs ███████████████████████ -->
@@ -856,6 +879,7 @@ import BProductEditInfo from "../../../product/edit/info/BProductEditInfo.vue";
 import BProductEditInfoIcon from "../../../product/edit/info/BProductEditInfoIcon.vue";
 import BProductEditFeatures from "../../../product/edit/features/BProductEditFeatures.vue";
 import BProductEditPrice from "../../../product/edit/price/BProductEditPrice.vue";
+import BProductProfileTax from "../../profile/tax/BProductProfileTax.vue";
 import BProductEditOutputs from "../../../product/edit/outputs/BProductEditOutputs.vue";
 import BProductEditImages from "../../../product/edit/images/BProductEditImages.vue";
 import BProductArTable from "../../../product/ar/table/BProductArTable.vue";
@@ -910,6 +934,7 @@ const TAB_METADATA = 13;
 const TAB_LOCATIONS = 14; // Sales locations (moved here from the Inventory tab)
 const TAB_URGENCY = 15; // Urgency messages: storefront thresholds (moved here from the Inventory tab)
 const TAB_AR = 16; // Edit-only, immediate-saving 3D / AR files.
+const TAB_TAX = 17;
 
 /**
  * <b-product-add-full>
@@ -940,6 +965,7 @@ export default {
     BProductEditOutputs,
     BProductEditSpec,
     BProductEditPrice,
+    BProductProfileTax,
     BProductEditFeatures,
     BProductEditInfo,
     BProductEditInfoIcon,
@@ -999,6 +1025,7 @@ export default {
       TAB_LOCATIONS: TAB_LOCATIONS,
       TAB_URGENCY: TAB_URGENCY,
       TAB_AR,
+      TAB_TAX,
 
       tabs_name: {
         // use for hash url
@@ -1018,6 +1045,7 @@ export default {
         locations: TAB_LOCATIONS,
         urgency: TAB_URGENCY,
         ar: TAB_AR,
+        tax: TAB_TAX,
       },
 
       busy: false, // Add or Edit button busy
@@ -1229,13 +1257,22 @@ export default {
     arAvailable() {
       return this.modernGeneral && !this.modern && !!this.shop?.id && !!this.$product?.id && !this.IS_VENDOR_PANEL;
     },
+    taxAvailable() {
+      return this.modernGeneral && !this.modern && !!this.shop?.id && !!this.$product?.id &&
+        !this.$product.deleted_at && !this.IS_VENDOR_PANEL && !!this.$slots?.['tax-lab'];
+    },
     navigationTabs() {
       const metadata = this.metadataAvailable
         ? [{ value: TAB_METADATA, icon: 'Braces', title: this.$t('resource_metadata.title'), group: null }]
         : [];
-      return this.modernWorkspace && this.$product.id
-        ? [...this.flowTabs, ...(this.arAvailable ? [{ value: TAB_AR, title: this.$t('product_ar.tab_title'), group: null }] : []), { value: TAB_DELETE, icon: 'Trash2', title: this.$t('global.actions.delete'), group: null }, ...metadata]
+      const tabs = this.taxAvailable
+        ? this.flowTabs.flatMap((tab) => tab.value === TAB_PRICE
+            ? [tab, { value: TAB_TAX, icon: 'TaxReceipt', title: this.$t('global.commons.tax'), group: null }]
+            : [tab])
         : this.flowTabs;
+      return this.modernWorkspace && this.$product.id
+        ? [...tabs, ...(this.arAvailable ? [{ value: TAB_AR, title: this.$t('product_ar.tab_title'), group: null }] : []), { value: TAB_DELETE, icon: 'Trash2', title: this.$t('global.actions.delete'), group: null }, ...metadata]
+        : tabs;
     },
     sidebarHasAr() {
       return !!(this.$product.ar?.src || this.$product.ar?.ios) || (this.$product.product_variants || []).some((variant) => !variant.deleted_at && !!(variant.ar?.src || variant.ar?.ios));
@@ -1286,6 +1323,7 @@ export default {
     },
     flowSubtitle() {
       if (this.step === TAB_AR) return this.$t('product_ar.subtitle');
+      if (this.step === TAB_TAX) return this.$t('add_product.edit_tax.subtitle');
       if (this.step === TAB_OUTPUTS && this.isService) return this.$t('service_design.refined.subtitle');
       if (this.step === TAB_METADATA) return this.$t('resource_metadata.subtitle');
       if (this.step === TAB_DELETE) return this.$t('add_product.delete_product.modern.subtitle');
@@ -1297,7 +1335,7 @@ export default {
       return this.busy || this.busy_delete || this.validatingStep || !!this.active_editor?.busy || (this.step === TAB_IMAGES && !!this.active_editor?.mediaBusy) || ([TAB_PRICE, TAB_REVIEW_BLOG, TAB_VARIANTS, TAB_AR].includes(this.step) && !!this.active_editor?.workspaceBusy) || this.active_editor?.state === 'saving';
     },
     flowSubmitDisabled() {
-      return [TAB_DELETE, TAB_METADATA, TAB_AR].includes(this.step) || this.flowBusy || (this.modernWorkspace && this.show_preview) || !this.type ||
+      return [TAB_DELETE, TAB_METADATA, TAB_AR, TAB_TAX].includes(this.step) || this.flowBusy || (this.modernWorkspace && this.show_preview) || !this.type ||
         ([TAB_IMAGES, TAB_INPUTS, TAB_OUTPUTS, TAB_PRICE, TAB_PHYSICAL_EXTRA_INFO, TAB_REVIEW_BLOG, TAB_VARIANTS].includes(this.step) && !!this.active_editor?.saveBlocked) ||
         (!this.$product.id && this.step > TAB_GENERAL_INFO) ||
         (this.step === TAB_PRICE && this.active_editor?.calculatePrice < 0);
@@ -1486,7 +1524,7 @@ export default {
       // console.log("this.$route.hash", this.$route.hash);
       if (this.$route.hash) {
         const hash = this.$route.hash.replace("#", "");
-        if (hash && this.tabs_name[hash] && !(this.modernGeneral && this.tabs_name[hash] === TAB_TYPE) && (this.modernWorkspace || this.tabs_name[hash] !== TAB_DELETE) && (this.tabs_name[hash] !== TAB_METADATA || this.metadataAvailable) && (this.tabs_name[hash] !== TAB_AR || this.arAvailable)) {
+        if (hash && this.tabs_name[hash] && !(this.modernGeneral && this.tabs_name[hash] === TAB_TYPE) && (this.modernWorkspace || this.tabs_name[hash] !== TAB_DELETE) && (this.tabs_name[hash] !== TAB_METADATA || this.metadataAvailable) && (this.tabs_name[hash] !== TAB_AR || this.arAvailable) && (this.tabs_name[hash] !== TAB_TAX || this.taxAvailable)) {
           this.step = this.tabs_name[hash];
         }
       }
@@ -1575,7 +1613,7 @@ not need!
     isStepMounted(step) {
       // Keep modern draft snapshots; inactive editors have no save button or shortcut.
       return this.step === step ||
-        ((this.modern || (!!this.modernGeneral && ([TAB_GENERAL_INFO, TAB_INPUTS, TAB_OUTPUTS, TAB_PRICE, TAB_PHYSICAL_EXTRA_INFO, TAB_LOCATIONS, TAB_URGENCY, TAB_REVIEW_BLOG, TAB_METADATA].includes(step) || (step === TAB_VARIANTS && this.isPhysical)))) && this.visitedSteps.includes(step));
+        ((this.modern || (!!this.modernGeneral && ([TAB_GENERAL_INFO, TAB_INPUTS, TAB_OUTPUTS, TAB_PRICE, TAB_TAX, TAB_PHYSICAL_EXTRA_INFO, TAB_LOCATIONS, TAB_URGENCY, TAB_REVIEW_BLOG, TAB_METADATA].includes(step) || (step === TAB_VARIANTS && this.isPhysical)))) && this.visitedSteps.includes(step));
     },
 
     setStepEditor(editor, step = this.step) {
@@ -1775,8 +1813,30 @@ not need!
           this.busy = false;
         });
     },
+    async saveProductTax(taxId) {
+      if (!this.taxAvailable || this.step !== TAB_TAX || this.flowBusy || this.show_preview || !this.writeShopAccess('PRODUCTS')) return;
+      const product = this.$product;
+      const shopId = this.shop.id;
+      const productId = product.id;
+      this.busy = true;
+      try {
+        const { data } = await axios.put(window.API.PUT_EDIT_PRODUCT(shopId, productId), { tax_id: taxId });
+        if (this.disposed || this.$product !== product || this.shop.id !== shopId || product.id !== productId) return;
+        if (data.error) {
+          NotificationService.showErrorAlert(null, data.error_msg);
+          return;
+        }
+        product.tax_id = data.product.tax_id ?? null;
+        NotificationService.showSuccessAlert(null, this.$t('add_product.edit_tax.saved'));
+      } catch (error) {
+        NotificationService.showLaravelError(error);
+      } finally {
+        this.busy = false;
+      }
+    },
+
     editProduct(callback = null) {
-      if (this.step === TAB_AR) return;
+      if ([TAB_AR, TAB_TAX].includes(this.step)) return;
       const generalEditor = this.stepEditors[TAB_GENERAL_INFO];
       const imagesEditor = this.step === TAB_IMAGES ? this.stepEditors[TAB_IMAGES] : null;
       const inputsEditor = this.stepEditors[TAB_INPUTS];
@@ -1958,7 +2018,7 @@ not need!
     },
 
     nextStep() {
-      if ([TAB_DELETE, TAB_METADATA, TAB_AR].includes(this.step)) return;
+      if ([TAB_DELETE, TAB_METADATA, TAB_AR, TAB_TAX].includes(this.step)) return;
       if (this.modernWorkspace && this.show_preview) return;
       if (this.modernWorkspace && this.step === TAB_OUTPUTS && this.isService) {
         if (this.flowBusy || this.active_editor?.prepareSave?.() === false) return;
@@ -2140,6 +2200,7 @@ not need!
   .b-product-add-full__layout { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 22px; max-width: 1040px; margin-inline: auto; padding: 24px; align-items: start; }
   .b-product-add-full__sidebar { position: sticky; top: 24px; min-width: 0; max-height: calc(100dvh - 224px); overflow-y: auto; scrollbar-width: thin; padding: 3px; }
   .b-product-add-full__main { min-width: 0; }
+  .b-product-add-full__tax { display: grid; gap: 14px; }
   .b-product-add-full__mobile-nav { display: none; }
   .b-product-add-full__nav { padding-block: 3px 0; gap: 5px; }
   .b-product-add-full__nav > button { min-height: 42px; font-weight: 400; }
@@ -2147,6 +2208,10 @@ not need!
   .b-product-add-full__nav > button:disabled { opacity: 0.55; }
   .b-product-add-full__ar-icon { flex: 0 0 auto; object-fit: contain; }
   .b-product-add-full__heading h2.b-product-add-full__ar-heading { display: flex; align-items: center; gap: 12px; font-size: 23px; line-height: 31px; letter-spacing: -0.45px; }
+  .b-product-add-full__heading h2.b-product-add-full__tax-heading { font-size: 30px; font-weight: 600; line-height: 1.15; letter-spacing: -.035em; }
+  @media (max-width: 570px) {
+    .b-product-add-full__heading h2.b-product-add-full__tax-heading { font-size: 25px; }
+  }
   .b-product-add-full__ar-presence { margin-inline-start: auto; display: inline-flex; }
   .b-product-add-full__ar-presence:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
   .b-product-add-full__ar-presence + .b-product-add-full__saved { margin-inline-start: 0; }
@@ -2201,15 +2266,15 @@ not need!
   .b-product-add-full__hierarchy :deep(.v-breadcrumbs-divider) { display: none; }
   .b-product-add-full__hierarchy :deep(.v-breadcrumbs-item) { min-width: 0; padding: 0; }
   .b-product-add-full__hierarchy :deep(.v-breadcrumbs-item ~ .v-breadcrumbs-item) {
-    margin-inline-start: 9px;
-    padding-inline-start: 10px;
+    margin-inline-start: 8px;
+    padding-inline-start: 5px;
     border-inline-start: 1px solid var(--sd-modern-border);
   }
   .b-product-add-full__hierarchy :deep(.v-breadcrumbs-item > a) { display: block; width: 100%; min-width: 0; padding-block: 4px; }
-  .b-product-add-full__hierarchy :deep(.v-breadcrumbs-item > a > span) { display: flex; align-items: flex-start; min-width: 0; }
+  .b-product-add-full__hierarchy :deep(.v-breadcrumbs-item > a > span) { display: flex; align-items: center; min-width: 0; width: 100%; }
   .b-product-add-full__hierarchy :deep(.v-avatar),
   .b-product-add-full__hierarchy :deep(.v-icon) { flex-shrink: 0; }
-  .b-product-add-full__hierarchy :deep(.link-dash) { min-width: 0; overflow-wrap: anywhere; }
+  .b-product-add-full__hierarchy :deep(.link-dash) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .b-product-add-full__hierarchy :deep(a:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; border-radius: 3px; }
   .b-product-add-full__preview-launcher { width: 100%; height: auto; min-height: 42px; justify-content: flex-start; text-align: start; }
   .b-product-add-full__preview-launcher :deep(.v-btn__content) { white-space: normal; }

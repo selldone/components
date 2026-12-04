@@ -18,13 +18,8 @@
     class="widget shadow my-3 mx-1 mx-md-3"
   >
     <div class="d-flex align-center">
-      <h2>
-        <img
-          class="me-1"
-          height="24"
-          src="../../../../../assets/icons/dropshipping.svg"
-          width="24"
-        />
+      <h2 class="d-flex align-center">
+        <b-order-processing-icon name="fulfillment" class="me-1" />
         {{ $t("fulfilment_order_widget.title") }}
       </h2>
       <v-spacer></v-spacer>
@@ -201,6 +196,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BOrderCart from "../../../cart/BOrderCart.vue";
 import SOrderDeliveryStatusStepper from "../../../../../storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue";
 import {Basket, ShopURLs} from "@selldone/core-js";
@@ -209,7 +205,7 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 export default {
   name: "BOrderDashboardDropshippingFulfillment",
   mixins: [DateMixin],
-  components: { SOrderDeliveryStatusStepper, BOrderCart },
+  components: { BOrderProcessingIcon, SOrderDeliveryStatusStepper, BOrderCart },
   emits: ["confirm-fulfillment", "fetch-order"],
   props: {
     shop: {

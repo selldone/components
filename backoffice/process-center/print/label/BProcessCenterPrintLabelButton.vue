@@ -12,117 +12,80 @@
   - Tread carefully, for you're treading on dreams.
   -->
 <template>
-  <u-button-circle
-    @click="dialog = true"
-    :tooltip="$t('process_center.menu.label')"
-    adjust-for-font-awesome
-    icon="fa:fas fa-receipt"
-  />
-
-  <v-bottom-sheet
-    v-model="dialog"
-    max-width="98vw"
-    width="640"
-    content-class="rounded-t-xl"
+  <b-process-center-document-print-sheet
+    v-model="selected"
+    :basket="basket"
+    :title="$t('process_center.menu.label')"
+    :trigger-label="$t('process_center.menu.label')"
+    trigger-icon="fa:fas fa-receipt"
+    heading-icon="package"
+    :options="options"
+    :format-label="$t('process_center.label_export.format')"
+    :action-label="$t('process_center.label_export.open_pdf')"
+    :href="labelUrl"
   >
-    <v-card class="text-start" rounded="t-xl">
-      <v-card-title class="d-flex align-center">
-        <v-icon class="me-2">fa:fas fa-receipt</v-icon>
-        {{ $t("process_center.menu.label") }}
+    <template #preview="{ format }">
+      <b-process-center-label-preview :page="pages[format]" />
+    </template>
 
-        <v-spacer></v-spacer>
-
-        <b-order-button :order="basket" vew-only class="pen"></b-order-button>
-      </v-card-title>
-
-      <v-list class="border-between-vertical pb-8" lines="two">
-        <v-list-item
-          subtitle="Appropriate for A5 size labels or any other similar 4:3 or 16:9 aspect ratio labels."
-          append-icon="download"
-
-          :href="
-            window.API.GET_ORDERS_PDF(
-              $shop.id,
-              basket.id,
-              OrderExportPDFType.LABEL,
-              'pdf',
-              null,
-            )
-          "
-          class="hover-up"
-          target="_blank"
-        >
-          <template v-slot:prepend>
-            <v-avatar  :image="require('./assets/box-label-a5.svg')" rounded="0"></v-avatar>
-          </template>
-          <template v-slot:title>
-            <b>A5</b>
-          </template>
-        </v-list-item>
-        <v-list-item
-          subtitle="Appropriate for 15cm x 15cm , 6in x 6in , 20cm x 20cm"
-          append-icon="download"
-          :href="
-            window.API.GET_ORDERS_PDF(
-              $shop.id,
-              basket.id,
-              OrderExportPDFType.LABEL,
-              'pdf',
-              'square',
-            )
-          "
-          class="hover-up"
-          target="_blank"
-        >
-          <template v-slot:prepend>
-            <v-avatar  :image="require('./assets/box-label-square.svg')" rounded="0"></v-avatar>
-          </template>
-
-          <template v-slot:title>
-            <b>Square</b>
-          </template>
-        </v-list-item>
-      </v-list>
-
-      <v-card-actions>
-        <div class="widget-buttons">
-          <v-btn
-            size="x-large"
-            variant="text"
-            @click="dialog = false"
-            prepend-icon="close"
-          >
-            {{ $t("global.actions.close") }}
-          </v-btn>
-        </div>
-      </v-card-actions>
-    </v-card>
-  </v-bottom-sheet>
+    <template #details>
+      <p class="label-print-hint">{{ $t("process_center.label_export.print_hint") }}</p>
+    </template>
+  </b-process-center-document-print-sheet>
 </template>
 
 <script lang="ts">
 import { defineComponent } from "vue";
 import { OrderExportPdfType } from "@selldone/core-js/enums/order/OrderExportPdfType.ts";
-import BOrderButton from "@selldone/components-vue/backoffice/order/button/BOrderButton.vue";
+import BProcessCenterDocumentPrintSheet from "../BProcessCenterDocumentPrintSheet.vue";
+import BProcessCenterLabelPreview from "./BProcessCenterLabelPreview.vue";
+
+const pages = {
+  a5: { width: 104, height: 73.3 },
+  square: { width: 84, height: 84 },
+  "thermal-4x6": { width: 60, height: 90 },
+} as const;
+
+type LabelFormat = keyof typeof pages;
+const formats = Object.keys(pages) as LabelFormat[];
 
 export default defineComponent({
   name: "BProcessCenterPrintLabelButton",
-  components: { BOrderButton },
+  components: { BProcessCenterDocumentPrintSheet, BProcessCenterLabelPreview },
   inject: ["$shop"],
   props: {
     basket: {
       type: Object,
       required: true,
     },
+    pos: Boolean,
   },
   data() {
-    return {
-      OrderExportPDFType: OrderExportPdfType,
-
-      dialog: false,
-    };
+    return { pages, selected: "a5" as LabelFormat };
+  },
+  computed: {
+    options() {
+      return formats.map((value) => ({
+        value,
+        title: this.$t(`process_center.label_export.${value}_title`),
+        description: this.$t(`process_center.label_export.${value}_description`),
+      }));
+    },
+    labelUrl(): string {
+      const size = this.selected === "a5" ? null : this.selected;
+      const api = window.API;
+      const type = OrderExportPdfType.LABEL;
+      return this.pos
+        ? api.GET_POS_ORDERS_PDF(this.$shop.id, this.basket.id, type, "pdf", size)
+        : api.GET_ORDERS_PDF(this.$shop.id, this.basket.id, type, "pdf", size);
+    },
   },
 });
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped>
+.label-print-hint {
+  margin: 0;
+  color: var(--document-muted);
+}
+</style>

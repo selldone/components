@@ -17,6 +17,7 @@
     v-if="product"
     :hierarchy-items="hierarchy_items"
     :image-size="imageSize"
+    :full-labels="fullLabels"
     :title="$t('product_admin.dashboard.info.category')"
     flex-mode
     :prependIcon="prependIcon"
@@ -42,6 +43,7 @@ export default {
     imageSize: {
       default: 20,
     },
+    fullLabels: Boolean,
     prependIcon:{},
   },
 

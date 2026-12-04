@@ -430,6 +430,20 @@ assert.equal(legacyRenderer.sankey().nodePadding(), 7);
 const compiledRender = evaluate(template.code, (path) =>
   path === "vue" ? Vue : "/static/user.svg",
 ).render;
+
+const taxFile = new URL("../../payment/row/tax/BOrderPaymentRowTax.vue", import.meta.url);
+const taxBreakdown = parse(readFileSync(taxFile, "utf8")).descriptor;
+const taxTemplate = compileTemplate({
+  source: taxBreakdown.template.content,
+  filename: taxFile.pathname,
+  id: "payment-tax-details-test",
+});
+assert.deepEqual(taxTemplate.errors, []);
+const taxRow = {
+  ...evaluate(taxBreakdown.script.content, () => ({ default: { render: () => null } })).default,
+  render: evaluate(taxTemplate.code, () => Vue).render,
+};
+
 async function paymentScreen(
   overrides = {},
   {
@@ -438,9 +452,17 @@ async function paymentScreen(
     vendor = false,
     brokenAvatars = false,
     codEnable = false,
+    fulfillment = false,
+    orderRoute = false,
+    shopRoute = 2,
+    openTaxDetails = false,
+    shopGateways = [],
+    activeShopId = 2,
+    accountingAccess = false,
   } = {},
 ) {
   const order = {
+    id: 17,
     type: ProductType.PHYSICAL.code,
     status: "Payed",
     delivery_state: "OrderConfirm",
@@ -500,11 +522,30 @@ async function paymentScreen(
     setup: (props) => () =>
       Vue.h("output", { "data-risk": String(props.risk) }, String(props.risk)),
   };
+  components.BOrderPaymentRowTax = taxRow;
+  components.BOrderPaymentTable = {
+    props: ["taxDetailsOutsideLedger"],
+    setup: (props) => () => Vue.h("div", { "data-external-tax-details": String(props.taxDetailsOutsideLedger) }),
+  };
+  // The invoice picker and the credit note request have separate native flow tests.
+  components.BProcessCenterPrintReceiptButton = {
+    props: ["basket", "pos"],
+    setup: (props, { slots }) => () => Vue.h("div", { "data-invoice": props.pos ? "pos" : "online" },
+      slots.activator?.({ props: { "data-order-id": props.basket.id } })),
+  };
+  components.BOrderCreditNotes = {
+    props: { shopId: Number, orderId: Number, embedded: Boolean },
+    setup: (props) => () => Vue.h("div", {
+      "data-credit-note-order": `${props.shopId}:${props.orderId}`,
+      "data-embedded": String(props.embedded),
+    }),
+  };
   const app = Vue.createSSRApp(
     {
       ...component,
       components,
       render: compiledRender,
+      data() { return { ...component.data.call(this), tax_details_open: openTaxDetails }; },
       methods: {
         ...component.methods,
         GetUserSelectedCurrency: () => Currency.EUR,
@@ -518,8 +559,9 @@ async function paymentScreen(
       order,
       modern,
       isRolePanel: role,
+      isFulfillment: fulfillment,
       codEnable,
-      shop: { shop_gateways: [], accounts: [] },
+      shop: { id: 2, shop_gateways: shopGateways, accounts: [] },
     },
   );
   const image = {
@@ -537,30 +579,84 @@ async function paymentScreen(
     "router-link": button,
     "v-dialog": { setup: () => () => null },
     "v-img": image,
+    "v-table": { setup: (_, { slots }) => () => Vue.h("table", slots.default?.()) },
+    "u-price": {
+      props: ["amount", "currency"],
+      setup: (props) => () => Vue.h("bdi", { amount: props.amount, currency: props.currency }, String(props.amount)),
+    },
   };
   const names = new Set([
     ...Array.from(
-      template.code.matchAll(/resolveComponent\("([^"]+)"/g),
+      (template.code + taxTemplate.code).matchAll(/resolveComponent\("([^"]+)"/g),
       (match) => match[1],
     ),
     ...Object.keys(special),
   ]);
   for (const name of names) app.component(name, special[name] ?? passthrough);
   app.directive("copy", { getSSRProps: () => ({}) });
-  app.provide("$shop", {});
+  app.provide("$shop", { id: 2 });
   Object.assign(app.config.globalProperties, {
     $t: (key) => key,
     $tm: () => [],
+    getShop: () => ({ id: activeShopId }),
+    readShopAccess: (region) => region === "ACCOUNTING" && accountingAccess,
     $route: {
-      params: vendor ? { vendor_id: 9 } : {},
+      params: { shop_id: shopRoute, ...(vendor ? { vendor_id: 9 } : {}), ...(orderRoute ? { basket_id: orderRoute === true ? "17" : orderRoute } : {}) },
       matched: [{ meta: { vendor } }],
     },
     $vuetify: { display: { smAndDown: false, xs: false } },
     require: () => "/static/user.svg",
+    getProductImage: () => "/static/product.svg",
+    numeralFormat: (value, format) => numeral(value).format(format),
     ...objectHelpers,
   });
   return new JSDOM(await renderToString(app)).window.document;
 }
+
+const taxSection = ".b-order-payment__tax-documents";
+for (const type of [ProductType.PHYSICAL, ProductType.FILE, ProductType.VIRTUAL, ProductType.SERVICE, ProductType.SUBSCRIPTION]) {
+  const document = await paymentScreen({ type: type.code }, { orderRoute: true });
+  assert.ok(document.querySelector(`${taxSection} [data-invoice='online'] button[data-order-id='17']`), type.code);
+  assert.ok(document.querySelector(`${taxSection} [data-credit-note-order='2:17'][data-embedded='true']`), type.code);
+  assert.ok(document.querySelector("[data-external-tax-details='true']"), type.code);
+}
+const posInvoice = await paymentScreen({ type: "POS" }, { orderRoute: true });
+assert.ok(posInvoice.querySelector(`${taxSection} [data-invoice='pos']`));
+assert.equal(posInvoice.querySelector("[data-credit-note-order]"), null);
+for (const [type, context] of [
+  ["AVO", { orderRoute: true }], ["HYP", { orderRoute: true }],
+  [ProductType.PHYSICAL.code, { orderRoute: true, fulfillment: true }],
+  [ProductType.PHYSICAL.code, { orderRoute: true, role: true }],
+  [ProductType.PHYSICAL.code, { orderRoute: true, vendor: true }],
+  [ProductType.PHYSICAL.code, { orderRoute: "18" }],
+  [ProductType.PHYSICAL.code, { orderRoute: true, shopRoute: 3 }],
+]) {
+  const document = await paymentScreen({ type }, context);
+  assert.ok(document.querySelector(taxSection), type);
+  assert.equal(document.querySelector("[data-invoice]"), null, type);
+  assert.equal(document.querySelector("[data-credit-note-order]"), null, type);
+}
+const legacyTax = await paymentScreen({}, { modern: false, orderRoute: true });
+assert.equal(legacyTax.querySelector(taxSection), null);
+assert.ok(legacyTax.querySelector("[data-credit-note-order='2:17'][data-embedded='false']"));
+assert.ok(legacyTax.querySelector("[data-external-tax-details='false']"));
+const notRecorded = await paymentScreen({ type: "HYP", tax: null, tax_shipping: "0.00" });
+assert.equal(notRecorded.querySelector(taxSection), null);
+const taxSnapshots = { type: "HYP", tax: null, tax_shipping: 0.6, items: [
+  { id: 20, product_id: 2, tax: { amount: null, shipping: 0.6, tax_rate: null } },
+  { id: 21, product_id: 3, tax: { amount: 0, tax_rate: 0, included: false } },
+] };
+const taxCollapsed = await paymentScreen(taxSnapshots);
+assert.ok(taxCollapsed.querySelector(`${taxSection} details > summary`));
+assert.equal(taxCollapsed.querySelector(`${taxSection} details table`), null);
+const taxExpanded = await paymentScreen(taxSnapshots, { openTaxDetails: true });
+const cells = taxExpanded.querySelectorAll(`${taxSection} details table table tbody > tr`);
+assert.equal(cells[0].cells[1].textContent.trim(), "—");
+assert.equal(cells[0].cells[2].textContent.trim(), "—");
+assert.equal(cells[1].cells[1].textContent.trim(), "0%");
+assert.equal(cells[1].cells[2].textContent.trim(), "0");
+assert.equal(taxExpanded.querySelector(`${taxSection} dl bdi`).textContent, "0.6");
+
 const buyer = {
   id: 11,
   name: "Same name",
@@ -576,18 +672,21 @@ const customer = {
 };
 const identities = { buyer, customer, customer_id: 42 };
 const profiles = (document) =>
-  [...document.querySelectorAll("a[data-route]")].filter((link) =>
-    link.getAttribute("aria-label")?.includes("_profile"),
-  );
+  document.querySelectorAll(".b-order-payment__identity a[data-route]");
 const full = await paymentScreen(identities);
-assert.equal(profiles(full).length, 2);
-for (const link of profiles(full)) {
-  assert.deepEqual(JSON.parse(link.getAttribute("data-route")), {
-    name: "BPageCustomerDashboard",
-    params: { customer_id: 42 },
-  });
-  assert.equal(link.getAttribute("target"), "_blank");
-  assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+const [customerProfile] = profiles(full);
+assert.equal(profiles(full).length, 1);
+assert.equal(customerProfile.getAttribute("aria-label"), "process_center.modern.open_customer_profile");
+assert.deepEqual(JSON.parse(customerProfile.getAttribute("data-route")), {
+  name: "BPageCustomerDashboard",
+  params: { customer_id: 42 },
+});
+assert.equal(customerProfile.getAttribute("target"), "_blank");
+assert.equal(customerProfile.getAttribute("rel"), "noopener noreferrer");
+for (const identity of ["buyer", "customer"]) {
+  const help = full.querySelector(`button[aria-label="global.commons.${identity}"]`);
+  assert.ok(help.closest("small").textContent.includes(`global.commons.${identity}`));
+  assert.ok(help.textContent.includes(`process_center.modern.${identity}_profile_help`));
 }
 for (const id of [11, 22])
   assert(full.querySelector(`img[src="/avatar/${id}.png"]`));
@@ -618,6 +717,7 @@ const guest = await paymentScreen({ guest_email: "guest@example.test" });
 assert(guest.body.textContent.includes("global.commons.guest"));
 assert(guest.body.textContent.includes("guest@example.test"));
 assert(guest.querySelector('img[src="/static/user.svg"]'));
+assert.equal(guest.querySelector('button[aria-label="global.commons.buyer"]'), null);
 const missingAvatar = await paymentScreen({
   customer: { ...customer, user_id: null },
   customer_id: 42,
@@ -664,7 +764,7 @@ const gateway = {
   enable: true,
   currency: "USD",
 };
-const withGateway = await paymentScreen({
+const paidThroughGateway = {
   payment: {
     amount: 100,
     currency: "USD",
@@ -672,7 +772,42 @@ const withGateway = await paymentScreen({
     livemode: true,
     gateway,
   },
+};
+const gatewayAccess = {
+  orderRoute: true,
+  accountingAccess: true,
+  shopGateways: [{ gateway, enable: true }],
+};
+const withGateway = await paymentScreen(paidThroughGateway, gatewayAccess);
+const providerSelector = ".b-order-payment__gateway-provider";
+const provider = withGateway.querySelector(`a${providerSelector}`);
+assert.deepEqual(JSON.parse(provider.dataset.route), {
+  name: "BPageGatewayDashboard",
+  params: { shop_id: 2, gateway_code: gateway.code },
 });
+assert.equal(provider.target, "_blank");
+assert.equal(provider.rel, "noopener noreferrer");
+assert.equal(provider.getAttribute("aria-label"), "process_center.modern.open_gateway_dashboard");
+assert.equal(provider.querySelector("img").getAttribute("src"), "/gateway/sample.svg");
+for (const restrictions of [
+  { accountingAccess: false },
+  { activeShopId: 3 },
+  { shopRoute: 3 },
+  { role: true },
+  { vendor: true },
+  { fulfillment: true },
+  { shopGateways: [] },
+]) {
+  const document = await paymentScreen(paidThroughGateway, { ...gatewayAccess, ...restrictions });
+  assert.equal(document.querySelector(providerSelector).tagName, "DIV");
+  assert(document.querySelector(providerSelector).textContent.includes(gateway.name));
+}
+const disabledGateway = { ...gateway, enable: false };
+const withDisabledGateway = await paymentScreen(
+  { payment: { ...paidThroughGateway.payment, gateway: disabledGateway } },
+  { ...gatewayAccess, shopGateways: [{ gateway: disabledGateway, enable: false }] },
+);
+assert(withDisabledGateway.querySelector(`a${providerSelector}`), "Configured disabled gateways still have an overview");
 assert(withGateway.body.textContent.includes("SAMPLE-USD"));
 assert(withGateway.body.textContent.includes("global.commons.online"));
 assert(

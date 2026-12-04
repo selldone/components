@@ -16,57 +16,79 @@
   <v-card
     :color="transparent ? 'transparent' : undefined"
     class="b-valuation-add text-start"
-    :class="{ 'b-valuation-add--modern sd-modern-canvas': modern }"
+    :class="{ 'b-valuation-add--modern': modern }"
     flat
   >
     <v-card-title :class="{ 'b-valuation-add__header': modern }">
       <template v-if="modern">
-        <div class="b-valuation-add__heading">
-          <div class="b-valuation-add__heading-copy">
-            <div class="b-valuation-add__title-row">
-              <h1 class="sd-modern-page-title">
-                {{
-                  $t(
-                    cloneMode && !saved_valuation
-                      ? "valuation_add.modern.editor_clone"
-                      : valuation || saved_valuation
-                        ? "valuation_add.modern.editor_edit"
-                        : "valuation_add.modern.editor_new",
-                  )
-                }}
-              </h1>
-              <products-dense-images-circles
-                v-if="!cloneMode && valuation?.product_ids?.length"
-                :ids="valuation.product_ids"
-                :max-count="3"
-                :size="24"
-                class="b-valuation-add__header-products"
-                aria-hidden="true"
-                inline
-                border
-              />
+        <div class="b-valuation-add__header-top">
+          <div class="b-valuation-add__heading">
+            <span class="b-valuation-add__heading-icon" aria-hidden="true">
+              <SlidersHorizontal :size="20" />
+            </span>
+            <div class="b-valuation-add__heading-copy">
+              <div class="b-valuation-add__title-row">
+                <h1 class="sd-modern-page-title">
+                  {{
+                    $t(
+                      cloneMode && !saved_valuation
+                        ? "valuation_add.modern.editor_clone"
+                        : valuation || saved_valuation
+                          ? "valuation_add.modern.editor_edit"
+                          : "valuation_add.modern.editor_new",
+                    )
+                  }}
+                </h1>
+                <products-dense-images-circles
+                  v-if="!cloneMode && valuation?.product_ids?.length"
+                  :ids="valuation.product_ids"
+                  :max-count="3"
+                  :size="24"
+                  class="b-valuation-add__header-products"
+                  aria-hidden="true"
+                  inline
+                  border
+                />
+              </div>
+              <p class="sd-modern-subtitle">
+                {{ title || $t("valuation_add.modern.editor_subtitle") }}
+              </p>
             </div>
-            <p class="sd-modern-subtitle">
-              {{ $t("valuation_add.modern.editor_subtitle") }}
-            </p>
           </div>
+          <v-btn
+            class="sd-modern-icon-button"
+            icon
+            variant="text"
+            :aria-label="$t('global.actions.close')"
+            @click="close"
+          >
+            <X :size="18" aria-hidden="true" />
+            <v-tooltip
+              activator="parent"
+              location="top"
+              :open-on-focus="true"
+              content-class="sd-modern-tooltip text-start"
+              :persistent="false"
+              :text="$t('global.actions.close')"
+            />
+          </v-btn>
         </div>
-        <v-btn
-          class="sd-modern-icon-button"
-          icon
-          variant="text"
-          :aria-label="$t('global.actions.close')"
-          @click="close"
-          ><v-icon size="20">close</v-icon
-          ><v-tooltip
-            activator="parent"
-            location="top"
-            :open-on-focus="true"
-            content-class="sd-modern-tooltip text-start"
-            :persistent="false"
-            >{{ $t("global.actions.close") }}</v-tooltip
-          ></v-btn
+        <nav
+          class="b-valuation-add__nav"
+          :aria-label="$t('valuation_add.modern.section_navigation')"
         >
+          <button
+            v-for="section in editorSections"
+            :key="section.value"
+            type="button"
+            :aria-current="activeSection === section.value ? 'location' : undefined"
+            :aria-controls="'valuation-' + $.uid + '-' + section.value"
+            @click="activeSection = section.value"
+          >
+            <component :is="section.icon" :size="16" aria-hidden="true" />
+            <span>{{ section.title }}</span>
+          </button>
+        </nav>
       </template>
       <template v-else>
         <v-icon class="me-2">calculate</v-icon>
@@ -77,16 +99,20 @@
         }}
       </template>
     </v-card-title>
-    <v-card-text :class="{ 'b-valuation-add__body': modern }">
-      <v-form
-        ref="form"
-        lazy-validation
-        :class="{ 'b-valuation-add__grid': modern }"
-      >
+    <v-card-text ref="body" :class="{ 'b-valuation-add__body sd-modern-canvas': modern }">
+      <v-form ref="form" lazy-validation :class="{ 'b-valuation-add__grid': modern }">
         <div :class="{ 'b-valuation-add__main': modern }">
           <!-- ████████████████████████ Config ████████████████████████ -->
 
-          <div :class="modern ? 'sd-modern-widget' : 'widget-box mb-5'">
+          <div
+            v-show="!modern || activeSection === 'settings'"
+            :id="modern ? 'valuation-' + $.uid + '-settings' : undefined"
+            :class="
+              modern
+                ? 'sd-modern-widget b-valuation-add__panel b-valuation-add__settings'
+                : 'widget-box mb-5'
+            "
+          >
             <u-widget-header
               :class="{ 'sd-modern-form-header': modern }"
               :title="
@@ -96,13 +122,42 @@
                     : 'global.commons.config',
                 )
               "
-              icon="tune"
+              :icon="modern ? undefined : 'tune'"
             ></u-widget-header>
             <v-list-subheader :class="{ 'b-valuation-add__subtitle': modern }">
-              {{ $t("valuation_add.config.subtitle") }}
+              {{
+                $t(
+                  modern
+                    ? "valuation_add.modern.details_subtitle"
+                    : "valuation_add.config.subtitle",
+                )
+              }}
             </v-list-subheader>
 
             <div class="b-valuation-add__identity-editor">
+              <div class="b-valuation-add__title-field">
+                <label v-if="modern" :for="`valuation-title-${$.uid}`">
+                  {{ $t("global.commons.title") }} <span aria-hidden="true">*</span>
+                </label>
+                <v-text-field
+                  :id="modern ? `valuation-title-${$.uid}` : undefined"
+                  v-model="title"
+                  :label="modern ? undefined : $t('global.commons.title') + '*'"
+                  :aria-required="modern ? true : undefined"
+                  :rules="[GlobalRules.counter(120), GlobalRules.required()]"
+                  :messages="$t('valuation_add.inputs.title.message')"
+                  :placeholder="$t('valuation_add.inputs.title.placeholder')"
+                  :variant="modern ? 'outlined' : 'underlined'"
+                  :density="modern ? 'compact' : undefined"
+                  :rounded="modern ? 'lg' : undefined"
+                />
+              </div>
+              <u-smart-suggestion
+                v-if="!title || !valuation?.id"
+                class="b-valuation-add__title-suggestions"
+                :samples="$tm('suggestions.valuation.title')"
+                @select="(v) => (title = v)"
+              />
               <div class="b-valuation-add__image-actions">
                 <input
                   ref="icon_input"
@@ -116,6 +171,7 @@
                   "
                 />
                 <button
+                  ref="icon_tile"
                   type="button"
                   class="b-valuation-add__image-tile"
                   :class="{ 'b-valuation-add__image-tile--filled': form_image }"
@@ -133,13 +189,19 @@
                 >
                   <v-img v-if="form_image" :src="form_image" alt="" cover />
                   <template v-else>
-                    <v-icon size="26" aria-hidden="true"
+                    <ImagePlus v-if="modern" :size="23" aria-hidden="true" />
+                    <v-icon v-else size="26" aria-hidden="true"
                       >add_photo_alternate</v-icon
                     >
-                    <span>{{ $t("valuation_add.modern.icon_choose") }}</span>
+                    <span v-if="!modern">
+                      {{ $t("valuation_add.modern.icon_choose") }}
+                    </span>
                   </template>
+                  <span v-if="modern && form_image" class="b-valuation-add__image-edit" aria-hidden="true">
+                    <Pencil :size="14" />
+                  </span>
                   <v-icon
-                    v-if="form_image"
+                    v-else-if="form_image"
                     class="b-valuation-add__image-edit"
                     size="16"
                     aria-hidden="true"
@@ -178,124 +240,144 @@
                   >
                 </button>
               </div>
-              <v-text-field
-                v-model="title"
-                :label="$t('global.commons.title') + '*'"
-                :rules="[GlobalRules.counter(120), GlobalRules.required()]"
-                :messages="$t('valuation_add.inputs.title.message')"
-                :placeholder="$t('valuation_add.inputs.title.placeholder')"
-                variant="underlined"
-              />
+              <div class="b-valuation-add__image-help">
+                <p v-if="modern" class="b-valuation-add__image-label">
+                  {{ $t("valuation_add.modern.icon_label") }}
+                </p>
+                <p :id="`valuation-image-help-${$.uid}`">
+                  {{ $t("valuation_add.modern.icon_hint") }}
+                </p>
+                <p v-if="icon_error" role="alert" class="mt-1 text-high-emphasis">
+                  {{ icon_error }}
+                </p>
+              </div>
             </div>
-            <p
-              :id="`valuation-image-help-${$.uid}`"
-              class="b-valuation-add__image-help"
-            >
-              {{ $t("valuation_add.modern.icon_hint") }}
-              <span v-if="icon_error" role="alert" class="d-block">{{
-                icon_error
-              }}</span>
-            </p>
             <p
               v-if="icon_upload_error"
               role="alert"
-              class="b-valuation-add__icon-error"
+              class="b-valuation-add__identity-error"
             >
-              <v-icon size="18" class="me-1" aria-hidden="true"
+              <Info v-if="modern" :size="17" class="me-1" aria-hidden="true" />
+              <v-icon v-else size="18" class="me-1" aria-hidden="true"
                 >info_outline</v-icon
               >
               {{ icon_upload_error }}
             </p>
-
-            <u-smart-suggestion
-              v-if="!title || !valuation?.id"
-              :samples="$tm('suggestions.valuation.title')"
-              @select="(v) => (title = v)"
-            >
-            </u-smart-suggestion>
           </div>
           <!-- ████████████████████████ Structure ████████████████████████ -->
 
-          <div :class="modern ? 'sd-modern-widget' : 'widget-box mb-5'">
+          <div
+            v-show="!modern || activeSection === 'form'"
+            :id="modern ? 'valuation-' + $.uid + '-form' : undefined"
+            :class="{ 'widget-box mb-5': !modern }"
+          >
             <u-widget-header
-              :class="{ 'sd-modern-form-header': modern }"
+              v-if="!modern"
               :add-caption="
-                modern
-                  ? null
-                  : collapse
-                    ? $t('valuation_add.structure.expand_action')
-                    : $t('valuation_add.structure.collapse_action')
+                collapse
+                  ? $t('valuation_add.structure.expand_action')
+                  : $t('valuation_add.structure.collapse_action')
               "
               :add-icon="collapse ? 'unfold_more' : 'unfold_less'"
               add-text
               icon="table_view"
-              :title="
-                $t(
-                  modern
-                    ? 'valuation_add.modern.structure_title'
-                    : 'valuation_add.structure.title',
-                )
-              "
+              :title="$t('valuation_add.structure.title')"
               @click:add="collapse = !collapse"
-            >
-              <template v-if="modern" #append-title>
-                <span class="sd-modern-status sd-modern-status--plain ms-3">{{
-                  $t("valuation_add.modern.fields_count", {
-                    count: structure.length,
-                  })
-                }}</span>
-              </template>
-              <template v-if="modern" #icon-actions>
-                <v-btn
-                  class="sd-modern-icon-button ms-2"
-                  icon
-                  variant="text"
-                  :aria-label="
-                    $t(
-                      collapse
-                        ? 'valuation_add.structure.expand_action'
-                        : 'valuation_add.structure.collapse_action',
-                    )
-                  "
-                  @click="collapse = !collapse"
-                >
-                  <v-icon size="20">{{
-                    collapse ? "unfold_more" : "unfold_less"
-                  }}</v-icon>
-                  <v-tooltip
-                    activator="parent"
-                    location="top"
-                    :open-on-focus="true"
-                    content-class="sd-modern-tooltip text-start"
-                    :persistent="false"
-                    >{{
-                      $t(
-                        collapse
-                          ? "valuation_add.structure.expand_action"
-                          : "valuation_add.structure.collapse_action",
-                      )
-                    }}</v-tooltip
-                  >
-                </v-btn>
-              </template>
-            </u-widget-header>
-            <v-list-subheader :class="{ 'b-valuation-add__subtitle': modern }">
-              {{
-                $t(
-                  modern
-                    ? "valuation_add.modern.structure_hint"
-                    : "valuation_add.structure.subtitle",
-                )
-              }}
+            />
+            <v-list-subheader v-if="!modern">
+              {{ $t("valuation_add.structure.subtitle") }}
             </v-list-subheader>
 
+            <p
+              v-if="option_image_upload_error"
+              role="alert"
+              class="b-valuation-add__icon-error"
+            >
+              <Info v-if="modern" :size="17" class="me-1" aria-hidden="true" />
+              <v-icon v-else size="18" class="me-1" aria-hidden="true">info_outline</v-icon>
+              {{ option_image_upload_error }}
+            </p>
             <b-valuation-form-structure
               :key="sample_revision"
+              ref="structure"
               v-model="structure"
               :collapse="collapse"
               :sample-product="product"
               :modern="modern"
+              :busy="busy_save"
+              :option-image-drafts="option_image_drafts"
+              @change-option-image="changeOptionImage"
             >
+              <template #load-sample>
+                <v-btn
+                  :class="modern ? 'sd-modern-button sd-modern-button--inline' : 'me-1'"
+                  variant="text"
+                  :disabled="busy_save"
+                  @click="samples_dialog = true"
+                >
+                  <FlaskConical v-if="modern" :size="16" class="me-2" aria-hidden="true" />
+                  <v-icon v-else start aria-hidden="true">science</v-icon>
+                  {{ $t("valuation_add.load_sample") }}
+                </v-btn>
+              </template>
+              <template #add-field>
+                <v-menu :min-width="160">
+                  <template #activator="{ props }">
+                    <v-btn
+                      ref="add_field"
+                      v-bind="props"
+                      :class="{ 'sd-modern-icon-button': modern }"
+                      :disabled="busy_save"
+                      :icon="modern"
+                      :aria-label="modern ? $t('valuation_add.modern.add_field') : undefined"
+                      :variant="modern ? 'text' : 'elevated'"
+                    >
+                      <Plus v-if="modern" :size="18" aria-hidden="true" />
+                      <v-icon v-else start size="20" aria-hidden="true">add</v-icon>
+                      <template v-if="!modern">{{ $t("global.form_builder.add_item_action") }}</template>
+                      <v-tooltip
+                        v-if="modern"
+                        activator="parent"
+                        location="top"
+                        :open-on-focus="true"
+                        content-class="sd-modern-tooltip text-start"
+                        :persistent="false"
+                        :text="$t('valuation_add.modern.add_field')"
+                      />
+                    </v-btn>
+                  </template>
+                  <v-list class="text-start" rounded="lg">
+                    <v-list-item
+                      v-for="(item_type, index) in types"
+                      :key="index"
+                      :prepend-icon="modern ? undefined : item_type.icon"
+                      @click="addField(item_type.value)"
+                    >
+                      <template v-if="modern" #prepend>
+                        <component :is="fieldPickerIcon(item_type.value)" :size="17" class="me-3" aria-hidden="true" />
+                      </template>
+                      <v-list-item-title>
+                        <b>{{ item_type.title }}</b>
+                        <span
+                          v-if="modern && item_type.valuation"
+                          class="ms-2 b-valuation-add__type-price-icon"
+                          aria-hidden="true"
+                          title="Has pricing formula"
+                        >
+                          <Calculator :size="15" />
+                        </span>
+                        <v-icon
+                          v-else-if="item_type.valuation"
+                          class="ms-2"
+                          color="primary"
+                          size="small"
+                          title="Has pricing formula"
+                        >price_change</v-icon>
+                      </v-list-item-title>
+                    </v-list-item>
+                  </v-list>
+                </v-menu>
+              </template>
             </b-valuation-form-structure>
 
             <!-- Preview -->
@@ -324,173 +406,105 @@
                 preview-mode
               ></s-product-section-valuation>
             </div>
-
-            <div
-              :class="
-                modern ? 'b-valuation-add__structure-actions' : 'text-end m-3'
-              "
-            >
-              <v-btn
-                :class="
-                  modern ? 'sd-modern-button sd-modern-button--inline' : 'me-1'
-                "
-                variant="text"
-                @click="samples_dialog = true"
-              >
-                <v-icon start>science</v-icon>
-
-                {{ $t("valuation_add.load_sample") }}
-                <v-tooltip
-                  v-if="modern"
-                  activator="parent"
-                  location="top"
-                  :open-on-focus="true"
-                  content-class="sd-modern-tooltip text-start"
-                  :persistent="false"
-                  >{{ $t("valuation_add.load_sample") }}</v-tooltip
-                >
-              </v-btn>
-
-              <v-menu :min-width="160">
-                <template v-slot:activator="{ props }">
-                  <v-btn
-                    v-bind="props"
-                    :class="{ 'sd-modern-button': modern }"
-                    :variant="modern ? 'outlined' : 'elevated'"
-                  >
-                    <v-icon start>add</v-icon>
-                    {{ $t("global.form_builder.add_item_action") }}
-                    <v-tooltip
-                      v-if="modern"
-                      activator="parent"
-                      location="top"
-                      :open-on-focus="true"
-                      content-class="sd-modern-tooltip text-start"
-                      :persistent="false"
-                      >{{
-                        $t("global.form_builder.add_item_action")
-                      }}</v-tooltip
-                    >
-                  </v-btn>
-                </template>
-                <v-list class="text-start" rounded="lg">
-                  <v-list-item
-                    v-for="(item_type, index) in types"
-                    :key="index"
-                    :prepend-icon="item_type.icon"
-                    @click="addField(item_type.value)"
-                  >
-                    <v-list-item-title
-                      ><b>{{ item_type.title }}</b>
-
-                      <v-icon
-                        v-if="item_type.valuation"
-                        class="ms-2"
-                        color="primary"
-                        size="small"
-                        title="Has pricing formula"
-                        >price_change
-                      </v-icon>
-                    </v-list-item-title>
-                  </v-list-item>
-                </v-list>
-              </v-menu>
-            </div>
-          </div>
-
-          <!-- ████████████████████████ Conditions ████████████████████████ -->
-          <div :class="modern ? 'sd-modern-widget' : 'widget-box mb-5'">
-            <u-widget-header
-              :class="{ 'sd-modern-form-header': modern }"
-              icon="rule_folder"
-              :title="
-                $t(
-                  modern
-                    ? 'valuation_add.modern.conditions_title'
-                    : 'valuation_add.conditions.title',
-                )
-              "
-            >
-              <template v-if="modern" #append-title>
-                <v-btn
-                  class="sd-modern-icon-button sd-modern-info-button ms-2"
-                  icon
-                  variant="text"
-                  :aria-label="$t('valuation_add.modern.conditions_help_title')"
-                >
-                  <v-icon size="16">info_outline</v-icon>
-                  <v-tooltip
-                    activator="parent"
-                    location="top"
-                    :open-on-click="true"
-                    :open-on-focus="true"
-                    interactive
-                    :max-width="360"
-                    content-class="sd-modern-tooltip text-start"
-                    :persistent="false"
-                    >{{ $t("valuation_add.modern.conditions_hint") }}</v-tooltip
-                  >
-                </v-btn>
-              </template>
-            </u-widget-header>
-            <v-list-subheader :class="{ 'b-valuation-add__subtitle': modern }"
-              >{{
-                $t(
-                  modern
-                    ? "valuation_add.modern.conditions_hint"
-                    : "valuation_add.conditions.subtitle",
-                )
-              }}
-            </v-list-subheader>
-
-            <b-valuation-form-condition
-              :key="sample_revision"
-              v-model="conditions"
-              :shop="shop"
-              :structure="structure"
-              :modern="modern"
-            ></b-valuation-form-condition>
           </div>
         </div>
-        <aside
-          v-if="modern"
-          class="sd-modern-widget b-valuation-add__preview"
-          :aria-label="$t('valuation_add.modern.preview_title')"
+
+        <!-- ████████████████████████ Conditions ████████████████████████ -->
+        <div
+          v-show="!modern || activeSection === 'availability'"
+          :id="modern ? 'valuation-' + $.uid + '-availability' : undefined"
+          :class="
+            modern
+              ? 'sd-modern-widget b-valuation-add__panel b-valuation-add__conditions'
+              : 'widget-box mb-5'
+          "
         >
-          <header class="sd-modern-header">
-            <div class="sd-modern-title">
-              <v-icon class="sd-modern-icon--plain" size="19"
-                >visibility</v-icon
+          <u-widget-header
+            :class="{ 'sd-modern-form-header': modern }"
+            :icon="modern ? undefined : 'rule_folder'"
+            :title="
+              $t(
+                modern
+                  ? 'valuation_add.modern.conditions_title'
+                  : 'valuation_add.conditions.title',
+              )
+            "
+          >
+            <template v-if="modern" #append-title>
+              <span
+                class="sd-modern-status sd-modern-status--plain b-valuation-add__conditions-count"
               >
-              <h2 class="sd-modern-title-text">
-                {{ $t("valuation_add.modern.preview_title") }}
-              </h2>
-            </div>
-            <span class="sd-modern-status sd-modern-status--plain">{{
-              $t("valuation_add.modern.preview_example")
-            }}</span>
+                {{
+                  $t(
+                    "valuation_add.modern.blocked_combinations",
+                    conditions?.unavailable?.length ?? 0,
+                  )
+                }}
+              </span>
+            </template>
+          </u-widget-header>
+          <v-list-subheader :class="{ 'b-valuation-add__subtitle': modern }"
+            >{{
+              $t(
+                modern
+                  ? "valuation_add.modern.conditions_hint"
+                  : "valuation_add.conditions.subtitle",
+              )
+            }}
+          </v-list-subheader>
+
+          <b-valuation-form-condition
+            :key="sample_revision"
+            v-model="conditions"
+            :shop="shop"
+            :structure="structure"
+            :modern="modern"
+          ></b-valuation-form-condition>
+        </div>
+        <section
+          v-if="modern"
+          v-show="activeSection === 'preview'"
+          :id="'valuation-' + $.uid + '-preview'"
+          class="sd-modern-widget b-valuation-add__panel b-valuation-add__preview"
+          :aria-labelledby="'valuation-preview-title-' + $.uid"
+        >
+          <header class="b-valuation-add__preview-header">
+            <h2
+              :id="'valuation-preview-title-' + $.uid"
+              class="sd-modern-title-text"
+            >
+              {{ $t("valuation_add.modern.preview_title") }}
+            </h2>
+            <p class="sd-modern-subtitle">
+              {{ $t("valuation_add.modern.preview_subtitle") }}
+            </p>
           </header>
-          <p class="sd-modern-subtitle b-valuation-add__preview-base">
-            {{ $t("valuation_add.modern.preview_base") }}
-            <u-price :amount="product.price" :currency="product.currency" />
-          </p>
+          <div class="b-valuation-add__preview-quote">
+            <div class="b-valuation-add__preview-total">
+              <span>{{ $t("valuation_add.modern.preview_total") }}</span>
+              <output aria-live="polite">
+                <u-price :amount="preview_total" :currency="product.currency" />
+              </output>
+            </div>
+            <div class="b-valuation-add__preview-base">
+              <span>{{ $t("valuation_add.modern.preview_base") }}</span>
+              <u-price :amount="product.price" :currency="product.currency" />
+            </div>
+          </div>
           <s-product-section-valuation
             v-if="structure.length"
             v-model:preferences="preview_valuation"
             class="b-valuation-add__customer-form"
+            compact-preview
             preview-mode
           />
           <p v-else class="sd-modern-empty-state">
             {{ $t("valuation_add.modern.preview_empty") }}
           </p>
-          <div class="b-valuation-add__preview-total" aria-live="polite">
-            <span>{{ $t("valuation_add.modern.preview_total") }}</span>
-            <u-price :amount="preview_total" :currency="product.currency" />
-          </div>
-          <p class="sd-modern-subtitle">
+          <p class="sd-modern-subtitle b-valuation-add__preview-note">
             {{ $t("valuation_add.modern.preview_hint") }}
           </p>
-        </aside>
+        </section>
       </v-form>
     </v-card-text>
     <v-card-actions :class="{ 'b-valuation-add__footer': modern }">
@@ -501,7 +515,7 @@
           variant="text"
           @click="close"
         >
-          <v-icon start>close</v-icon>
+          <v-icon v-if="!modern" start>close</v-icon>
           {{ $t("global.actions.close") }}
           <v-tooltip
             v-if="modern"
@@ -523,7 +537,8 @@
           variant="elevated"
           @click="saveValuation(true)"
         >
-          <v-icon start>add</v-icon>
+          <Plus v-if="modern" :size="17" class="me-2" aria-hidden="true" />
+          <v-icon v-else start>add</v-icon>
           {{ $t("global.actions.create_clone") }}
           <v-tooltip
             v-if="modern"
@@ -545,7 +560,8 @@
           variant="elevated"
           @click="saveValuation()"
         >
-          <v-icon start>save</v-icon>
+          <Save v-if="modern" :size="17" class="me-2" aria-hidden="true" />
+          <v-icon v-else start>save</v-icon>
           {{ $t("global.actions.save") }}
           <v-tooltip
             v-if="modern"
@@ -566,7 +582,8 @@
           variant="elevated"
           @click="saveValuation(true)"
         >
-          <v-icon start>add</v-icon>
+          <Plus v-if="modern" :size="17" class="me-2" aria-hidden="true" />
+          <v-icon v-else start>add</v-icon>
           {{ $t("global.actions.add") }}
           <v-tooltip
             v-if="modern"
@@ -654,8 +671,9 @@
             class="b-valuation-add__sample-guide b-valuation-add__sample-inventory"
           >
             <h3>
-              <v-icon size="18" class="me-2">info_outline</v-icon
-              >{{ $t("valuation_add.samples.inventory_title") }}
+              <Info v-if="modern" :size="17" class="me-2" aria-hidden="true" />
+              <v-icon v-else size="18" class="me-2">info_outline</v-icon>
+              {{ $t("valuation_add.samples.inventory_title") }}
             </h3>
             <p>{{ $t("valuation_add.samples.inventory_description") }}</p>
             <p>{{ $t("valuation_add.samples.pricing_note") }}</p>
@@ -664,7 +682,8 @@
 
         <v-card-actions class="b-valuation-add__sample-footer">
           <v-btn size="large" variant="text" @click="samples_dialog = false">
-            <v-icon start>close</v-icon>
+            <X v-if="modern" :size="17" class="me-2" aria-hidden="true" />
+            <v-icon v-else start>close</v-icon>
             {{ $t("global.actions.close") }}
             <v-tooltip
               activator="parent"
@@ -687,10 +706,31 @@ import BValuationFormCondition from "../../valuation/form/condition/BValuationFo
 import SProductSectionValuation from "../../../storefront/product/section/valuation/SProductSectionValuation.vue";
 import ProductsDenseImagesCircles from "../../../storefront/product/products-dense-images-circles/ProductsDenseImagesCircles.vue";
 import { computed } from "vue";
+import {
+  Calculator,
+  Eye,
+  FlaskConical,
+  GitMerge,
+  Hash,
+  ImagePlus,
+  Info,
+  List,
+  ListTree,
+  Pencil,
+  Plus,
+  Save,
+  Settings2,
+  SlidersHorizontal,
+  TextCursorInput,
+  ToggleLeft,
+  X,
+} from "@lucide/vue";
 import { PriceHelper } from "@selldone/core-js/helper/price/PriceHelper.ts";
 import { createValuationSamples } from "./ValuationSamples";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
+
+const fieldPickerIcons = { number: Hash, select: List, switch: ToggleLeft };
 
 export default {
   name: "BValuationAdd",
@@ -701,6 +741,15 @@ export default {
     BValuationFormCondition,
     BValuationFormStructure,
     USmartSuggestion,
+    Calculator,
+    FlaskConical,
+    ImagePlus,
+    Info,
+    Pencil,
+    Plus,
+    Save,
+    SlidersHorizontal,
+    X,
   },
 
   provide() {
@@ -758,6 +807,7 @@ export default {
   },
 
   data: () => ({
+    activeSection: "settings",
     title: null,
     structure: [],
     conditions: null,
@@ -769,6 +819,8 @@ export default {
     icon_preview: "",
     icon_error: "",
     icon_upload_error: "",
+    option_image_drafts: new Map(),
+    option_image_upload_error: "",
 
     drag: false,
 
@@ -783,6 +835,30 @@ export default {
   }),
 
   computed: {
+    editorSections() {
+      return [
+        {
+          value: "settings",
+          title: this.$t("valuation_add.modern.section_settings"),
+          icon: Settings2,
+        },
+        {
+          value: "form",
+          title: this.$t("valuation_add.modern.section_form"),
+          icon: ListTree,
+        },
+        {
+          value: "availability",
+          title: this.$t("valuation_add.modern.section_availability"),
+          icon: GitMerge,
+        },
+        {
+          value: "preview",
+          title: this.$t("valuation_add.modern.preview_title"),
+          icon: Eye,
+        },
+      ];
+    },
     samples() {
       return createValuationSamples(this.$t.bind(this));
     },
@@ -816,7 +892,14 @@ export default {
   },
 
   watch: {
+    activeSection() {
+      const body = this.$refs.body?.$el;
+      if (body) body.scrollTop = 0;
+    },
     valuation() {
+      this.init();
+    },
+    "shop.id"() {
       this.init();
     },
   },
@@ -825,10 +908,15 @@ export default {
   },
   beforeUnmount() {
     this.releaseIcon();
+    this.releaseOptionImages();
   },
   methods: {
+    fieldPickerIcon(type) {
+      return fieldPickerIcons[type] ?? TextCursorInput;
+    },
     loadSample(item) {
       if (this.busy_save) return;
+      this.releaseOptionImages();
       if (!this.title) this.title = item.title;
       // Keep the catalog independent from subsequent edits to this draft.
       this.structure = JSON.parse(JSON.stringify(item.structure));
@@ -841,13 +929,15 @@ export default {
     },
     init() {
       this.releaseIcon();
+      this.releaseOptionImages();
+      this.activeSection = this.modern ? "settings" : "form";
       this.saved_valuation = null;
       this.save_reported = false;
       this.icon_error = "";
       this.icon_upload_error = "";
       if (this.valuation) {
         this.title = this.valuation.title;
-        this.structure = Object.assign([], this.valuation.structure);
+        this.structure = JSON.parse(JSON.stringify(this.valuation.structure ?? []));
         this.conditions = Object.assign({}, this.valuation.conditions);
       } else {
         this.structure = [];
@@ -856,6 +946,7 @@ export default {
 
       if (this.cloneMode) {
         this.title += " - 🍒clone";
+        this.structure.forEach((row) => delete row.option_images);
       }
 
       // Default collapse if valuation is not null (in edit mode)
@@ -863,6 +954,7 @@ export default {
     },
 
     addField(type) {
+      if (this.busy_save) return;
       this.structure.push({
         name: "",
         title: "",
@@ -871,7 +963,10 @@ export default {
         sum: true,
         lookup: {} /*Pricing lookup table*/,
       });
-      //this.$forceUpdate(); // Force refresh component!
+      if (this.modern) {
+        const index = this.structure.length - 1;
+        this.$nextTick(() => this.$refs.structure?.selectField(index, true));
+      }
     },
 
     releaseIcon() {
@@ -884,12 +979,7 @@ export default {
       const file = Array.isArray(value) ? value[0] : value;
       this.icon_error = "";
       this.icon_upload_error = "";
-      if (
-        file &&
-        (!["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-          file.size < 1 ||
-          file.size > 2 * 1024 * 1024)
-      ) {
+      if (file && !this.validImageFile(file)) {
         this.icon_error = this.$t("valuation_add.modern.icon_invalid");
         return;
       }
@@ -898,29 +988,152 @@ export default {
       this.icon_file = file;
       this.icon_preview = URL.createObjectURL(file);
     },
-    async saveValuation(create = false) {
-      if (this.busy_save || this.icon_error) return;
-      this.busy_save = true;
+    validImageFile(file) {
+      return (
+        ["image/png", "image/jpeg", "image/webp"].includes(file.type) &&
+        file.size > 0 && file.size <= 2 * 1024 * 1024
+      );
+    },
+    releaseOptionImages() {
+      for (const drafts of this.option_image_drafts.values()) {
+        for (const { preview } of drafts.values()) {
+          if (preview) URL.revokeObjectURL(preview);
+        }
+      }
+      this.option_image_drafts = new Map();
+      this.option_image_upload_error = "";
+    },
+    changeOptionImage(row, option, file) {
+      if (this.busy_save) return;
+      if (file && !this.validImageFile(file)) {
+        NotificationService.showErrorAlert(null, this.$t("valuation_add.modern.icon_invalid"));
+        return;
+      }
+      this.option_image_upload_error = "";
+      const drafts = this.option_image_drafts.get(row);
+      const previous = drafts?.get(option);
+      if (previous?.preview) URL.revokeObjectURL(previous.preview);
+      if (file === undefined) {
+        drafts?.delete(option);
+        return;
+      }
+      if (!drafts) this.option_image_drafts.set(row, new Map());
+      this.option_image_drafts.get(row).set(option, {
+        file,
+        preview: file ? URL.createObjectURL(file) : null,
+      });
+    },
+    applySavedOptionImages(valuation) {
+      if (!Array.isArray(valuation.structure)) return;
+      for (const row of this.structure) {
+        const saved = valuation.structure.find((item) => item.name === row.name && item.type === row.type);
+        if (saved?.option_images) row.option_images = saved.option_images;
+        else delete row.option_images;
+      }
+    },
+    async saveOptionImages(shopId, draftsByRow) {
       try {
-        const { valid } = await this.$refs.form.validate();
-        if (!valid) return;
+        for (const [row, drafts] of draftsByRow) {
+          if (!this.structure.includes(row)) continue;
+          const options = row.type === "switch"
+            ? ["true", "false"]
+            : row.type === "select" && Array.isArray(row.selects)
+              ? row.selects.map(String)
+              : [];
+          for (const [option, { file, preview }] of drafts) {
+            if (!options.includes(option)) continue;
+            const body = new FormData();
+            body.append("name", row.name);
+            body.append("option", option);
+            if (file) body.append("photo", file);
+            else body.append("remove", "1");
+            const { data } = await axios.post(
+              window.API.POST_SHOP_VALUATION_OPTION_IMAGE(shopId, this.saved_valuation.id),
+              body,
+            );
+            if (this.option_image_drafts !== draftsByRow || this.shop.id !== shopId) return false;
+            if (data.error || !data.valuation?.id) {
+              if (data.error_msg) NotificationService.showErrorAlert(null, data.error_msg);
+              return false;
+            }
+            this.saved_valuation = data.valuation;
+            this.applySavedOptionImages(data.valuation);
+            if (preview) URL.revokeObjectURL(preview);
+            drafts.delete(option);
+          }
+        }
+        return true;
+      } catch (error) {
+        if (this.option_image_drafts === draftsByRow && this.shop.id === shopId) {
+          NotificationService.showLaravelError(error);
+        }
+        return false;
+      }
+    },
+    async saveValuation(create = false) {
+      if (this.busy_save) return;
+      if (this.icon_error) {
+        if (this.modern) {
+          this.activeSection = "settings";
+          await this.$nextTick();
+          this.$refs.icon_tile?.focus();
+        }
+        return;
+      }
+      this.busy_save = true;
+      const shopId = this.shop.id;
+      const drafts = this.option_image_drafts;
+      try {
+        const { valid, errors } = await this.$refs.form.validate();
+        if (this.option_image_drafts !== drafts || this.shop.id !== shopId) return;
+        if (!valid) {
+          if (this.modern) {
+            const invalidId = errors?.[0]?.id;
+            const input = invalidId ? document.getElementById(invalidId) : null;
+            this.activeSection = input?.closest(".b-valuation-add__settings")
+              ? "settings"
+              : "form";
+            if (input && this.activeSection === "form") {
+              this.$refs.structure?.revealFieldForInput(input);
+            }
+            this.busy_save = false;
+            await this.$nextTick();
+            const disclosure = input?.closest("details");
+            if (disclosure) disclosure.open = true;
+            input?.focus();
+          }
+          return;
+        }
+        if (this.modern && !this.structure.length) {
+          this.activeSection = "form";
+          this.busy_save = false;
+          await this.$nextTick();
+          this.$refs.add_field?.$el?.focus();
+          return;
+        }
         this.icon_upload_error = "";
+        this.option_image_upload_error = "";
         const target = this.saved_valuation || (!create && this.valuation);
         const created = !this.valuation || this.cloneMode;
         const payload = {
           title: this.title,
-          structure: this.structure,
+          structure: this.structure.map((field) => {
+            const row = { ...field };
+            delete row.option_images;
+            return row;
+          }),
           conditions: this.conditions,
         };
         const { data } = target
           ? await axios.put(
-              window.API.PUT_EDIT_SHOP_VALUATION(this.shop.id, target.id),
+              window.API.PUT_EDIT_SHOP_VALUATION(shopId, target.id),
               payload,
             )
           : await axios.post(
-              window.API.POST_ADD_SHOP_VALUATION(this.shop.id),
+              window.API.POST_ADD_SHOP_VALUATION(shopId),
               payload,
             );
+        if (this.option_image_drafts !== drafts || this.shop.id !== shopId) return;
         if (data.error) {
           NotificationService.showErrorAlert(null, data.error_msg);
           return;
@@ -928,35 +1141,48 @@ export default {
         // Retain the created ID so an image-upload retry never creates another form.
         this.saved_valuation = data.valuation;
         this.save_reported = false;
+        this.applySavedOptionImages(data.valuation);
         if (this.icon_file) {
           try {
             const body = new FormData();
             body.append("photo", this.icon_file);
             const response = await axios.post(
               window.API.POST_SHOP_VALUATION_ICON(
-                this.shop.id,
+                shopId,
                 this.saved_valuation.id,
               ),
               body,
             );
+            if (this.option_image_drafts !== drafts || this.shop.id !== shopId) return;
             if (response.data.error) {
               NotificationService.showErrorAlert(null, response.data.error_msg);
               this.icon_upload_error = this.$t(
                 "valuation_add.modern.icon_upload_retry",
               );
+              if (this.modern) this.activeSection = "settings";
               return;
             }
             this.saved_valuation = response.data.valuation;
             this.releaseIcon();
           } catch (error) {
+            if (this.option_image_drafts !== drafts || this.shop.id !== shopId) return;
             this.icon_upload_error = this.$t(
               "valuation_add.modern.icon_upload_retry",
             );
+            if (this.modern) this.activeSection = "settings";
             NotificationService.showLaravelError(error);
             return;
           }
         }
+        const imagesSaved = await this.saveOptionImages(shopId, drafts);
+        if (this.option_image_drafts !== drafts || this.shop.id !== shopId) return;
+        if (!imagesSaved) {
+          this.option_image_upload_error = this.$t("valuation_add.option_images.save_retry");
+          if (this.modern) this.activeSection = "form";
+          return;
+        }
         const saved = this.saved_valuation;
+        this.releaseOptionImages();
         // Product-editor callers close or reset the editor when these events arrive.
         this.$emit("update:valuation", saved);
         this.$emit(created ? "add" : "edit", saved);
@@ -1120,11 +1346,24 @@ export default {
 }
 .b-valuation-add__identity-editor {
   display: grid;
+  grid-template-areas:
+    "image title"
+    "help help"
+    "suggestions suggestions";
   grid-template-columns: 88px minmax(0, 1fr);
   align-items: flex-start;
-  gap: 20px;
+  column-gap: 20px;
+}
+.b-valuation-add__title-field {
+  grid-area: title;
+  min-width: 0;
+}
+.b-valuation-add__title-suggestions {
+  grid-area: suggestions;
+  min-width: 0;
 }
 .b-valuation-add__image-actions {
+  grid-area: image;
   display: grid;
   gap: 4px;
 }
@@ -1186,39 +1425,67 @@ export default {
   outline-offset: 3px;
 }
 .b-valuation-add__image-help {
+  grid-area: help;
   margin-block: 12px 16px;
   font-size: 12px;
   line-height: 1.5;
   color: rgba(var(--v-theme-on-surface), 0.65);
 }
+.b-valuation-add__identity-error {
+  margin-block: 12px 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.b-valuation-add__type-price-icon {
+  display: inline-flex;
+  color: rgb(var(--v-theme-primary));
+  vertical-align: middle;
+}
 .b-valuation-add__icon-error {
-  margin-block: -8px 16px;
+  margin-block: 0 12px;
   color: rgb(var(--v-theme-on-surface));
   font-size: 13px;
 }
 .b-valuation-add--modern {
+  --valuation-editor-inset: max(24px, calc((100% - 992px) / 2));
+
   .b-valuation-add__header,
-  .b-valuation-add__body,
-  .b-valuation-add__footer {
-    width: min(1280px, 100%);
-    margin-inline: auto;
-    padding-inline: 28px;
+  > .b-valuation-add__footer.v-card-actions {
+    padding-inline: var(--valuation-editor-inset);
+    background: rgb(var(--v-theme-surface));
+    border-color: rgba(var(--v-theme-on-surface), 0.09);
   }
 
   .b-valuation-add__header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 20px;
-    padding-block: 28px 24px;
+    padding-block: 16px 0;
+    border-block-end-width: 1px;
+    border-block-end-style: solid;
     white-space: normal;
+  }
+
+  .b-valuation-add__header-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-end: 10px;
   }
 
   .b-valuation-add__heading {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 9px;
     min-width: 0;
+  }
+  .b-valuation-add__heading-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 10px;
+    color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.08);
   }
   .b-valuation-add__heading-copy {
     min-width: 0;
@@ -1227,45 +1494,166 @@ export default {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px 14px;
-    margin-block-end: 8px;
+    gap: 4px 12px;
   }
   .b-valuation-add__header-products {
     pointer-events: none;
   }
 
   .b-valuation-add__header h1 {
-    font-size: 28px;
-    font-weight: 600;
-    line-height: 1.3;
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 30px;
+    letter-spacing: -0.4px;
     margin: 0;
     overflow-wrap: anywhere;
   }
 
+  .b-valuation-add__header .sd-modern-subtitle {
+    font-size: 13px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+
   .b-valuation-add__body {
-    padding-block: 0 24px;
+    padding: 0;
   }
 
   .b-valuation-add__grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    align-items: start;
-    gap: 24px;
+    width: min(1040px, 100%);
+    margin-inline: auto;
+    padding: 18px 24px;
+  }
+
+  .b-valuation-add__nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 18px;
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 44px;
+      min-width: 0;
+      padding: 5px 6px;
+      border-block-end: 2px solid transparent;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 18px;
+      text-align: start;
+      overflow-wrap: anywhere;
+
+      svg {
+        flex: none;
+      }
+
+      &:hover {
+        color: rgb(var(--v-theme-on-surface));
+      }
+
+      &:focus-visible {
+        outline: 2px solid rgb(var(--v-theme-primary));
+        outline-offset: -2px;
+        border-radius: 5px;
+      }
+
+      &[aria-current] {
+        color: rgb(var(--v-theme-primary));
+        border-block-end-color: currentColor;
+      }
+    }
   }
 
   .b-valuation-add__main {
-    display: grid;
-    gap: 24px;
     min-width: 0;
+  }
+
+  .b-valuation-add__panel {
+    padding: 18px 20px;
+    border-radius: 13px;
+  }
+
+  .b-valuation-add__settings,
+  .b-valuation-add__preview {
+    width: min(100%, 600px);
+    margin-inline: auto;
+  }
+
+  .b-valuation-add__conditions-count {
+    margin-inline-start: 12px;
+  }
+
+  :deep(.sd-modern-form-header.s--widget-header) {
+    margin-block-end: 4px;
+
+    h2 {
+      font-size: 19px;
+      font-weight: 500;
+      line-height: 28px;
+    }
+  }
+
+  .b-valuation-add__identity-editor {
+    grid-template-areas:
+      "title title"
+      "suggestions suggestions"
+      "divider divider"
+      "image help";
+    grid-template-columns: 64px minmax(0, 1fr);
+    column-gap: 16px;
+
+    &::before {
+      content: "";
+      grid-area: divider;
+      margin-block: 14px 16px;
+      border-block-start: 1px solid var(--sd-modern-border);
+    }
+  }
+
+  .b-valuation-add__image-tile {
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+  }
+
+  .b-valuation-add__image-edit {
+    display: grid;
+    place-items: center;
+    padding: 0;
+  }
+
+  .b-valuation-add__title-field label {
+    display: block;
+    margin-block-end: 5px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .b-valuation-add__image-help {
+    align-self: center;
+    margin: 0;
+    color: var(--sd-modern-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .b-valuation-add__image-label {
+    margin-block-end: 4px;
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 14px;
+    font-weight: 500;
   }
 
   .b-valuation-add__subtitle {
     min-height: 0;
     padding: 0;
-    margin-block: 0 20px;
+    margin-block: 0 14px;
     color: var(--sd-modern-muted);
     font-size: 13px;
-    line-height: 1.6;
+    line-height: 20px;
     white-space: normal;
   }
 
@@ -1274,50 +1662,71 @@ export default {
     overflow: visible;
   }
 
-  .b-valuation-add__structure-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-block-start: 20px;
-  }
-
-  .b-valuation-add__preview {
-    min-width: 0;
-  }
-
-  .b-valuation-add__preview .sd-modern-header {
-    gap: 10px;
-    flex-wrap: wrap;
+  .b-valuation-add__preview-header {
     margin-block-end: 14px;
+
+    h2 {
+      font-size: 19px;
+      font-weight: 500;
+      line-height: 28px;
+    }
+  }
+
+  .b-valuation-add__preview-quote {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border-radius: 9px;
+    background: var(--sd-modern-canvas-color);
+  }
+
+  .b-valuation-add__preview-base,
+  .b-valuation-add__preview-total {
+    display: grid;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--sd-modern-muted);
   }
 
   .b-valuation-add__preview-base {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+    text-align: end;
+
+    :deep(.u--price) {
+      color: rgb(var(--v-theme-on-surface));
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
   }
 
-  .b-valuation-add__preview-total {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-    margin-block: 20px 14px;
-    padding-block-start: 18px;
-    border-block-start: 1px dashed var(--sd-modern-border);
+  .b-valuation-add__preview-total output {
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 28px;
+    line-height: 32px;
+    letter-spacing: -0.7px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .b-valuation-add__preview-note {
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--sd-modern-border);
   }
 
   .b-valuation-add__customer-form {
     max-width: none;
-    margin: 18px 0;
+    margin-block: 16px;
   }
 
-  .b-valuation-add__footer {
-    padding-block: 16px 24px;
+  // Align this workspace's native fullscreen actions with the centered header and form.
+  &.b-valuation-add.v-card > .b-valuation-add__footer.v-card-actions {
+    inline-size: 100%;
+    margin-inline: 0;
+    padding-inline: var(--valuation-editor-inset);
+    padding-block: 11px;
+    border-block-start-width: 1px;
+    border-block-start-style: solid;
   }
 
   .b-valuation-add__actions {
@@ -1330,36 +1739,56 @@ export default {
     margin: 0;
   }
 
-  @media (max-width: 959px) {
+  @media (max-width: 720px) {
+    --valuation-editor-inset: 18px;
+
     .b-valuation-add__grid {
-      grid-template-columns: minmax(0, 1fr);
+      padding: 16px 18px;
+    }
+
+    .b-valuation-add__nav {
+      column-gap: 8px;
     }
   }
 
-  @media (max-width: 600px) {
-    .b-valuation-add__identity-editor {
-      grid-template-columns: 76px minmax(0, 1fr);
-      gap: 14px;
+  @media (max-width: 500px) {
+    .b-valuation-add__nav {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .b-valuation-add__image-tile {
-      width: 76px;
-      height: 76px;
+  }
+
+  @media (max-width: 450px) {
+    .b-valuation-add__heading-icon {
+      display: none;
     }
+
+    .b-valuation-add__grid {
+      padding-block: 14px;
+    }
+
+    .b-valuation-add__panel {
+      padding: 14px;
+    }
+
+    .b-valuation-add__conditions :deep(.sd-modern-form-header > div:first-child) {
+      flex-wrap: wrap;
+
+      > h2 {
+        flex-basis: 100%;
+      }
+    }
+
+    .b-valuation-add__conditions-count {
+      order: 1;
+      flex-basis: 100%;
+      margin-inline-start: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
     .b-valuation-add__image-discard {
       min-height: 44px;
-    }
-    .b-valuation-add__header,
-    .b-valuation-add__body,
-    .b-valuation-add__footer {
-      padding-inline: 16px;
-    }
-
-    .b-valuation-add__header h1 {
-      font-size: 25px;
-    }
-
-    .b-valuation-add__main {
-      gap: 18px;
     }
   }
 }

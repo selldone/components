@@ -283,7 +283,12 @@ export default {
     },
 
     corresponding_item_in_basket() {
-      return BasketHelper.FindItem(this.basket, this.$product, this.$variant);
+      return BasketHelper.FindItem(
+        this.basket,
+        this.$product,
+        this.$variant,
+        this.selectedVendorProduct?.id,
+      );
     },
 
     basket() {

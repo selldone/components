@@ -20,13 +20,26 @@
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Header ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
 
     <u-widget-header
-      :icon="modernVendorPanel ? undefined : 'shopping_basket'"
       :class="{ 'sd-modern-form-header b-order-cart-modern__header': modern }"
       :title="$t(modernVendorPanel ? 'vendor_fulfillment.items' : modern ? 'process_center.modern.basket_title' : 'process_center.basket_items')"
     >
-      <template v-if="modernVendorPanel" #icon><b-vendor-order-icon name="shopping-basket" :size="20" class="b-order-cart-modern__vendor-heading-icon" /></template>
+      <template #icon>
+        <b-order-processing-icon
+          name="basket"
+          :size="modernVendorPanel ? 20 : 22"
+          class="--icon"
+          :class="{ 'b-order-cart-modern__vendor-heading-icon': modernVendorPanel, 'me-1': !modern }"
+        />
+      </template>
       <template v-slot:append-actions>
+        <time
+          v-if="inlineItems && basket.reserved_at"
+          :datetime="basket.reserved_at"
+          :title="getLocalTimeString(basket.reserved_at)"
+          class="b-order-cart-modern__date"
+        >{{ $t('process_center.modern.basket_ordered_on', { date: getLocalTimeString(basket.reserved_at, true, false, true) }) }}</time>
         <small
+          v-else-if="!inlineItems"
           :title="'Checkout date: ' + getLocalTimeString(basket.reserved_at)"
           class="text-capitalize my-auto"
         >
@@ -36,8 +49,8 @@
     </u-widget-header>
 
     <p v-if="modern" class="sd-modern-subtitle b-order-cart-modern__subtitle">
-      <span>{{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_basket_subtitle' : modernVendorPanel ? 'vendor_fulfillment.items_subtitle' : isModernHyper ? 'process_center.modern.hyper_basket_subtitle' : isPOS ? 'process_center.modern.pos_basket_subtitle' : isFile ? 'process_center.modern.file_basket_subtitle' : isService ? 'process_center.modern.service_basket_subtitle' : isSubscription ? 'process_center.modern.subscription_basket_subtitle' : 'process_center.modern.basket_subtitle') }}</span>
-      <v-tooltip location="top" content-class="sd-modern-tooltip text-start" :open-on-click="true">
+      <span>{{ $t(basketSubtitle) }}</span>
+      <v-tooltip location="top" content-class="sd-modern-tooltip text-start" :open-on-click="true" :open-on-focus="true">
         <template #activator="{ props }">
           <v-btn v-bind="props" :icon="modernVendorPanel ? true : 'info_outline'" variant="text" class="sd-modern-icon-button sd-modern-info-button b-order-cart-modern__help" :aria-label="$t(isModernHyper ? 'process_center.modern.hyper_basket_help' : 'process_center.modern.basket_help')"><b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" /></v-btn>
         </template>
@@ -51,6 +64,7 @@
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Compact cart items ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
 
     <component
+      v-if="!inlineItems"
       :is="modern ? 'button' : 'div'"
       :type="modern ? 'button' : undefined"
       :aria-expanded="modern ? force_show_items : undefined"
@@ -58,18 +72,16 @@
       @click="force_show_items = !force_show_items"
     >
       <span :class="modern ? 'b-order-cart-modern__summary-label' : 'absolute-top-end text-muted px-2 small'"
-        ><b-vendor-order-icon v-if="modernVendorPanel" name="chevron-down" :size="15" :class="{ 'rotate-180': force_show_items }" />
-        <v-icon v-else
+        ><v-icon
           :class="{ 'rotate-180': force_show_items }"
           class="mx-1 transition-all-400"
           >expand_more</v-icon
         >
 
-        {{ modernVendorPanel ? $t('vendor_fulfillment.items_toggle', { count: items.length }) : $t("process_center.basket_list.list_of_items") }}
+        {{ $t("process_center.basket_list.list_of_items") }}
       </span>
 
       <b-order-cart-items-circle
-        v-if="!modernVendorPanel || !force_show_items"
         :class="modern ? 'b-order-cart-modern__preview' : 'd-flex overflow-auto pt-5 pb-2'"
         :delivery-state="basket.delivery_state"
         :items="items"
@@ -81,10 +93,10 @@
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ List of Cart Items ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
 
     <v-expand-transition>
-      <div v-show="force_show_items">
+      <div v-show="inlineItems || force_show_items">
         <b-order-cart
           ref="basket_items_list"
-          :checkable="!isActionDisabled && !cartReadonly"
+          :checkable="inlineItems ? !isConfirmDisabled : !isActionDisabled && !cartReadonly"
           :is-role-panel="isRolePanel"
           :items="items"
           :readonly="cartReadonly"
@@ -93,6 +105,7 @@
           :basket="basket"
           :type="basket.type"
           :modern="modern"
+          @selection-change="selectedUnits = $event"
           @fetch-order="$emit('fetch-order')"
         />
       </div>
@@ -269,7 +282,7 @@
                 <v-spacer></v-spacer>
                 <div>
                   <b-order-payment-actions-refund-button
-                    v-if="!isRolePanel && need_to_refund > 0"
+                    v-if="!isRolePanel && need_to_refund > 0 && (!inlineItems || isPayedOrCOD)"
                     :suggested-amount="refund_by_payment"
                     :payment="payment"
                   >
@@ -338,12 +351,19 @@
       </div>
     </div>
 
-    <div v-if="!isModernHyper && !(modern && isPOS && readonly)" :class="{ 'b-order-cart-modern__actions': modern }" class="text-start">
-      <p v-if="modern" class="b-order-cart-modern__guidance">
+    <div v-if="!isModernHyper && !(modern && isPOS && readonly)" :class="{ 'b-order-cart-modern__actions': modern, 'b-order-cart-modern__actions--inline': inlineItems }" class="text-start">
+      <p v-if="inlineItems && cartReadonly" class="b-order-cart-modern__lock">
+        <v-icon size="16" aria-hidden="true">lock_outline</v-icon>
+        {{ $t(isActionDisabled && (isModernFulfillment || basket.type === ProductType.PHYSICAL.code) ? 'process_center.modern.basket_locked_after_shipment' : 'process_center.modern.basket_read_only') }}
+      </p>
+      <p v-else-if="inlineItems" class="b-order-cart-modern__count" aria-live="polite" aria-atomic="true">
+        <span v-if="selectionCount">{{ $t('process_center.modern.basket_units_selected', selectionCount) }}</span>
+      </p>
+      <p v-else-if="modern" class="b-order-cart-modern__guidance">
         {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_basket_guidance' : isFile ? 'process_center.modern.file_basket_guidance' : isService ? 'process_center.modern.service_basket_guidance' : isSubscription ? 'process_center.modern.subscription_basket_guidance' : 'process_center.modern.basket_guidance') }}
       </p>
       <v-btn
-        v-if="!readonly"
+        v-if="inlineItems ? !cartReadonly : !readonly"
         :class="{ disabled: isActionDisabled, 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && in_this_step && !isConfirmDisabled, 'sd-modern-button--primary': modernVendorPanel && in_this_step && !isConfirmDisabled }"
         :disabled="modern ? isConfirmDisabled : undefined"
         :color="modern ? in_this_step && !isConfirmDisabled ? 'primary' : undefined : in_this_step ? 'primary' : '#000'"
@@ -383,6 +403,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BOrderCart from "../../cart/BOrderCart.vue";
 import VariantItemViewMicro from "../../../../storefront/product/variant/VariantItemViewMicro.vue";
 import { Basket, BasketItem, PriceHelper } from "@selldone/core-js";
@@ -404,6 +425,7 @@ export default {
   mixins: [DateMixin],
   inject: ["$vendor"],
   components: {
+    BOrderProcessingIcon,
     BVendorOrderIcon,
     BOrderCartItemsCircle,
     UPodWire,
@@ -444,12 +466,37 @@ export default {
   data: function () {
     return {
       PhysicalOrderStates: Basket.PhysicalOrderStates,
+      ProductType,
       force_show_items: this.modern && this.isRolePanel,
+      selectedUnits: null as number | null,
       busy: false,
     };
   },
 
   computed: {
+    inlineItems() {
+      return this.modern && !this.isRolePanel;
+    },
+    basketSubtitle() {
+      if (this.isModernHyper) return 'process_center.modern.hyper_basket_subtitle';
+      if (this.isPOS) return 'process_center.modern.pos_basket_subtitle';
+      if (this.isFile) return 'process_center.modern.file_basket_subtitle';
+      if (this.inlineItems && this.cartReadonly) return 'process_center.modern.basket_recorded_subtitle';
+      if (this.isModernFulfillment) return 'process_center.modern.fulfillment_basket_subtitle';
+      if (this.modernVendorPanel) return 'vendor_fulfillment.items_subtitle';
+      if (this.isService) return 'process_center.modern.service_basket_subtitle';
+      if (this.isSubscription) return 'process_center.modern.subscription_basket_subtitle';
+      return 'process_center.modern.basket_subtitle';
+    },
+    selectionCount() {
+      if (this.selectedUnits == null) return null;
+      const total = this.items.reduce((sum, item) => {
+        const count = Number(item.count);
+        return Number.isFinite(count) ? sum + count : sum;
+      }, 0);
+      const formatter = new Intl.NumberFormat(this.$i18n?.locale, { maximumFractionDigits: 3 });
+      return { selected: formatter.format(this.selectedUnits), total: formatter.format(total) };
+    },
     isModernFulfillment() {
       return this.modern && this.isFulfillment;
     },
@@ -460,8 +507,9 @@ export default {
       return this.modern && !!this.IS_VENDOR_PANEL;
     },
     cartReadonly() {
-      // Hyper records a purchase; it has no item-confirmation workflow.
-      return this.isModernHyper || this.readonly || (this.isModernFulfillment && (this.busy || !!this.basket.reject || this.basket.status !== Basket.Status.Payed.code)) || (this.modernVendorPanel && (this.busy || !!this.basket.reject || ![Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status)));
+      if (!this.inlineItems) return this.readonly;
+      if (this.readonly || this.isModernHyper || this.isActionDisabled || this.basket.reject) return true;
+      return this.isModernFulfillment ? this.basket.status !== Basket.Status.Payed.code : !this.isPayedOrCOD;
     },
     isPOS() {
       return this.basket.type === "POS";
@@ -513,10 +561,11 @@ export default {
       return (
         this.basket.delivery_state ===
           Basket.PhysicalOrderStates.CheckQueue.code &&
-        [Basket.Status.Payed.code, Basket.Status.COD.code].includes(
-          this.basket.status,
-        )
+        this.isPayedOrCOD
       );
+    },
+    isPayedOrCOD() {
+      return [Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status);
     },
 
     initial_select_all() {
@@ -533,19 +582,9 @@ export default {
       );
     },
     isConfirmDisabled() {
+      if (this.inlineItems) return this.cartReadonly || this.busy;
       return this.cartReadonly || this.busy || this.isActionDisabled || !!this.basket.reject ||
         ![Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status);
-    },
-
-    showItems() {
-      if (this.force_show_items) return true;
-      if (!this.basket) return false;
-      return (
-        this.basket.delivery_state ===
-          Basket.PhysicalOrderStates.CheckQueue.code ||
-        this.basket.delivery_state ===
-          Basket.PhysicalOrderStates.PreparingOrder.code
-      );
     },
 
     payment() {
@@ -605,9 +644,6 @@ export default {
       return this.need_to_refund - this.refund_by_giftcards;
     },
   },
-  created() {
-    if (this.modernVendorPanel) this.force_show_items = true;
-  },
   methods: {
     orderConfirm() {
       if (this.modern && this.isConfirmDisabled) return;
@@ -651,6 +687,7 @@ export default {
   &__header { margin-block-end: 0; }
   &__header :deep(h2) { font-family: inherit; font-size: 18px; font-weight: 500; line-height: 24px; }
   &__header :deep(small) { color: var(--sd-modern-muted); font-size: 11px; font-weight: 400; }
+  &__date { align-self: center; color: var(--sd-modern-muted); font-size: 12px; white-space: nowrap; }
   &__subtitle { display: flex; align-items: center; gap: 4px; margin: 4px 0 16px; font-size: 12px; line-height: 18px; }
   &__help { pointer-events: auto; }
   &__summary { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; width: 100%; min-height: 64px; padding: 10px 12px; color: inherit; font: inherit; text-align: start; background: var(--sd-modern-inset); border: 1px solid var(--sd-modern-border); border-radius: 10px; }
@@ -661,6 +698,9 @@ export default {
   &__preview :deep(.v-badge) { flex: 0 0 auto; }
   &__preview :deep(.v-avatar) { width: 36px !important; height: 36px !important; min-width: 36px !important; }
   &__actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; padding-block-start: 16px; margin-block-start: 16px; border-block-start: 1px solid var(--sd-modern-border); }
+  &__actions--inline { margin-block-start: 0; }
+  &__count { margin: 0; font-variant-numeric: tabular-nums; }
+  &__lock { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--sd-modern-muted); }
   &__guidance { flex: 1 1 220px; margin: 0; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
   &__actions > .v-btn { margin: 0 !important; }
   // Keep disabled flat-button overlays from darkening the quiet neutral surface.
@@ -697,10 +737,6 @@ export default {
 }*/
 .b-order-cart-modern--vendor {
   .b-order-cart-modern__vendor-heading-icon { margin-inline-end: 10px; color: var(--sd-modern-muted); }
-  .b-order-cart-modern__summary { min-height: 32px; padding: 5px 0; gap: 10px; border: 0; border-radius: 0; background: transparent; }
-  .b-order-cart-modern__summary-label { flex: 0 1 auto; order: 0; justify-content: flex-start; gap: 6px; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
-  .b-order-cart-modern__actions { justify-content: flex-start; gap: 12px; border: 0; padding-block-start: 0; margin-block-start: 18px; }
-  .b-order-cart-modern__guidance { order: 1; flex: 0 1 430px; line-height: 19px; }
   @media (max-width: 700px) {
     &.sd-modern-widget { padding: 18px 16px; }
   }

@@ -427,6 +427,7 @@ export default {
           ),
           {
             basket_id: this.basket.id,
+            basket_item_id: this.basket_item?.id,
             variant_id: null,
             preferences: this.preferences,
           },

@@ -20,7 +20,8 @@
   >
     <header class="b-order-access__header">
       <div>
-        <h2 class="b-order-access__heading">
+        <h2 class="b-order-access__heading d-flex align-center ga-2">
+          <b-order-processing-icon name="link" :size="18" class="text-medium-emphasis" />
           {{ $t("b_order_chat_box.modern.access.title") }}
         </h2>
         <p class="b-order-access__subtitle">
@@ -195,8 +196,9 @@
   <div v-else-if="order_link" class="widget-box -large">
     <u-widget-header
       :title="$t('b_order_share.title')"
-      icon="shopping_bag"
-    ></u-widget-header>
+    >
+      <template #icon><b-order-processing-icon name="link" class="me-1" /></template>
+    </u-widget-header>
     <v-list-subheader>
       {{ $t("b_order_share.subtitle") }}
 
@@ -270,6 +272,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import { defineComponent } from "vue";
 import UTextCopyBox from "@selldone/components-vue/ui/text/copy-box/UTextCopyBox.vue";
 import ULoadingProgress from "@selldone/components-vue/ui/loading/progress/ULoadingProgress.vue";
@@ -282,7 +285,7 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 export default defineComponent({
   name: "BOrderShare",
   mixins: [],
-  components: { ULoadingProgress, UTextCopyBox },
+  components: { BOrderProcessingIcon, ULoadingProgress, UTextCopyBox },
   inject: ["$shop"],
   props: {
     basket: { type: Object, required: true },

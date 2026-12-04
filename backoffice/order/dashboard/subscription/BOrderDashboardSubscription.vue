@@ -4,10 +4,10 @@
     class="sd-modern-widget b-order-subscription text-start"
   >
     <u-widget-header
-      icon="autorenew"
       :title="$t('process_center.modern.subscription_title')"
       class="sd-modern-form-header b-order-subscription__header"
     >
+      <template #icon><b-order-processing-icon name="subscription" class="--icon" /></template>
       <template #append-actions>
         <span class="sd-modern-status sd-modern-status--plain" role="status">
           <span
@@ -167,6 +167,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import { Basket } from "@selldone/core-js";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import BillingPeriod from "@selldone/core-js/enums/subscription/BillingPeriod";
@@ -177,7 +178,7 @@ import UPrice from "@selldone/components-vue/ui/price/UPrice.vue";
 
 export default {
   name: "BOrderDashboardSubscription",
-  components: { UWidgetHeader, UPrice },
+  components: { BOrderProcessingIcon, UWidgetHeader, UPrice },
   mixins: [DateMixin],
   props: {
     basket: { type: Object, required: true },

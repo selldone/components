@@ -20,15 +20,8 @@
     <!-- ------------------ Title ------------------ -->
 
     <div class="d-flex align-center">
-      <h2>
-        <img
-          class="me-1"
-          height="24"
-          :src="
-            require('@selldone/components-vue/assets/icons/marketplace.svg')
-          "
-          width="24"
-        />
+      <h2 class="d-flex align-center">
+        <b-order-processing-icon name="vendor" class="me-1" />
         {{ $t("global.commons.vendors_panel") }}
       </h2>
 
@@ -523,6 +516,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BOrderCart from "../../cart/BOrderCart.vue";
 import SOrderDeliveryStatusStepper from "../../../../storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
@@ -546,6 +540,7 @@ export default {
   mixins: [DateMixin, OrderMixin],
 
   components: {
+    BOrderProcessingIcon,
     BOrderCartItemsCircle,
     UFadeScroll,
     UCountDown,

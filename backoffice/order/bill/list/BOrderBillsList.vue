@@ -16,7 +16,7 @@
   <div :class="isModern ? 'sd-modern-content b-order-bills-modern' : 'widget-box -large mb-5'" v-bind="$attrs">
     <header v-if="isModern" class="sd-modern-header b-order-bills-modern__header">
       <div>
-        <h1 class="sd-modern-title-text"><v-icon size="20" aria-hidden="true">receipt_long</v-icon>{{ $t('process_center.bills.title') }}</h1>
+        <h1 class="sd-modern-title-text"><b-order-processing-icon name="receipt" />{{ $t('process_center.bills.title') }}</h1>
         <div class="b-order-bills-modern__subtitle">
           <p>{{ $t(isSubscription ? 'process_center.bills.subscription_subtitle' : 'process_center.bills.service_subtitle') }}</p>
           <v-tooltip location="top" :open-on-click="true" :open-on-focus="true" content-class="sd-modern-tooltip text-start">
@@ -36,10 +36,10 @@
       :add-loading="busy_sync"
       add-icon="sync"
       add-text
-      icon="receipt_long"
       title="Order bills"
       @click:add="syncBills"
     >
+      <template #icon><b-order-processing-icon name="receipt" class="me-1" /></template>
       <template v-slot:actions></template>
     </u-widget-header>
     <v-list-subheader v-if="!isModern">
@@ -284,12 +284,12 @@
   >
     <v-card :class="{ 'sd-modern-widget b-order-bills-modern__detail': isModern, 'b-order-bills-modern__detail--inverted': isModernDark }">
       <v-card-title v-if="isModern" class="b-order-bills-modern__detail-header">
-        <h2><v-icon size="20" aria-hidden="true">receipt_long</v-icon>{{ $t('process_center.bills.details_title', { id: selected_bill?.id }) }}</h2>
+        <h2><b-order-processing-icon name="receipt" />{{ $t('process_center.bills.details_title', { id: selected_bill?.id }) }}</h2>
         <span v-if="selected_bill" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot" :class="billStatusClass(selected_bill.status)" />{{ billStatusLabel(selected_bill.status) }}</span>
         <v-btn icon variant="text" class="sd-modern-icon-button b-order-bills-modern__close" :aria-label="$t('global.actions.close')" @click="dialog_detail = false"><v-icon size="16" aria-hidden="true">close</v-icon><v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t('global.actions.close') }}</v-tooltip></v-btn>
       </v-card-title>
       <v-card-title v-else class="d-flex align-center">
-        <v-icon class="me-2">receipt_long</v-icon>
+        <b-order-processing-icon name="receipt" class="me-2" />
         Bill-{{ selected_bill?.id }}
         <v-spacer></v-spacer>
 
@@ -366,6 +366,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BListEmptyState from "@selldone/components-vue/backoffice/empty-state/BListEmptyState.vue";
 import BListLoadingState from "@selldone/components-vue/backoffice/loading-state/BListLoadingState.vue";
 import UPaymentCard from "../../../../ui/payment/card/UPaymentCard.vue";
@@ -388,6 +389,7 @@ export default {
   emits: ["fetch-order"],
 
   components: {
+    BOrderProcessingIcon,
     BListLoadingState,
     BListEmptyState,
     BOrderPaymentRowPayment,
@@ -756,7 +758,7 @@ export default {
     line-height: 26px;
   }
 
-  &__header h1 > .v-icon {
+  &__header h1 > .b-order-processing-icon {
     color: var(--sd-modern-muted);
   }
 

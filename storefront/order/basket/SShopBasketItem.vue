@@ -73,6 +73,7 @@
           </v-icon>
         </router-link>
         <small class="d-block single-line"> {{ product.title_en?.limitWords(18) }}</small>
+        <small v-if="basketItem.vendor?.name" class="d-block">{{ basketItem.vendor.name }}</small>
         <p class="mini-info">
           <!-- ▂▂▂▂▂▂▂▂▂▂▂ volume ▂▂▂▂▂▂▂▂▂▂▂ -->
           <span v-if="product.price_input === 'volume'"
@@ -255,6 +256,7 @@
       :basket="getBasket(product.type)"
       :product="product"
       :variant-id="basketItem.variant_id"
+      :basket-item-id="basketItem.id"
     ></basket-item-user-message-form>
   </div>
 </template>
@@ -419,6 +421,7 @@ export default {
         this.preferences, // Should send! (Used for services)
         this.basketItem.vendor_product, // 🟣 Marketplace 🟣
         this.subscription_price, // 🎗️ Subscription
+        this.basketItem.id,
       );
     },
 
@@ -436,6 +439,7 @@ export default {
         (basket) => {
           this.busy_delete = false;
         },
+        this.basketItem.id,
       );
     },
   },

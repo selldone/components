@@ -171,6 +171,65 @@ test("Delete is saved-product navigation, separate from ordinary workflow progre
   }
 });
 
+test("Tax follows Price in existing shop product navigation and supports direct links", () => {
+  const options = { modern: false, modernGeneral: true, $slots: { 'tax-lab': () => [] } };
+  const query = { source: 'catalog' };
+  const routes = [];
+  const state = fixture({ ...options, replaceHashRoute: true, $route: { hash: '#tax', query, params: {}, matched: [] }, $router: { replace: route => routes.push(route) } });
+  state.getRenderedOnGoogle = () => {};
+  component.created.call(state);
+  assert.equal(state.step, state.TAB_TAX);
+  assert.equal(state.flowSubmitDisabled, true);
+  assert.equal(state.flowTabs.some(tab => tab.value === state.TAB_TAX), false);
+  const price = state.navigationTabs.findIndex(tab => tab.value === state.TAB_PRICE);
+  assert.equal(state.navigationTabs[price + 1].value, state.TAB_TAX);
+  assert.equal(state.navigationTabs[price + 1].icon, 'TaxReceipt');
+
+  component.watch['$route.hash'].call(state, '#price');
+  assert.equal(state.step, state.TAB_PRICE);
+  component.watch.step.call(state, state.step);
+  assert.equal(routes.at(-1).query, query);
+  for (const context of [
+    { $slots: {} },
+    { modern: true },
+    { created: false },
+    { $route: { params: { vendor_id: 4 }, matched: [{ meta: { vendor: true } }] } },
+  ]) {
+    const other = fixture({ ...options, ...context });
+    assert.equal(other.navigationTabs.some(tab => tab.value === state.TAB_TAX), false);
+  }
+});
+
+test("Tax sends an independent partial update and leaves the saved assignment intact on error", async () => {
+  const state = fixture({ modern: false, modernGeneral: true, $slots: { 'tax-lab': () => [] }, writeShopAccess: region => region === 'PRODUCTS' });
+  state.step = state.TAB_TAX;
+  const requests = [];
+  state.$product.tax_id = 5;
+  state.$product.title = 'Unsaved title draft';
+  productUpdate = (url, payload) => new Promise(resolve => requests.push({ url, payload, resolve }));
+  try {
+    const save = state.saveProductTax(null);
+    await state.saveProductTax(7);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, '/shops/42/products/31');
+    assert.equal(JSON.stringify(requests[0].payload), '{"tax_id":null}');
+    requests[0].resolve({ data: { error: true, error_msg: 'Fixture rejection' } });
+    await save;
+    assert.equal(state.$product.tax_id, 5);
+    const retry = state.saveProductTax(null);
+    requests[1].resolve({ data: { product: { tax_id: null, title: 'Saved title' } } });
+    await retry;
+    assert.equal(state.$product.tax_id, null);
+    assert.equal(state.$product.title, 'Unsaved title draft');
+    state.writeShopAccess = () => false;
+    await state.saveProductTax(7);
+    assert.equal(requests.length, 2);
+  } finally {
+    productUpdate = () => assert.fail('Unexpected product update');
+    notifications.length = 0;
+  }
+});
+
 test("Metadata is saved shop-product navigation with its own save boundary", async () => {
   for (const options of [{ modern: true }, { modern: false, modernGeneral: true }]) {
     const state = fixture({ ...options, step: 2, visitedSteps: [2] });

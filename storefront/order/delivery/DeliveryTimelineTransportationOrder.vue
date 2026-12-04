@@ -14,22 +14,36 @@
 
 <template>
   <delivery-timeline
+    :modern="modern"
+    :compact="compact"
     :readonly="readonly"
-    :deliver-at="transportationOrder.deliver_at"
+    :fulfillment-state="fulfillmentState"
+    :pickup="pickup"
+    :scheduled-at="transportationOrder?.scheduled_at"
+    :deliver-at="transportationOrder?.deliver_at ?? deliverAt"
     :delivery-service="delivery_service"
-    :history="transportationOrder.history"
-    :payment-at="transportationOrder.payment_at"
-    :person="transportationOrder.person"
-    :rate="transportationOrder.rate"
-    :return-at="transportationOrder.return_at"
-    :send-at="transportationOrder.send_at"
-    :service="transportationOrder.service"
-    :status="transportationOrder.status"
+    :history="transportationOrder?.history"
+    :payment-at="transportationOrder?.payment_at"
+    :person="transportationOrder?.person"
+    :rate="transportationOrder?.rate"
+    :return-at="transportationOrder?.return_at"
+    :send-at="transportationOrder?.send_at"
+    :service="transportationOrder?.service"
+    :status="transportationOrder?.status"
     :transportation-order="transportationOrder"
     :transportation-type="deliveryInfo ? deliveryInfo.type : null"
-    :updated-at="transportationOrder.updated_at"
+    :updated-at="transportationOrder?.updated_at"
     @click:refresh-service="(callback) => $emit('refresh-service', callback)"
   >
+    <template v-if="$slots.default" #default>
+      <slot />
+    </template>
+    <template v-if="$slots.actions" #actions>
+      <slot name="actions" />
+    </template>
+    <template v-if="$slots.side" #side>
+      <slot name="side" />
+    </template>
   </delivery-timeline>
 </template>
 
@@ -40,11 +54,17 @@ export default {
   name: "DeliveryTimelineTransportationOrder",
   components: { DeliveryTimeline },
   emits: ["refresh-service"],
-  inject: ["$shop"],
+  inject: { $shop: { default: null } },
   props: {
+    modern: Boolean,
+    compact: Boolean,
     readonly: Boolean,
-    transportationOrder: { required: true },
+    pickup: Boolean,
+    fulfillmentState: String,
+    deliverAt: {},
+    transportationOrder: { type: Object, default: null },
     deliveryInfo: {},
+    shop: Object,
   },
 
   data: function () {
@@ -56,16 +76,13 @@ export default {
 
   computed: {
     transportations() {
-      return this.$shop.transportations;
+      return (this.shop || this.$shop)?.transportations;
     },
 
     transportation() {
-      return (
-        this.transportations &&
-        this.transportations.find(
-          (transportation) =>
-            transportation.id === this.transportationOrder.transportation_id,
-        )
+      if (!this.transportationOrder) return null;
+      return this.transportations?.find(
+        (transportation) => transportation.id === this.transportationOrder.transportation_id,
       );
     },
 
@@ -74,15 +91,14 @@ export default {
     },
 
     delivery_service() {
-      if (this.transportationOrder.service?.delivery_service) {
-        return this.transportationOrder.service.delivery_service;
-      }
+      const service = this.transportationOrder?.service;
+      if (!service) return null;
+      if (service.delivery_service) return service.delivery_service;
 
       // Try to find the delivery service from the transportations of the shop!
       return (
-        this.transportationOrder.service &&
         this.transportation_services?.find(
-          (i) => i.id === this.transportationOrder.service.service_id,
+          (i) => i.id === service.service_id,
         )?.delivery_service
       );
     },

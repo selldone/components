@@ -4,11 +4,16 @@
       <v-autocomplete v-model="category" :items="category_options" item-title="title" item-value="value"
                       :aria-label="$t('shop_languages.override_category')" :label="$t('shop_languages.override_category')"
                       class="b-language-workspace__category" variant="plain" single-line hide-details
-                      :disabled="disabled" />
+                      no-data-text="global.commons.no_data" :disabled="disabled" />
       <v-text-field v-model="search" :placeholder="$t('shop_languages.override_search')"
                     :aria-label="$t('shop_languages.override_search')" prepend-inner-icon="search"
                     class="b-language-workspace__search" variant="plain" single-line hide-details clearable
-                    :disabled="disabled" />
+                    :disabled="disabled">
+        <template #clear="{ props }">
+          <v-icon v-bind="props" icon="$clear" :aria-label="$t('global.actions.clear')" tabindex="0"
+                  @keydown.enter.space.stop.prevent="props.onClick" />
+        </template>
+      </v-text-field>
     </div>
 
     <v-table class="sd-modern-table b-language-workspace__table" density="compact" fixed-header>
@@ -73,7 +78,9 @@
                   hide-details variant="plain" single-line :disabled="disabled" />
       </div>
       <v-pagination v-model="page" :length="page_count" :total-visible="$vuetify.display.xs ? 3 : 5" class="sd-modern-pagination"
-                    density="compact" :disabled="disabled" />
+                    aria-label="global.commons.page" page-aria-label="shop_languages.pagination_page"
+                    current-page-aria-label="shop_languages.pagination_page" previous-aria-label="global.actions.previous"
+                    next-aria-label="global.actions.next" density="compact" :disabled="disabled" />
     </footer>
 
     <v-dialog :model-value="!!selected" max-width="700" :aria-label="$t(readOnly ? 'shop_languages.view_translations' : 'shop_languages.override_edit')" @update:model-value="!$event && closeRecord()">

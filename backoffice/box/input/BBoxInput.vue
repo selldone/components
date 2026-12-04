@@ -117,7 +117,10 @@ export default defineComponent({
   name: "BBoxInput",
   components: { UCube },
   emits: ["update:modelValue", "click:clear"],
-  inject: ["$shop", "$vendor"],
+  inject: {
+    $shop: {},
+    $vendor: { default: null },
+  },
 
   props: {
     modern: { type: Boolean, default: false },

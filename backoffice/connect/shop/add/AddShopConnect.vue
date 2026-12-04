@@ -19,8 +19,15 @@
   >
     <!-- ▂▂▂▂▂▂▂▂▂▂▂▂ Details / Settings (Shown only in edit) ▂▂▂▂▂▂▂▂▂▂▂▂ -->
     <template v-if="shopConnect">
-      <div v-if="modern" class="b-add-shop-connect__policies">
-        <section class="sd-modern-widget b-add-shop-connect__policy">
+      <div
+        v-if="modern"
+        v-show="showPolicySettings"
+        class="b-add-shop-connect__policies"
+      >
+        <section
+          v-show="showsSettingsSection('behavior')"
+          class="sd-modern-widget b-add-shop-connect__policy"
+        >
           <header class="b-add-shop-connect__heading">
             <div>
               <h2>
@@ -62,7 +69,10 @@
           />
         </section>
 
-        <section class="sd-modern-widget b-add-shop-connect__policy">
+        <section
+          v-show="showsSettingsSection('products')"
+          class="sd-modern-widget b-add-shop-connect__policy"
+        >
           <header class="b-add-shop-connect__heading">
             <div>
               <h2>
@@ -102,6 +112,7 @@
 
         <section
           v-if="connect.confirm"
+          v-show="showsSettingsSection('orders')"
           class="sd-modern-widget b-add-shop-connect__policy"
         >
           <header class="b-add-shop-connect__heading">
@@ -143,6 +154,7 @@
 
         <section
           v-if="connect.shipping"
+          v-show="showsSettingsSection('shipping')"
           class="sd-modern-widget b-add-shop-connect__policy"
         >
           <header class="b-add-shop-connect__heading">
@@ -281,6 +293,7 @@
 
       <add-shop-connect-import-preferences
         v-if="modern"
+        v-show="showsSettingsSection('imports')"
         standalone
         modern
         :shop="shop"
@@ -294,7 +307,10 @@
 
       <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Save Action  ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-      <s-widget-buttons :class="{ 'sd-modern-form-actions': modern }">
+      <s-widget-buttons
+        v-show="showSettingsSave"
+        :class="{ 'sd-modern-form-actions': modern }"
+      >
         <div v-if="modern" class="b-add-shop-connect__save-copy" role="status">
           <strong>{{
             $t(
@@ -307,7 +323,9 @@
         </div>
         <v-btn
           :class="{ 'sd-modern-button': modern }"
-          :disabled="!can_write || (modern && (!hasSettingsChanges || loading))"
+          :disabled="
+            !can_write || (modern && (!hasSettingsChanges || loading || busy_delete))
+          "
           :loading="busy_set"
           :color="modern && !hasSettingsChanges ? undefined : 'primary'"
           size="x-large"
@@ -328,7 +346,11 @@
 
     <!-- ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂ Select Service ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂ -->
 
-    <div class="mb-5" :class="modern ? 'sd-modern-widget' : 'widget-box'">
+    <div
+      v-show="showsSettingsSection('provider')"
+      class="mb-5"
+      :class="modern ? 'sd-modern-widget' : 'widget-box'"
+    >
       <u-widget-header
         :class="{ 'sd-modern-form-header': modern }"
         :title="
@@ -676,8 +698,15 @@
     <template v-if="shopConnect">
       <component
         :is="modern ? 'details' : 'div'"
-        class="mb-5 mt-10"
-        :class="modern ? 'sd-modern-widget sd-modern-disclosure sd-modern-critical' : 'widget-box'"
+        v-show="showsSettingsSection('remove')"
+        ref="removeSection"
+        :class="[
+          modern
+            ? 'sd-modern-widget sd-modern-disclosure sd-modern-critical'
+            : 'widget-box',
+          settingsSection ? 'mb-0' : 'mb-5 mt-10',
+        ]"
+        @toggle="onRemovalToggle"
       >
         <summary v-if="modern" class="sd-modern-disclosure__summary">
           <v-icon size="20" color="error" aria-hidden="true"
@@ -704,22 +733,31 @@
 
           <u-smart-verify
             v-model="accept_delete"
+            :role="settingsSection ? 'checkbox' : undefined"
+            :tabindex="settingsSection && can_write ? 0 : undefined"
+            :aria-checked="settingsSection ? accept_delete : undefined"
+            :aria-disabled="settingsSection && !can_write ? true : undefined"
+            :disabled="!!settingsSection && !can_write"
             :true-description="delete_label"
             :true-title="$t('shop_connect.edit.remove.verify')"
             class="my-3"
             :color="modern ? 'error' : 'red'"
             :false-gray="modern"
+            @keydown.space.self.prevent="
+              settingsSection && can_write && (accept_delete = !accept_delete)
+            "
           ></u-smart-verify>
 
           <div class="widget-buttons">
             <v-btn
+              ref="removeButton"
               :class="{ 'sd-modern-button sd-modern-button--danger': modern }"
-              :disabled="!accept_delete || !can_write"
+              :disabled="!canRemoveConnection"
               :loading="busy_delete"
               :color="modern ? 'error' : 'red'"
               :variant="modern ? 'elevated' : undefined"
               size="x-large"
-              @click="remove"
+              @click="requestRemoval"
             >
               <v-icon class="me-1" aria-hidden="true">{{
                 modern ? "delete" : "remove"
@@ -730,6 +768,42 @@
           </div>
         </div>
       </component>
+
+      <v-dialog
+        v-if="settingsSection === 'remove'"
+        v-model="confirm_delete"
+        :aria-label="
+          $t('shop_connect.workspace.confirm_remove', { name: connect.name })
+        "
+        max-width="420"
+        @after-leave="restoreRemovalFocus"
+      >
+        <v-card class="sd-modern-widget b-add-shop-connect__confirm text-start">
+          <h2>
+            {{ $t("shop_connect.workspace.confirm_remove", { name: connect.name }) }}
+          </h2>
+          <p>{{ delete_label }}</p>
+          <div class="b-add-shop-connect__confirm-actions">
+            <v-btn
+              class="sd-modern-button"
+              variant="outlined"
+              @click="confirm_delete = false"
+            >
+              {{ $t("global.actions.cancel") }}
+            </v-btn>
+            <v-btn
+              class="sd-modern-button sd-modern-button--danger"
+              color="error"
+              variant="elevated"
+              prepend-icon="delete"
+              :disabled="!canRemoveConnection"
+              @click="remove"
+            >
+              {{ $t("shop_connect.edit.remove.action") }}
+            </v-btn>
+          </div>
+        </v-card>
+      </v-dialog>
     </template>
 
     <!-- ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂ Details (Shown only in add) ▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂ -->
@@ -834,6 +908,7 @@ export default {
 
   props: {
     modern: { type: Boolean, default: false },
+    settingsSection: { type: String, default: null },
     shop: {
       required: true,
       type: Object,
@@ -873,11 +948,32 @@ export default {
     busy_set: false,
 
     accept_delete: false,
+    confirm_delete: false,
     busy_delete: false,
   }),
   computed: {
     can_write() {
       return this.writeShopAccess(ShopPermissionRegions.CHANNELS.code);
+    },
+    showPolicySettings() {
+      return (
+        !this.settingsSection ||
+        ["behavior", "products", "orders", "shipping"].includes(
+          this.settingsSection,
+        )
+      );
+    },
+    showSettingsSave() {
+      return this.showPolicySettings || this.settingsSection === "imports";
+    },
+    canRemoveConnection() {
+      return (
+        this.can_write &&
+        this.accept_delete &&
+        !this.busy_delete &&
+        (!this.settingsSection ||
+          (this.settingsSection === "remove" && !this.busy_set && !this.loading))
+      );
     },
     credentialFormFields() {
       return (this.connect?.form || []).filter(
@@ -929,7 +1025,7 @@ export default {
       );
     },
     setupActionBlocked() {
-      if (this.busy_set) return true;
+      if (this.busy_set || this.busy_delete) return true;
       if (this.shopConnect && this.hasSettingsChanges) return true;
       if (!this.credentialFormFields.length) return false;
       return (
@@ -1026,6 +1122,12 @@ export default {
     },
   },
   watch: {
+    settingsSection(section) {
+      if (section !== "remove") this.resetRemovalIntent();
+    },
+    can_write(allowed) {
+      if (this.settingsSection && !allowed) this.resetRemovalIntent();
+    },
     connect(connect) {
       if (connect && !connect.enable) {
         this.params.test = true; // Force test mode in private providers!
@@ -1182,7 +1284,7 @@ export default {
         });
     },
     updateConnect() {
-      if (!this.can_write || this.busy_set) return;
+      if (!this.can_write || this.busy_set || this.busy_delete) return;
       if (this.modern && this.loading) return;
       this.busy_set = true;
       const submittedSettings = this.connectionSettingsSnapshot;
@@ -1216,8 +1318,45 @@ export default {
         });
     },
 
+    showsSettingsSection(section: string) {
+      return !this.settingsSection || this.settingsSection === section;
+    },
+    resetRemovalIntent() {
+      this.accept_delete = false;
+      this.confirm_delete = false;
+      if (this.$refs.removeSection) this.$refs.removeSection.open = false;
+    },
+    onRemovalToggle(event: Event) {
+      if (
+        this.settingsSection &&
+        !(event.currentTarget as HTMLDetailsElement).open
+      ) {
+        this.resetRemovalIntent();
+      }
+    },
+    requestRemoval() {
+      if (!this.settingsSection) {
+        this.remove();
+      } else if (this.canRemoveConnection && this.$refs.removeSection?.open) {
+        this.confirm_delete = true;
+      }
+    },
+    restoreRemovalFocus() {
+      const disclosure = this.$refs.removeSection as HTMLDetailsElement;
+      if (this.settingsSection !== "remove" || !disclosure?.open) return;
+      if (this.canRemoveConnection) this.$refs.removeButton?.$el.focus();
+      else disclosure.querySelector("summary")?.focus();
+    },
     remove() {
-      if (!this.can_write || !this.accept_delete || this.busy_delete) return;
+      if (!this.canRemoveConnection) return;
+      // Recheck the open disclosure and current verification at the request boundary.
+      if (
+        this.settingsSection &&
+        (!this.confirm_delete || !this.$refs.removeSection?.open)
+      ) {
+        return;
+      }
+      this.confirm_delete = false;
       this.busy_delete = true;
 
       axios
@@ -1232,7 +1371,9 @@ export default {
 
             NotificationService.showSuccessAlert(
               null,
-              "Connect has been deleted successfully.",
+              this.settingsSection
+                ? this.$t("shop_connect.workspace.remove_success")
+                : "Connect has been deleted successfully.",
             );
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
@@ -1250,6 +1391,28 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-add-shop-connect__confirm {
+  padding: 20px;
+  h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+  p {
+    margin: 8px 0 16px;
+    color: var(--sd-modern-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  &-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+}
+
 .b-add-shop-connect--modern {
   width: 100%;
   max-width: none;

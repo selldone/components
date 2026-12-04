@@ -1333,6 +1333,7 @@
           <!-- ▂▂▂▂▂▂▂▂▂▂▂▂▂▂ Assign Tax Profile ▂▂▂▂▂▂▂▂▂▂▂▂▂▂ -->
 
           <b-product-profile-tax
+            v-if="!taxInOwnTab"
             :modern="modern"
             :product="$product"
             :shop="shop"
@@ -1540,6 +1541,7 @@ export default {
   inject: ["$shop", "$product"],
   emits: ["next"],
   props: {
+    taxInOwnTab: Boolean,
     modern: {
       type: Boolean,
       default: false,
@@ -1627,12 +1629,12 @@ export default {
         "return_policy_profile",
         "guide_profile",
         "shipping_profile",
-        "tax_id",
         "map_id",
         "map",
         "property_set_id",
         "property_set",
       ];
+      if (!this.taxInOwnTab) fields.push("tax_id");
       return Object.fromEntries(fields.map((key) => [key, this.$product[key]]));
     },
     hasUnsavedChanges() {
@@ -1761,7 +1763,7 @@ export default {
             count,
           ),
         );
-      if (product.tax_id) {
+      if (!this.taxInOwnTab && product.tax_id) {
         const tax = this.shop.tax_profiles?.find(
           (item) => String(item.id) === String(product.tax_id),
         );
@@ -1809,7 +1811,7 @@ export default {
       const assigned: { key: string; icon: string; title: string; materialIcon?: string; count?: number }[] = Object.values(LogisticProfileType)
         .filter(type => product[type.product_column])
         .map(type => ({ key: type.product_column, icon: icons[type.value], title: this.$t(type.title) }));
-      if (product.tax_id) {
+      if (!this.taxInOwnTab && product.tax_id) {
         const tax = this.shop.tax_profiles?.find(item => String(item.id) === String(product.tax_id));
         assigned.push({ key: 'tax_id', icon: 'ReceiptText', materialIcon: tax?.icon, title: this.$t('global.commons.tax') });
       }

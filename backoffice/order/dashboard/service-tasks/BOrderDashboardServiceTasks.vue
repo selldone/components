@@ -27,9 +27,9 @@
     <template v-if="modern">
       <u-widget-header
         class="sd-modern-form-header b-order-service-tasks-modern__header"
-        icon="checklist"
         :title="$t('process_center.modern.service_progress_title')"
       >
+        <template #icon><b-order-processing-icon name="checklist" class="--icon" /></template>
         <template #append-actions>
           <span class="b-order-service-tasks-modern__stage">{{
             $t(progress_stage_key)
@@ -145,6 +145,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 import ServiceBillingItem from "../../../../storefront/order/billing/ServiceBillingItem.vue";
@@ -153,7 +154,7 @@ import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHead
 
 export default {
   name: "BOrderDashboardServiceTasks",
-  components: { ServiceBillingItem, UWidgetHeader },
+  components: { BOrderProcessingIcon, ServiceBillingItem, UWidgetHeader },
   props: {
     modern: { type: Boolean, default: false },
     shop: {
@@ -295,9 +296,6 @@ export default {
     font-size: 18px;
     font-weight: 500;
     line-height: 24px;
-  }
-  &__header :deep(h2 > .v-icon) {
-    font-size: 20px;
   }
   &__stage {
     color: var(--sd-modern-muted);

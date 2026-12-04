@@ -283,7 +283,6 @@ import LanguagesRepository from "@selldone/translate/repository/LanguagesReposit
 import BLanguageOverrideTable from "../../../language/override/table/BLanguageOverrideTable.vue";
 import BLanguageOverrideWorkspace from "../workspace/BLanguageOverrideWorkspace.vue";
 import SDropZone from "../../../../ui/uploader/SDropZone.vue";
-import { FileHelper } from "@selldone/core-js";
 import { Language } from "@selldone/core-js/enums/language/Language";
 import { markRaw } from "vue";
 
@@ -600,42 +599,43 @@ export default {
       const generation = this.load_generation;
       const scope = this.scope_key;
       const importGeneration = ++this.import_generation;
-      const packageCode = this.selected_package.pack_code;
+      const selectedPackage = this.selected_package;
+      const packageCode = selectedPackage.pack_code;
       this.busy_import = true;
       try {
-          const json = await FileHelper.LoadFile(event);
-          if (!this.isCurrentScope(generation, scope) || importGeneration !== this.import_generation || (this.modern && this.readOnly)) return;
-          const imported = json && Object.hasOwn(json, packageCode) ? json[packageCode] : null;
-          if (!imported || typeof imported !== 'object' || (this.modern && Array.isArray(imported))) {
-            NotificationService.showErrorAlert(
-              this.modern
-                ? this.$t("shop_languages.override_invalid_file", {
-                    package: packageCode,
-                  })
-                : "Invalid language file | " + packageCode,
-              this.modern
-                ? this.$t("shop_languages.override_invalid_file_description")
-                : "We can not find any data related to current selected pack on the file.",
-            );
-            return;
-          }
-
-          this.pack_override = this.modern ? markRaw(imported) : imported;
-          if (!this.modern) this.emptyClone(this.pack_default, this.pack_override);
-          this.pack_dirty = true;
-
-          NotificationService.showSuccessAlert(
+        const content = await event.text();
+        if (!this.isCurrentScope(generation, scope) || importGeneration !== this.import_generation || (this.modern && this.readOnly)) return;
+        const json = JSON.parse(content);
+        const imported = json && Object.hasOwn(json, packageCode) ? json[packageCode] : null;
+        const packageTitle = this.modern ? this.packageTitle(selectedPackage) : packageCode;
+        if (!imported || typeof imported !== 'object' || (this.modern && Array.isArray(imported))) {
+          NotificationService.showErrorAlert(
             this.modern
-              ? this.$t("shop_languages.override_file_loaded", {
-                  package: packageCode,
-                })
-              : "File loaded | " + packageCode,
+              ? this.$t("shop_languages.override_invalid_file", { package: packageTitle })
+              : "Invalid language file | " + packageCode,
             this.modern
-              ? this.$t("shop_languages.override_file_loaded_description")
-              : "The language pack has been loaded successfully.",
+              ? this.$t("shop_languages.override_invalid_file_description")
+              : "We can not find any data related to current selected pack on the file.",
           );
-      } catch (error) {
-        if (this.isCurrentScope(generation, scope) && importGeneration === this.import_generation && (!this.modern || !this.readOnly)) NotificationService.showErrorAlert(null, error);
+          return;
+        }
+
+        this.pack_override = this.modern ? markRaw(imported) : imported;
+        if (!this.modern) this.emptyClone(this.pack_default, this.pack_override);
+        this.pack_dirty = true;
+
+        NotificationService.showSuccessAlert(
+          this.modern
+            ? this.$t("shop_languages.override_file_loaded", { package: packageTitle })
+            : "File loaded | " + packageCode,
+          this.modern
+            ? this.$t("shop_languages.override_file_loaded_description")
+            : "The language pack has been loaded successfully.",
+        );
+      } catch {
+        if (this.isCurrentScope(generation, scope) && importGeneration === this.import_generation && (!this.modern || !this.readOnly)) {
+          NotificationService.showErrorAlert(null, this.$t("shop_languages.override_import_error"));
+        }
       } finally {
         if (this.isCurrentScope(generation, scope) && importGeneration === this.import_generation) this.busy_import = false;
       }

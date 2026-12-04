@@ -12,116 +12,148 @@
   - Tread carefully, for you're treading on dreams.
   -->
 <template>
-  <u-button-circle
-    @click="dialog = true"
-    :tooltip="$t('process_center.menu.receipt')"
-    adjust-for-font-awesome
-    icon="fa:fas fa-scroll"
-  />
-
-  <v-bottom-sheet
-    v-model="dialog"
-    max-width="98vw"
-    width="640"
-    content-class="rounded-t-xl"
+  <b-process-center-document-print-sheet
+    v-model="selected"
+    :basket="basket"
+    :title="$t(thermalOnly ? 'process_center.receipt_export.thermal_title' : 'process_center.receipt_export.title')"
+    :trigger-label="$t('process_center.menu.receipt')"
+    trigger-icon="fa:fas fa-scroll"
+    heading-icon="receipt"
+    :options="options"
+    :format-label="$t('process_center.receipt_export.format')"
+    :action-label="$t(isThermal ? 'process_center.receipt_export.print' : 'process_center.receipt_export.open_pdf')"
+    :href="receiptUrl"
+    :width="thermalOnly ? 460 : undefined"
   >
-    <v-card class="text-start" rounded="t-xl">
-      <v-card-title class="d-flex align-center">
-        <v-icon class="me-2">fa:fas fa-scroll</v-icon>
-        {{ $t("process_center.menu.receipt") }}
-        <v-spacer></v-spacer>
+    <template v-if="$slots.activator" #activator="slotProps">
+      <slot name="activator" v-bind="slotProps" />
+    </template>
 
-        <b-order-button :order="basket" vew-only class="pen"></b-order-button>
-      </v-card-title>
+    <template #preview="{ format }">
+      <b-process-center-receipt-preview :format="format" :width="rollWidth" />
+    </template>
 
-      <v-list class="border-between-vertical pb-8" lines="two">
-        <v-list-item
-          subtitle="Features enhanced graphical elements for intuitive comprehension."
-          append-icon="download"
-          :href="
-            window.API.GET_ORDERS_PDF(
-              $shop.id,
-              basket.id,
-              OrderExportPDFType.RECEIPT,
-              'pdf',
-            )
-          "
-          class="hover-up"
-          target="_blank"
-        >
-          <template v-slot:prepend>
-            <v-avatar  :image="require('./assets/receipt-normal.svg')" rounded="0"></v-avatar>
-          </template>
+    <template v-if="thermalOnly" #standalone-preview>
+      <b-process-center-receipt-preview format="thermal" :width="rollWidth" />
+    </template>
 
-          <template v-slot:title>
-            <b>Normal Receipt</b>
-          </template>
-        </v-list-item>
-        <v-list-item
-          subtitle="It's mostly text-based and suitable for printing."
-          append-icon="download"
-
-          :href="
-            window.API.GET_ORDERS_PDF(
-              $shop.id,
-              basket.id,
-              OrderExportPDFType.RECEIPT,
-              'standard',
-            )
-          "
-          class="hover-up"
-          target="_blank"
-        >
-
-          <template v-slot:prepend>
-            <v-avatar  :image="require('./assets/receipt-standard.svg')" rounded="0"></v-avatar>
-          </template>
-
-          <template v-slot:title>
-            <b>Standard Receipt</b>
-          </template>
-        </v-list-item>
-      </v-list>
-
-      <v-card-actions>
-        <div class="widget-buttons">
-          <v-btn
-            size="x-large"
-            variant="text"
-            @click="dialog = false"
-            prepend-icon="close"
-          >
-            {{ $t("global.actions.close") }}
-          </v-btn>
+    <template v-if="isThermal" #details="{ id }">
+      <fieldset class="receipt-roll">
+        <legend>{{ $t("process_center.receipt_export.roll_width") }}</legend>
+        <div class="receipt-roll__widths">
+          <label v-for="width in rollWidths" :key="width">
+            <input v-model="rollWidth" type="radio" :name="id + '-width'" :value="width" />
+            <span>{{ $t("process_center.receipt_export.width_mm", { width: $n(width) }) }}</span>
+          </label>
         </div>
-      </v-card-actions>
-    </v-card>
-  </v-bottom-sheet>
+        <p>{{ $t("process_center.receipt_export.print_hint") }}</p>
+      </fieldset>
+    </template>
+  </b-process-center-document-print-sheet>
 </template>
 
 <script lang="ts">
 import { defineComponent } from "vue";
 import { OrderExportPdfType } from "@selldone/core-js/enums/order/OrderExportPdfType.ts";
-import BOrderButton from "@selldone/components-vue/backoffice/order/button/BOrderButton.vue";
+import BProcessCenterDocumentPrintSheet from "../BProcessCenterDocumentPrintSheet.vue";
+import BProcessCenterReceiptPreview from "./BProcessCenterReceiptPreview.vue";
+
+const formats = ["pdf", "standard", "thermal"] as const;
+const rollWidths = [58, 80] as const;
 
 export default defineComponent({
   name: "BProcessCenterPrintReceiptButton",
-  components: { BOrderButton },
+  components: { BProcessCenterDocumentPrintSheet, BProcessCenterReceiptPreview },
   inject: ["$shop"],
   props: {
     basket: {
       type: Object,
       required: true,
     },
+    pos: Boolean,
+    thermalOnly: Boolean,
   },
   data() {
     return {
-      OrderExportPDFType: OrderExportPdfType,
-
-      dialog: false,
+      rollWidths,
+      selected: "pdf" as (typeof formats)[number],
+      rollWidth: 80 as (typeof rollWidths)[number],
     };
+  },
+  computed: {
+    options() {
+      return this.thermalOnly ? [] : formats.map((value) => ({
+        value,
+        title: this.$t(`process_center.receipt_export.${value}_title`),
+        description: this.$t(`process_center.receipt_export.${value}_description`),
+      }));
+    },
+    isThermal(): boolean {
+      return this.thermalOnly || this.selected === "thermal";
+    },
+    receiptUrl(): string {
+      const format = this.thermalOnly ? "thermal" : this.selected;
+      const render = format === "thermal" ? `thermal-${this.rollWidth}` as const : format;
+      const api = window.API;
+      const type = OrderExportPdfType.RECEIPT;
+      return this.pos
+        ? api.GET_POS_ORDERS_PDF(this.$shop.id, this.basket.id, type, render)
+        : api.GET_ORDERS_PDF(this.$shop.id, this.basket.id, type, render);
+    },
   },
 });
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped lang="scss">
+.receipt-roll {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-block-end: 6px;
+    padding: 0;
+    font-weight: 650;
+  }
+
+  p {
+    margin: 8px 0 0;
+    color: var(--document-muted);
+  }
+
+  &__widths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-block-size: 44px;
+      padding-inline: 12px;
+      border: 1px solid var(--document-line);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    label:has(input:checked) {
+      border-color: rgb(var(--v-theme-primary));
+    }
+
+    label:has(input:focus-visible) {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 2px;
+    }
+
+    input {
+      flex: none;
+      inline-size: 17px;
+      block-size: 17px;
+      margin: 0;
+      accent-color: rgb(var(--v-theme-primary));
+    }
+  }
+}
+</style>

@@ -15,17 +15,17 @@
 <template>
   <tr class="text-start">
     <td colspan="4">
-      <v-table class="bg-transparent my-5" dense>
+      <v-table :class="modern ? 'sd-modern-table bg-transparent' : 'bg-transparent my-5'" dense>
         <template v-slot:default>
           <thead>
             <tr>
-              <th>Item</th>
-              <th>Rate</th>
-              <th>Tax</th>
-              <th>Mode</th>
-              <th class="text-center">Profile</th>
+              <th scope="col">{{ $t('process_center.modern.payment_tax_breakdown.item') }}</th>
+              <th scope="col">{{ $t('process_center.modern.payment_tax_breakdown.rate') }}</th>
+              <th scope="col">{{ $t('global.commons.tax') }}</th>
+              <th scope="col">{{ $t('process_center.modern.payment_tax_breakdown.treatment') }}</th>
+              <th scope="col" class="text-center">{{ $t('process_center.modern.payment_tax_breakdown.profile') }}</th>
 
-              <th>Detail</th>
+              <th scope="col">{{ $t('process_center.modern.payment_tax_breakdown.jurisdiction') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -42,25 +42,29 @@
                 <span v-if="hasTaxRate(item)">
                   {{ numeralFormat(item.tax.tax_rate * 100, "0,0.[000]") }}%
                 </span>
-                <span v-else>-</span>
+                <span v-else>—</span>
               </td>
 
               <td>
                 <u-price
-                  :amount="taxAmount(item)"
-                  :currency="item.currency"
+                  v-if="!modern || taxAmount(item) !== null"
+                  :amount="taxAmount(item) ?? 0"
+                  :currency="item.currency || order.currency"
                 ></u-price>
+                <span v-else>—</span>
               </td>
 
               <td>
                 <v-chip
+                  v-if="!modern || item.tax.error || item.tax.included != null"
                   :color="item.tax.error ? 'red' : item.tax.included ? '#95771b' : '#4e7125'"
                   class="mx-2 font-weight-bold"
                   label
                   size="x-small"
                   variant="tonal"
-                  >{{ item.tax.error ? "Error" : item.tax.included ? "Inclusive" : "Exclusive" }}
+                  >{{ item.tax.error ? $t('process_center.modern.payment_tax_breakdown.error') : $t(item.tax.included ? 'process_center.modern.payment_tax_breakdown.included' : 'process_center.modern.payment_tax_breakdown.excluded') }}
                 </v-chip>
+                <span v-else>—</span>
               </td>
 
               <td class="text-center">
@@ -73,7 +77,7 @@
                   size="x-small"
                 ></b-tax-profile-chip>
                 <small v-else>{{
-                  item.tax.profile_title?.limitWords(3) || "default"
+                  item.tax.profile_title?.limitWords(3) || $t('process_center.modern.payment_tax_breakdown.default_profile')
                 }}</small>
 
                 <v-chip
@@ -128,7 +132,7 @@
                   </span>
 
                   <div v-if="item.tax.tax_collecting_status" class="small text-muted mt-1">
-                    Collection:
+                    {{ $t('process_center.modern.payment_tax_breakdown.collection') }}
                     <b>{{ humanizeTaxStatus(item.tax.tax_collecting_status) }}</b>
                   </div>
                 </template>
@@ -139,7 +143,7 @@
             <tr v-if="others_tax" key="other">
               <td>
                 <v-icon class="ma-1" color="#111">shopping_bag</v-icon>
-                <small>Other items</small>
+                <small>{{ $t('process_center.modern.payment_tax_breakdown.other_items') }}</small>
               </td>
               <td></td>
 
@@ -157,12 +161,12 @@
                   size="x-small"
                   label
                   variant="tonal"
-                  >{{ order.tax_included ? "Inclusive" : "Exclusive" }}
+                  >{{ $t(order.tax_included ? 'process_center.modern.payment_tax_breakdown.included' : 'process_center.modern.payment_tax_breakdown.excluded') }}
                 </v-chip>
               </td>
 
               <td class="text-center">
-                <small>default</small>
+                <small>{{ $t('process_center.modern.payment_tax_breakdown.default_profile') }}</small>
               </td>
 
               <td>
@@ -216,24 +220,25 @@ export default {
       require: true,
       type: Object,
     },
+    modern: Boolean,
   },
   data: function () {
     return {};
   },
   computed: {
     items() {
-      return this.order.items.filter(
+      return (this.order.items ?? []).filter(
         (i) =>
           i.tax &&
-          (i.tax.amount !== undefined ||
-            i.tax.shipping !== undefined ||
+          (i.tax.amount != null ||
+            i.tax.shipping != null ||
             i.tax.error),
       );
     },
 
     sum_items_tax() {
       let out = 0;
-      this.items.forEach((i) => (out += this.taxAmount(i)));
+      this.items.forEach((i) => (out += this.taxAmount(i) ?? 0));
       return out;
     },
     others_tax() {
@@ -243,13 +248,14 @@ export default {
   },
   methods: {
     taxAmount(item) {
+      if (item.tax?.amount === null || item.tax?.amount === "") return null;
       const amount = Number(item.tax?.amount);
-      return Number.isFinite(amount) ? amount : 0;
+      return Number.isFinite(amount) ? amount : null;
     },
 
     hasTaxRate(item) {
-      const rate = Number(item.tax?.tax_rate);
-      return Number.isFinite(rate);
+      const rate = item.tax?.tax_rate;
+      return rate != null && rate !== "" && Number.isFinite(Number(rate));
     },
 
     externalProviderLabel(item) {
@@ -258,7 +264,7 @@ export default {
 
       const provider = tax.provider || tax.provider_title;
       if (!provider && tax.source !== "external") return null;
-      if (!provider) return "External";
+      if (!provider) return this.$t('process_center.modern.payment_tax_breakdown.external');
 
       const normalized = String(provider).toLowerCase();
       if (normalized === "stripe_tax" || normalized === "stripe") {
@@ -282,8 +288,8 @@ export default {
 
       if (item.tax.tax_collecting_enable === false) {
         return item.tax.provider === "stripe_tax"
-          ? "Stripe Tax is not collecting tax for this item."
-          : "The external tax service is not collecting tax for this item.";
+          ? this.$t('process_center.modern.payment_tax_breakdown.stripe_not_collecting')
+          : this.$t('process_center.modern.payment_tax_breakdown.external_not_collecting');
       }
 
       return null;

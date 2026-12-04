@@ -127,7 +127,7 @@ export default {
   name: "SProductSectionTax",
   components: {},
   inject: ["$shop", "$product"],
-  props: {},
+  props: { selectedVendorProduct: {} },
 
   data: () => ({
     MapHelper: MapHelper,
@@ -146,6 +146,7 @@ export default {
         this.basket,
         this.$product,
         this.currentVariant,
+        this.selectedVendorProduct?.id,
       );
     },
 

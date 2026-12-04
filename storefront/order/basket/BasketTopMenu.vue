@@ -231,6 +231,7 @@ export default {
         (basket) => {
           this.busy_remove = null;
         },
+        item.id,
       );
     },
   },

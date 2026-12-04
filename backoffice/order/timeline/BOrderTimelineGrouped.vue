@@ -3,7 +3,10 @@
     <header class="sd-modern-header b-order-timeline-grouped__header">
       <div>
         <div class="b-order-timeline-grouped__context sd-modern-list-header"><img v-if="orderImage" :src="orderImage" alt="" width="16" height="18" /><span>{{ $t('global.commons.orders') }}</span><span>/</span><template v-if="IS_VENDOR_PANEL && order.basket_id != null"><bdi>{{ getBasketOrderCode({ type: order.type, id: order.basket_id }) }}</bdi><span>/</span></template><bdi>{{ IS_VENDOR_PANEL ? getVendorOrderCode(order) : getBasketOrderCode(order) }}</bdi></div>
-        <h1 class="sd-modern-title-text b-order-timeline-grouped__title">{{ $t('global.commons.timeline') }}</h1>
+        <h1 class="sd-modern-title-text b-order-timeline-grouped__title d-flex align-center ga-2">
+          <b-order-processing-icon name="clock" class="text-medium-emphasis" />
+          {{ $t('global.commons.timeline') }}
+        </h1>
         <div class="b-order-timeline-grouped__subtitle">
           <p class="sd-modern-subtitle">{{ $t('order_timeline.modern.subtitle') }}</p>
           <v-tooltip location="top" content-class="sd-modern-tooltip text-start" :open-on-focus="true" :open-on-click="true">
@@ -91,6 +94,7 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import DateMixin from '../../../mixin/date/DateMixin.ts';
 import ProductMixin from '../../../mixin/product/ProductMixin.ts';
 import ULoadingEllipsis from '../../../ui/loading/ellipsis/ULoadingEllipsis.vue';
@@ -100,7 +104,7 @@ import { buildTimelineSections, getTimelineCategory } from './timelinePresentati
 export default {
   name: 'BOrderTimelineGrouped',
   mixins: [DateMixin, ProductMixin],
-  components: { BOrderTimelineEvent, ULoadingEllipsis },
+  components: { BOrderProcessingIcon, BOrderTimelineEvent, ULoadingEllipsis },
   emits: ['add-note', 'preview', 'resend', 'edit', 'save', 'cancel-edit', 'pin', 'delete', 'retry'],
   props: {
     shop: {type:Object,required:true}, order: {type:Object,required:true}, timelines: {type:Array,default:()=>[]},

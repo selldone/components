@@ -164,6 +164,33 @@ function state(component, props) {
   return s;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
+
+function checkLocalizedSessionFlow() {
+  const { component } = load("backoffice/session/chart/sankey/BSessionChartSankey.vue");
+  let locale = "en";
+  const chart = {
+    $t: (key) => locale === "en" ? key : "Repeated translation",
+    direct: 3,
+    Social: 2,
+    search: 4,
+    other: 1,
+    socialDetails: { social: 2 },
+    colors: [],
+  };
+  Object.assign(chart, component.data.call(chart));
+  chart.refreshChart = component.methods.refreshChart.bind(chart);
+  chart.refreshChart();
+  const links = plain(chart.chartData.links);
+
+  locale = "fixture";
+  component.watch["$i18n.locale"].call(chart);
+
+  assert.deepEqual(plain(chart.chartData.links), links);
+  assert.equal(new Set(chart.chartData.nodes.map((node) => node.id)).size, 6);
+  assert.equal(chart.chartData.nodes[1].name, "Repeated translation");
+  assert.equal(chart.chartData.nodes[5].name, "social");
+}
+
 async function renderEmptyFixture(
   path,
   socials,
@@ -300,6 +327,7 @@ async function renderEmptyFixture(
   return new JSDOM(html).window.document;
 }
 (async () => {
+  checkLocalizedSessionFlow();
   const composition = await renderEmptyFixture(
     paths.acquisition,
     {},

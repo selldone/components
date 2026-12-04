@@ -13,49 +13,68 @@
   -->
 
 <template>
-  <div class="b-gateway-add sd-modern-form text-start">
-    <section class="sd-modern-widget mb-5">
-      <u-widget-header
-        :title="$t('edit_gateway.status_title')"
-        icon="tune"
-        class="sd-modern-form-header"
-      ></u-widget-header>
+  <div
+    v-show="!sectioned || ['general', 'rules', 'credentials'].includes(activeSection)"
+    class="b-gateway-add text-start"
+    :class="sectioned ? 'sd-modern-widget b-gateway-add--sectioned' : 'sd-modern-form'"
+    :inert="sectioned && busy_add"
+  >
+    <slot v-if="sectioned" name="section-heading"></slot>
 
-      <dl class="sd-modern-form-meta">
-        <div>
-          <dt class="sd-modern-eyebrow">{{ $t("global.commons.currency") }}</dt>
-          <dd>
-            <u-currency-icon :currency="gateway.currency" flag-only small />{{
-              gateway.currency
-            }}
-          </dd>
-        </div>
-        <div>
-          <dt class="sd-modern-eyebrow">
-            {{ $t("edit_gateway.gateway_code") }}
-          </dt>
-          <dd>
-            <code>{{ gateway.code }}</code>
-          </dd>
-        </div>
-      </dl>
+    <!-- █████████████████████ Status and capture █████████████████████ -->
+    <section
+      v-show="!sectioned || activeSection === 'general' || (activeSection === 'rules' && gateway.manual)"
+      :class="{ 'sd-modern-widget mb-5': !sectioned }"
+    >
+      <div v-show="!sectioned || activeSection === 'general'">
+        <u-widget-header
+          :title="$t('edit_gateway.status_title')"
+          icon="tune"
+          class="sd-modern-form-header"
+        ></u-widget-header>
 
-      <p class="sd-modern-subtitle mb-4">
-        {{ $t("edit_gateway.status_message") }}
-      </p>
+        <dl class="sd-modern-form-meta">
+          <div>
+            <dt class="sd-modern-eyebrow">{{ $t("global.commons.currency") }}</dt>
+            <dd>
+              <u-currency-icon :currency="gateway.currency" flag-only small />{{
+                gateway.currency
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt class="sd-modern-eyebrow">
+              {{ $t("edit_gateway.gateway_code") }}
+            </dt>
+            <dd>
+              <code>{{ gateway.code }}</code>
+            </dd>
+          </div>
+        </dl>
 
-      <u-smart-switch
-        v-model="enable"
-        :false-title="$t('global.inactive')"
-        :true-title="$t('global.active')"
-        class="my-3"
-        false-gray
-        false-icon="credit_card_off"
-        :true-description="$t('edit_gateway.status_true_description')"
-        true-icon="check_circle"
-      />
+        <p class="sd-modern-subtitle mb-4">
+          {{ $t("edit_gateway.status_message") }}
+        </p>
 
-      <section v-if="gateway.manual" class="sd-modern-form-group">
+        <u-smart-switch
+          v-model="enable"
+          :false-title="$t('global.inactive')"
+          :true-title="$t('global.active')"
+          class="my-3"
+          :class="{ 'sd-modern-smart-select': sectioned }"
+          :border="sectioned"
+          false-gray
+          false-icon="credit_card_off"
+          :true-description="$t('edit_gateway.status_true_description')"
+          true-icon="check_circle"
+        />
+      </div>
+
+      <section
+        v-if="gateway.manual"
+        v-show="!sectioned || activeSection === 'rules'"
+        :class="{ 'sd-modern-form-group': !sectioned }"
+      >
         <u-widget-header
           :title="$t('edit_gateway.manual_title')"
           icon="done_all"
@@ -123,6 +142,8 @@
           v-model="manual"
           :disabled="!enable"
           class="my-3"
+          :class="{ 'sd-modern-smart-select': sectioned }"
+          :border="sectioned"
           :false-description="$t('edit_gateway.manual_input.false_description')"
           false-icon="published_with_changes"
           :false-title="$t('edit_gateway.manual_input.false_title')"
@@ -135,7 +156,11 @@
 
     <!-- █████████████████████ Environment █████████████████████ -->
 
-    <section v-if="gateway.debug" class="sd-modern-widget mb-5">
+    <section
+      v-if="gateway.debug"
+      v-show="!sectioned || activeSection === 'general'"
+      :class="sectioned ? 'sd-modern-form-group' : 'sd-modern-widget mb-5'"
+    >
       <u-widget-header
         :title="$t('edit_gateway.modern.environment_title')"
         icon="science"
@@ -146,6 +171,8 @@
       </p>
       <u-smart-switch
         v-model="debug"
+        :class="{ 'sd-modern-smart-select': sectioned }"
+        :border="sectioned"
         :color="debug ? 'amber' : 'success'"
         :false-description="$t('edit_gateway.live_mode_message')"
         :false-title="$t('global.commons.livemode')"
@@ -163,14 +190,17 @@
         (gateway.public && gateway.public.length) ||
         (gateway.private && gateway.private.length)
       "
-      class="sd-modern-widget b-gateway-add__credentials mb-5"
+      v-show="!sectioned || activeSection === 'credentials'"
+      class="b-gateway-add__credentials"
+      :class="{ 'sd-modern-widget mb-5': !sectioned }"
     >
       <u-widget-header
+        v-if="!sectioned"
         :title="$t('b_gateway_overview.modern.keys_title')"
         icon="key"
         class="sd-modern-form-header"
       />
-      <p class="sd-modern-subtitle mb-6">
+      <p v-if="!sectioned" class="sd-modern-subtitle mb-6">
         {{ $t("edit_gateway.modern.credentials_description") }}
       </p>
       <!-- █████████████████████ Blockchain mode █████████████████████ -->
@@ -252,6 +282,7 @@
               hide-details="auto"
               autocomplete="off"
               class="b-gateway-add__field unicode-bidi-plaintext"
+              :class="{ 'sd-modern-underlined-field': sectioned }"
               color="blue"
               variant="underlined"
             >
@@ -311,7 +342,49 @@
           >{{ $t("edit_gateway.private_keys") }}
         </h3>
 
-        <v-form autocomplete="off">
+        <v-form v-if="sectioned" autocomplete="off" @submit.prevent>
+          <div
+            v-for="item in gateway.private"
+            :key="item.name"
+            class="b-gateway-add__private-key"
+          >
+            <div class="b-gateway-add__private-row">
+              <div>
+                <div>{{ item.title }}</div>
+                <div class="sd-modern-subtitle">
+                  {{ $t(`edit_gateway.modern.credential_status.${privateCredentialStatus(item.name)}`) }}
+                </div>
+              </div>
+              <v-btn
+                class="sd-modern-button"
+                variant="outlined"
+                @click="togglePrivateCredential(item.name)"
+              >
+                {{ $t(privateCredentialAction(item.name)) }}
+                <span class="d-sr-only"> {{ item.title }}</span>
+              </v-btn>
+            </div>
+            <v-text-field
+              v-if="isEditingPrivateCredential(item.name)"
+              v-model="private_val[item.name]"
+              :label="$t('edit_gateway.modern.credential_status.new_value', { name: item.title })"
+              :messages="item.hint || []"
+              hide-details="auto"
+              type="password"
+              autocomplete="new-password"
+              autofocus
+              class="b-gateway-add__field sd-modern-underlined-field unicode-bidi-plaintext"
+              variant="underlined"
+            />
+            <v-messages
+              v-else-if="item.hint"
+              active
+              :messages="item.hint"
+              class="mt-2"
+            />
+          </div>
+        </v-form>
+        <v-form v-else autocomplete="off">
           <v-text-field
             v-for="item in gateway.private"
             :key="item.name"
@@ -340,7 +413,10 @@
 
     <!-- █████████████████████ Limit █████████████████████ -->
 
-    <section class="sd-modern-widget mb-5">
+    <section
+      v-show="!sectioned || activeSection === 'rules'"
+      :class="sectioned ? { 'sd-modern-form-group': gateway.manual } : 'sd-modern-widget mb-5'"
+    >
       <u-widget-header
         :title="$t('edit_gateway.limit.title')"
         icon="production_quantity_limits"
@@ -357,6 +433,7 @@
         :label="$t('edit_gateway.limit_input.title')"
         :messages="$t('edit_gateway.limit_input.msg')"
         prepend-inner-icon="shopping_bag"
+        :class="{ 'sd-modern-underlined-field': sectioned }"
       >
       </u-price-input>
     </section>
@@ -380,11 +457,13 @@ import UPodNode from "../../../ui/pod/node/UPodNode.vue";
 import UPodWire from "../../../ui/pod/wire/UPodWire.vue";
 import UPriceInput from "@selldone/components-vue/ui/price/input/UPriceInput.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType.ts";
+import { isEqual } from "lodash-es";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 export default {
   name: "BGatewayAdd",
+  emits: ["add", "update:busySaving", "update:dirty"],
   mixins: [],
   components: {
     UPriceInput,
@@ -420,6 +499,11 @@ export default {
       required: false,
       type: Boolean,
     },
+    activeSection: {
+      type: String,
+      default: null,
+    },
+    dirty: Boolean,
   },
 
   data: () => ({
@@ -436,11 +520,50 @@ export default {
   }),
 
   computed: {
+    sectioned() {
+      return this.activeSection !== null;
+    },
     has_public() {
       return this.gateway.public && this.gateway.public.length;
     },
     has_private() {
       return this.gateway.private && this.gateway.private.length;
+    },
+    savedSettings() {
+      if (!this.shopGateway) return null;
+
+      const { public: publicKeys, enable, livemode, manual, limit } = this.shopGateway;
+      return {
+        public: !publicKeys || Array.isArray(publicKeys) ? {} : publicKeys,
+        enable,
+        livemode,
+        manual,
+        limit,
+      };
+    },
+    draftSettings() {
+      return {
+        public: this.public_val,
+        enable: this.enable,
+        livemode: !this.debug,
+        manual: this.manual,
+        limit: this.limit,
+      };
+    },
+    privatePatch() {
+      return Object.fromEntries(
+        Object.entries(this.private_val).filter(
+          ([, value]) => typeof value === "string" && value.trim(),
+        ),
+      );
+    },
+    formDirty() {
+      if (!this.sectioned || !this.savedSettings) return false;
+
+      return (
+        Object.keys(this.privatePatch).length > 0 ||
+        !isEqual(this.draftSettings, this.savedSettings)
+      );
     },
   },
 
@@ -451,17 +574,47 @@ export default {
     busy_add(busy_add) {
       this.$emit("update:busySaving", busy_add);
     },
+    formDirty(dirty) {
+      if (this.sectioned) this.$emit("update:dirty", dirty);
+    },
   },
   created() {
     this.assignFromShopGateway();
 
-    if (this.visiblePrivate && this.gateway.private)
+    if (this.sectioned) this.$emit("update:dirty", this.formDirty);
+    if (!this.sectioned && this.visiblePrivate && this.gateway.private)
       this.gateway.private.forEach((it) => {
         this.visibility.push(it.name);
       });
   },
 
   methods: {
+    privateCredentialStatus(name) {
+      const stored = this.shopGateway?.private_presence?.[name];
+      if (stored === true) return "stored";
+      if (stored === false) return "missing";
+      return "unavailable";
+    },
+
+    isEditingPrivateCredential(name) {
+      return typeof this.private_val[name] === "string";
+    },
+
+    privateCredentialAction(name) {
+      if (this.isEditingPrivateCredential(name)) return "global.actions.cancel";
+      return this.privateCredentialStatus(name) === "missing"
+        ? "global.actions.add"
+        : "edit_gateway.modern.credential_status.replace";
+    },
+
+    togglePrivateCredential(name) {
+      if (this.isEditingPrivateCredential(name)) {
+        delete this.private_val[name];
+      } else {
+        this.private_val[name] = "";
+      }
+    },
+
     convertToHtml(message) {
       let out = SmartConvertTextToHtml(
         message,
@@ -476,7 +629,12 @@ export default {
     },
 
     setGatewayToShop() {
+      if (this.busy_add) return;
       this.busy_add = true;
+
+      const credentials = this.sectioned
+        ? { private_patch: this.privatePatch }
+        : { private: this.private_val };
 
       axios
         .post(
@@ -485,12 +643,8 @@ export default {
             this.gateway.code,
           ),
           {
-            private: this.private_val,
-            public: this.public_val,
-            enable: this.enable,
-            livemode: !this.debug,
-            manual: this.manual,
-            limit: this.limit,
+            ...this.draftSettings,
+            ...credentials,
           },
         )
         .then(({ data }) => {
@@ -506,11 +660,16 @@ export default {
 
             if (this.shopGateway) {
               this.shopGateway.public = data.shop_gateway.public;
-              this.shopGateway.private = data.shop_gateway.private;
               this.shopGateway.enable = data.shop_gateway.enable;
               this.shopGateway.livemode = data.shop_gateway.livemode;
               this.shopGateway.manual = data.shop_gateway.manual;
               this.shopGateway.limit = data.shop_gateway.limit;
+              if (this.sectioned) {
+                this.shopGateway.private_presence = data.shop_gateway.private_presence;
+                this.assignFromShopGateway();
+              } else {
+                this.shopGateway.private = data.shop_gateway.private;
+              }
             }
 
             //┌─────────────── 🫐 Analytics 🫐 ───────────────┐
@@ -529,22 +688,19 @@ export default {
     },
 
     assignFromShopGateway() {
-      if (!this.shopGateway) return;
+      const saved = this.savedSettings;
+      if (!saved) return;
 
-      this.public_val = this.shopGateway.public;
-      this.private_val = this.shopGateway.private;
-      this.enable = this.shopGateway.enable;
-      this.debug = !this.shopGateway.livemode;
-      this.manual = this.shopGateway.manual;
-      this.limit = this.shopGateway.limit;
+      this.public_val = { ...saved.public };
+      this.private_val = {};
+      this.enable = saved.enable;
+      this.debug = !saved.livemode;
+      this.manual = saved.manual;
+      this.limit = saved.limit;
 
-      if (!this.public_val || Array.isArray(this.public_val))
-        this.public_val = {};
-
-      if (!this.private_val || Array.isArray(this.private_val))
-        this.private_val = {};
-
-      //  console.log('private_val',this.private_val)
+      if (!this.sectioned && !Array.isArray(this.shopGateway.private)) {
+        this.private_val = { ...this.shopGateway.private };
+      }
     },
 
     /**
@@ -594,6 +750,21 @@ export default {
     margin-block: 28px;
     border: 0;
     border-block-start: 1px solid var(--sd-modern-border);
+  }
+
+  &__private-key + &__private-key {
+    margin-block-start: 12px;
+  }
+
+  &__private-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--sd-modern-inset);
   }
 
   &__flow {

@@ -335,6 +335,59 @@
                 class="b-shop-layout-editor__search"
               />
             </div>
+            <section
+              v-if="sourceTab === 'private' && canEdit"
+              class="b-shop-layout-editor__share"
+            >
+              <v-btn
+                class="sd-modern-button sd-modern-button--inline"
+                color="primary"
+                variant="text"
+                :aria-expanded="shareFormOpen"
+                :aria-controls="
+                  shareFormOpen ? `${$.uid}-layout-share-form` : undefined
+                "
+                @click="shareFormOpen ? resetShareForm() : (shareFormOpen = true)"
+              >
+                {{ t("use_share_code") }}
+              </v-btn>
+              <v-form
+                v-if="shareFormOpen"
+                :id="`${$.uid}-layout-share-form`"
+                :aria-busy="!!shareRequest"
+                @submit.prevent="redeemShareCode"
+              >
+                <p :id="`${$.uid}-layout-share-help`">
+                  {{ t("share_code_help") }}
+                </p>
+                <div class="b-shop-layout-editor__share-fields">
+                  <v-text-field
+                    v-model="shareCode"
+                    :label="t('share_code_label')"
+                    :aria-describedby="`${$.uid}-layout-share-help`"
+                    :disabled="!!shareRequest"
+                    :error-messages="shareError"
+                    :hide-details="!shareError"
+                    autocomplete="off"
+                    autofocus
+                    maxlength="64"
+                    spellcheck="false"
+                    variant="outlined"
+                    density="comfortable"
+                    class="b-shop-layout-editor__share-input"
+                    @update:model-value="shareError = ''"
+                  />
+                  <v-btn
+                    class="sd-modern-button"
+                    type="submit"
+                    variant="outlined"
+                    :disabled="!shareCode.trim() || !!shareRequest"
+                    :loading="!!shareRequest"
+                    >{{ t("share_code_add") }}</v-btn
+                  >
+                </div>
+              </v-form>
+            </section>
             <div v-if="pickerError" class="sd-modern-notice" role="alert">
               <v-icon size="18">error_outline</v-icon
               ><span class="sd-modern-notice__content">{{ pickerError }}</span
@@ -522,7 +575,7 @@
               class="sd-modern-button sd-modern-button--primary"
               color="primary"
               variant="elevated"
-              :disabled="loading || !pickerCanSelect"
+              :disabled="loading || !!shareRequest || !pickerCanSelect"
               @click="confirmPicker"
               ><v-icon size="16" start>check</v-icon>{{ t("select") }}</v-btn
             >
@@ -570,6 +623,8 @@ const selection = (value: any = {}) => {
 };
 const same = (left, right) =>
   JSON.stringify(selection(left)) === JSON.stringify(selection(right));
+const SHARE_CODE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export default {
   name: "BShopLayoutEditor",
@@ -599,6 +654,11 @@ export default {
     summary: {},
     officialLayouts: [],
     privateLayouts: [],
+    addedSharedLayout: null,
+    shareFormOpen: false,
+    shareCode: "",
+    shareError: "",
+    shareRequest: null as AbortController | null,
     officialTotal: null,
     privateTotal: null,
     offset: 0,
@@ -619,7 +679,7 @@ export default {
       return this.domainKey === "default";
     },
     scopeKey() {
-      return `${this.shop.id}:${this.domainKey}`;
+      return `${this.USER_ID() ?? ""}:${this.shop.id}:${this.domainKey}`;
     },
     isDirty() {
       return this.loaded && !same(this.draft, this.baseline);
@@ -642,14 +702,22 @@ export default {
       return this.canEdit && this.isSelectable(this.pickerSelection);
     },
     hasMore() {
-      const total =
-        this.sourceTab === "official" ? this.officialTotal : this.privateTotal;
-      return total != null && this.visibleLayouts.length < total;
+      return this.sourceTab === "official"
+        ? this.officialTotal != null &&
+            this.officialLayouts.length < this.officialTotal
+        : this.privateTotal != null &&
+            this.privateLayouts.length < this.privateTotal;
     },
     visibleLayouts() {
-      return this.sourceTab === "official"
-        ? this.officialLayouts
-        : this.privateLayouts;
+      if (this.sourceTab === "official") return this.officialLayouts;
+      const added = this.addedSharedLayout;
+      if (!added || this.search?.trim()) return this.privateLayouts;
+      return [
+        added,
+        ...this.privateLayouts.filter(
+          (item) => String(item.id) !== String(added.id),
+        ),
+      ];
     },
     displayed() {
       if (!this.isDirty) {
@@ -749,13 +817,16 @@ export default {
         this.loading = false;
         this.saving = false;
         this.pickerOpen = false;
+        this.optionsCanWrite = false;
         this.sourceHelp = null;
+        this.resetShareForm();
         this.closeCustomize(false);
         this.search = "";
         this.error = "";
         this.summary = {};
         this.officialLayouts = [];
         this.privateLayouts = [];
+        this.addedSharedLayout = null;
         this.officialTotal = this.privateTotal = null;
         this.draftRecord = null;
         this.offset = 0;
@@ -768,15 +839,19 @@ export default {
     isBusy() {
       this.emitState();
     },
-    readOnly(value) {
-      if (value) this.pickerOpen = false;
+    canEdit(value) {
+      if (!value) this.pickerOpen = false;
     },
     pickerOpen(value) {
       if (!value) {
         this.pickerHelp = false;
         this.sourceHelp = null;
+        this.resetShareForm();
         this.closeCustomize(false);
       }
+    },
+    sourceTab(value) {
+      if (value !== "private") this.resetShareForm();
     },
     visibleLayouts: {
       deep: true,
@@ -791,6 +866,7 @@ export default {
   },
   beforeUnmount() {
     this.requestId++;
+    this.resetShareForm();
   },
   methods: {
     repositoryUrl(layout) {
@@ -855,6 +931,10 @@ export default {
         value.mode === "official" ? value.official_layout_id : value.layout_id;
       return (
         list.find((item) => String(item.id) === String(id)) ||
+        (value.mode === "private" &&
+        String(this.addedSharedLayout?.id) === String(id)
+          ? this.addedSharedLayout
+          : null) ||
         (this.draftRecord?.mode === value.mode &&
         String(this.draftRecord.id) === String(id)
           ? this.draftRecord
@@ -920,6 +1000,7 @@ export default {
           this.loaded = false;
           this.officialLayouts = [];
           this.privateLayouts = [];
+          this.addedSharedLayout = null;
           this.officialTotal = this.privateTotal = null;
           this.pickerOpen = false;
           this.optionsCanWrite = false;
@@ -938,6 +1019,78 @@ export default {
       this.search = "";
       this.pickerError = "";
       this.pickerOpen = true;
+    },
+    resetShareForm() {
+      this.shareRequest?.abort();
+      this.shareRequest = null;
+      this.shareFormOpen = false;
+      this.shareCode = "";
+      this.shareError = "";
+    },
+    async redeemShareCode() {
+      if (
+        !this.pickerOpen ||
+        this.sourceTab !== "private" ||
+        !this.shareFormOpen ||
+        !this.canEdit ||
+        this.shareRequest ||
+        this.saving
+      )
+        return;
+      const shareCode = this.shareCode.trim().toLowerCase();
+      if (!SHARE_CODE.test(shareCode)) {
+        this.shareError = this.t("share_code_format");
+        return;
+      }
+
+      const scope = this.scopeKey;
+      const request = new AbortController();
+      this.shareRequest = request;
+      this.shareError = "";
+      try {
+        const { data } = await axios.post(
+          window.API.POST_REDEEM_SHOP_LAYOUT_CODE(this.shop.id),
+          { share_code: shareCode },
+          { signal: request.signal },
+        );
+        if (
+          scope !== this.scopeKey ||
+          this.shareRequest !== request ||
+          !this.pickerOpen ||
+          this.sourceTab !== "private" ||
+          !this.canEdit
+        )
+          return;
+        if (data?.success !== true || !data.shared_layout?.id) {
+          this.shareError = this.t("share_code_unavailable");
+          return;
+        }
+
+        this.addedSharedLayout = data.shared_layout;
+        this.pickLayout(data.shared_layout);
+        const wasSearching = !!this.search;
+        this.search = "";
+        this.resetShareForm();
+        NotificationService.showSuccessAlert(
+          null,
+          this.t("share_code_added"),
+        );
+        if (!wasSearching) this.loadOptions(true);
+      } catch (error) {
+        if (
+          scope !== this.scopeKey ||
+          this.shareRequest !== request ||
+          !this.canEdit
+        )
+          return;
+        this.shareError = this.t(
+          [404, 422].includes(error?.response?.status)
+            ? "share_code_unavailable"
+            : "share_code_failed",
+        );
+      } finally {
+        if (this.shareRequest === request) this.shareRequest = null;
+      }
     },
     pick(value) {
       if (!this.canEdit || this.saving) return;
@@ -961,7 +1114,7 @@ export default {
       );
     },
     confirmPicker() {
-      if (!this.pickerCanSelect || this.isBusy) return;
+      if (!this.pickerCanSelect || this.isBusy || this.shareRequest) return;
       const record = this.findRecord(this.pickerSelection);
       this.draftRecord = record
         ? { ...record, mode: this.pickerSelection.mode }
@@ -1406,6 +1559,23 @@ export default {
   .b-shop-layout-editor__search {
     min-width: 0;
     font-size: 13px;
+  }
+  .b-shop-layout-editor__share {
+    margin-block-end: 14px;
+  }
+  .b-shop-layout-editor__share-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    margin-block-start: 8px;
+  }
+  .b-shop-layout-editor__share-input {
+    flex: 0 1 32ch;
+    min-width: min(100%, 32ch);
+    :deep(input) {
+      direction: ltr;
+    }
   }
   .b-shop-layout-editor__choices {
     display: grid;

@@ -376,6 +376,7 @@
               :basket="basket"
               :product="selected_item.product"
               :variant-id="selected_item.variant_id"
+              :basket-item-id="selected_item.id"
               force-show
             />
           </v-container>

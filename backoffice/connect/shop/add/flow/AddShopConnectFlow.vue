@@ -6,9 +6,8 @@
     :aria-label="$t(`shop_connect.settings_flow.${kind}_title`)"
     :aria-describedby="`${diagramId}-description`"
   >
-    <div class="b-shop-connect-flow__toolbar">
+    <div v-if="kind === 'orders'" class="b-shop-connect-flow__toolbar">
       <v-menu
-        v-if="kind === 'orders'"
         location="bottom start"
         content-class="sd-modern-menu"
       >
@@ -54,21 +53,13 @@
           </v-list-item>
         </v-list>
       </v-menu>
-      <v-btn
-        class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-shop-connect-flow__preview"
-        variant="text"
-        :disabled="paused"
-        @click="previewFlow"
-      >
-        <v-icon start size="16" aria-hidden="true">play_arrow</v-icon>
-        {{ $t("shop_connect.settings_flow.preview") }}
-      </v-btn>
     </div>
     <div ref="canvas" class="b-shop-connect-flow__canvas" dir="ltr">
       <svg
         class="b-shop-connect-flow__paths"
         :viewBox="`0 0 ${bounds.width} ${bounds.height}`"
         aria-hidden="true"
+        focusable="false"
       >
         <defs>
           <marker
@@ -99,19 +90,14 @@
             :d="edge.path"
             :marker-end="`url(#${diagramId}-${edge.active ? 'active' : 'idle'})`"
           />
-          <circle
-            v-if="previewing && edge.active"
-            :key="`${edge.key}-${previewRun}`"
-            class="b-shop-connect-flow__packet"
-            r="3"
-          >
-            <animateMotion
-              :path="edge.path"
-              dur="1.3s"
-              repeatCount="1"
-              fill="freeze"
-            />
-          </circle>
+          <path
+            v-if="motionRun && edge.active"
+            :key="motionRun"
+            class="b-shop-connect-flow__trace"
+            :d="edge.path"
+            pathLength="1"
+            :style="{ '--flow-step': motionSteps.edges.get(edge.key) }"
+          />
         </g>
       </svg>
       <u-pods-panel
@@ -156,6 +142,14 @@
               }}</v-icon>
             </v-avatar>
             <v-icon v-else size="22" aria-hidden="true">{{ node.icon }}</v-icon>
+            <span
+              v-if="motionRun && motionSteps.nodes.has(node.key)"
+              :key="motionRun"
+              class="b-shop-connect-flow__pulse"
+              :style="{ '--flow-step': motionSteps.nodes.get(node.key) }"
+              aria-hidden="true"
+              @animationend="finishMotion(node.key)"
+            ></span>
           </u-pod-node>
           <figcaption>{{ node.title }}</figcaption>
         </figure>
@@ -215,11 +209,14 @@ export default {
     bounds: { width: 1, height: 1 },
     edges: [] as { key: string; path: string; active: boolean }[],
     observer: null as ResizeObserver | null,
+    visibilityObserver: null as IntersectionObserver | null,
     orientationMedia: null as MediaQueryList | null,
+    motionMedia: null as MediaQueryList | null,
     vertical: false,
-    previewing: false,
-    previewRun: 0,
-    previewTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    inView: false,
+    motionRun: 0,
+    motionSequence: 0,
+    lastMotionState: null as string | null,
   }),
   computed: {
     paused() {
@@ -469,6 +466,17 @@ export default {
       );
       return `${mode} ${stock}`;
     },
+    motionSteps() {
+      const edges = new Map<string, number>();
+      const nodes = new Map<string, number>();
+      const activeLinks = this.links.filter((link) => link.active);
+      activeLinks.forEach((link, index) => {
+        edges.set(link.key, index);
+        if (index === 0) nodes.set(link.from, 0);
+        nodes.set(link.to, index + 1);
+      });
+      return { edges, nodes };
+    },
     stateKey() {
       return [
         this.kind,
@@ -478,6 +486,7 @@ export default {
         this.shipping,
         this.limited,
         this.importZero,
+        this.connect.enable,
         this.samplePayment,
       ].join(":");
     },
@@ -488,7 +497,6 @@ export default {
     },
     stateKey() {
       this.$nextTick(this.measure);
-      this.previewFlow();
     },
     nodes() {
       this.$nextTick(this.measure);
@@ -497,21 +505,38 @@ export default {
   mounted() {
     this.orientationMedia = window.matchMedia("(min-width: 1100px)");
     this.orientationMedia.addEventListener("change", this.measure);
+    this.motionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.motionMedia.addEventListener("change", this.stopMotion);
+    document.addEventListener("visibilitychange", this.stopMotion);
     this.observer = new ResizeObserver(this.measure);
     this.observer.observe(this.$refs.canvas);
+    this.visibilityObserver = new IntersectionObserver(
+      ([entry]) => {
+        this.inView = entry.intersectionRatio >= 0.35;
+        if (this.inView) this.measure();
+        else this.stopMotion();
+      },
+      { threshold: 0.35 },
+    );
+    this.visibilityObserver.observe(this.$refs.canvas);
     this.measure();
   },
   beforeUnmount() {
     this.orientationMedia?.removeEventListener("change", this.measure);
+    this.motionMedia?.removeEventListener("change", this.stopMotion);
+    document.removeEventListener("visibilitychange", this.stopMotion);
     this.observer?.disconnect();
-    clearTimeout(this.previewTimer);
+    this.visibilityObserver?.disconnect();
   },
   methods: {
     measure() {
       const canvas = this.$refs.canvas as HTMLElement | undefined;
       if (!canvas?.isConnected) return;
       const rect = canvas.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
+      if (!rect.width || !rect.height) {
+        this.stopMotion();
+        return;
+      }
       const vertical = this.sidePanel && !!this.orientationMedia?.matches;
       if (vertical !== this.vertical) {
         this.vertical = vertical;
@@ -528,55 +553,60 @@ export default {
       );
       if ([...nodes.values()].some((node) => !node)) return;
       this.bounds = { width: rect.width, height: rect.height };
+      const point = (axis: number, cross: number) =>
+        vertical ? `${cross} ${axis}` : `${axis} ${cross}`;
       this.edges = this.links
-        .map((link, index) => {
-          const from = nodes.get(link.from)!,
-            to = nodes.get(link.to)!;
-          if (this.vertical) {
-            const x1 = (from.left + from.right) / 2 - rect.left,
-              y1 = from.bottom - rect.top + 2;
-            const x2 = (to.left + to.right) / 2 - rect.left,
-              y2 = to.top - rect.top - 3;
-            const gap = Math.max(0, y2 - y1),
-              middle = (y1 + y2) / 2;
-            const bend =
-              x1 === x2 ? (index % 2 ? -1 : 1) * Math.min(18, gap * 0.2) : 0;
-            return {
-              key: link.key,
-              active: link.active,
-              path: `M${x1} ${y1} C${x1 + bend} ${middle} ${x2 + bend} ${middle} ${x2} ${y2}`,
-            };
+        .map((link) => {
+          const from = nodes.get(link.from)!;
+          const to = nodes.get(link.to)!;
+          const start = vertical
+            ? from.bottom - rect.top + 2
+            : from.right - rect.left + 2;
+          const end = vertical ? to.top - rect.top - 3 : to.left - rect.left - 3;
+          const startCross = vertical
+            ? (from.left + from.right) / 2 - rect.left
+            : (from.top + from.bottom) / 2 - rect.top;
+          const endCross = vertical
+            ? (to.left + to.right) / 2 - rect.left
+            : (to.top + to.bottom) / 2 - rect.top;
+          const destination = point(end, endCross);
+          let path = `M${point(start, startCross)} L${destination}`;
+          if (startCross !== endCross) {
+            // Give the arrowhead a straight approach and reserve room for the curve.
+            const lead = Math.min(9, Math.max(0, end - start) / 3);
+            const middle = (start + end) / 2;
+            path = [
+              `M${point(start, startCross)}`,
+              `L${point(start + lead, startCross)}`,
+              `C${point(middle, startCross)} ${point(middle, endCross)} ${point(end - lead, endCross)}`,
+              `L${destination}`,
+            ].join(" ");
           }
-          const x1 = from.right - rect.left + 2,
-            y1 = (from.top + from.bottom) / 2 - rect.top;
-          const x2 = to.left - rect.left - 3,
-            y2 = (to.top + to.bottom) / 2 - rect.top;
-          const gap = Math.max(0, x2 - x1),
-            middle = (x1 + x2) / 2;
-          const bend =
-            y1 === y2 ? (index % 2 ? -1 : 1) * Math.min(18, gap * 0.2) : 0;
-          return {
-            key: link.key,
-            active: link.active,
-            path: `M${x1} ${y1} C${middle} ${y1 + bend} ${middle} ${y2 + bend} ${x2} ${y2}`,
-          };
+          return { key: link.key, active: link.active, path };
         })
         .sort((a, b) => Number(a.active) - Number(b.active));
+      this.animateFlow();
     },
-    previewFlow() {
-      clearTimeout(this.previewTimer);
+    animateFlow() {
       if (
-        this.paused ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        !this.inView ||
+        document.hidden ||
+        this.lastMotionState === this.stateKey
       ) {
-        this.previewing = false;
         return;
       }
-      this.previewRun += 1;
-      this.previewing = true;
-      this.previewTimer = setTimeout(() => {
-        this.previewing = false;
-      }, 1300);
+      // Re-measuring the same policy must not replay its sequence.
+      this.lastMotionState = this.stateKey;
+      this.motionRun =
+        this.paused || this.motionMedia?.matches ? 0 : ++this.motionSequence;
+    },
+    finishMotion(nodeKey: string) {
+      if (this.motionSteps.nodes.get(nodeKey) === this.motionSteps.edges.size) {
+        this.stopMotion();
+      }
+    },
+    stopMotion() {
+      this.motionRun = 0;
     },
   },
 };
@@ -584,6 +614,7 @@ export default {
 
 <style scoped lang="scss">
 .b-shop-connect-flow {
+  --flow-interval: 620ms;
   min-width: 0;
   padding-block-start: 14px;
   &__toolbar {
@@ -627,9 +658,6 @@ export default {
       line-height: 18px;
     }
   }
-  &__preview {
-    flex: 0 0 auto;
-  }
   &__canvas {
     position: relative;
     max-width: 780px;
@@ -657,8 +685,25 @@ export default {
   &__arrow--active {
     stroke: rgb(var(--v-theme-primary));
   }
-  &__packet {
-    fill: rgb(var(--v-theme-primary));
+  &__trace {
+    fill: none;
+    stroke: rgb(var(--v-theme-primary));
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    stroke-dasharray: 0.26 1.26;
+    vector-effect: non-scaling-stroke;
+    animation: connect-flow-trace 480ms
+      calc(var(--flow-step) * var(--flow-interval) + 140ms) linear both;
+  }
+  &__pulse {
+    position: absolute;
+    inset: -2px;
+    border: 2px solid rgb(var(--v-theme-primary));
+    border-radius: inherit;
+    background: rgba(var(--v-theme-primary), 0.1);
+    pointer-events: none;
+    animation: connect-flow-pulse 620ms
+      calc(var(--flow-step) * var(--flow-interval)) ease-out both;
   }
   &__panel {
     display: grid !important;
@@ -676,6 +721,7 @@ export default {
       row-gap: 18px;
     }
     :deep(.pod) {
+      position: relative;
       --pod-size: 72px;
       --pod-border-radius: 16px;
       --pod-shadow: 0 3px 12px rgba(var(--v-theme-on-surface), 0.07);
@@ -747,6 +793,7 @@ export default {
       &--shipping {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         column-gap: 18px;
+        row-gap: 36px;
       }
       :deep(.pod) {
         --pod-size: 52px;
@@ -793,14 +840,39 @@ export default {
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    &__packet {
+    &__trace,
+    &__pulse {
       display: none;
+      animation: none;
     }
     &__panel :deep(.pod),
     :deep(.hover-scale) {
       transition: none !important;
       transform: none !important;
     }
+  }
+}
+
+@keyframes connect-flow-trace {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 0.26;
+  }
+  14%, 86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes connect-flow-pulse {
+  0%, 100% {
+    opacity: 0;
+  }
+  28%, 48% {
+    opacity: 1;
   }
 }
 </style>

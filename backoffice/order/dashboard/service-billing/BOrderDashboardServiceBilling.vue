@@ -23,10 +23,10 @@
   >
     <u-widget-header
       v-if="modern"
-      icon="design_services"
       :title="$t('process_center.modern.service_details_title')"
       class="sd-modern-form-header b-order-service-billing-modern__header"
     >
+      <template #icon><b-order-processing-icon name="service" class="--icon" /></template>
       <template #append-actions>
         <v-btn
           variant="text"
@@ -134,13 +134,14 @@
 </template>
 
 <script lang="ts">
+import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import ServiceBillingItem from "../../../../storefront/order/billing/ServiceBillingItem.vue";
 import { Basket, ShopURLs } from "@selldone/core-js";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
 
 export default {
   name: "BOrderDashboardServiceBilling",
-  components: { ServiceBillingItem, UWidgetHeader },
+  components: { BOrderProcessingIcon, ServiceBillingItem, UWidgetHeader },
   props: {
     modern: { type: Boolean, default: false },
     shop: {
