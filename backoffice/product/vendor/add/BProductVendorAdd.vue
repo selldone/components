@@ -60,7 +60,7 @@
           class="sd-modern-icon-button"
           icon
           variant="text"
-          :disabled="busy || busy_delete"
+          :disabled="busy || busy_delete || tierWorkspaceBusy"
           :aria-label="$t('global.actions.close')"
           @click="requestClose"
           ><v-icon aria-hidden="true">close</v-icon
@@ -87,6 +87,7 @@
             type="button"
             class="sd-modern-section-nav__item"
             :aria-current="tab === section.value ? 'location' : undefined"
+            :disabled="tierWorkspaceBusy"
             @click="selectSection(section.value)"
           >
             <v-icon size="18" aria-hidden="true">{{ section.icon }}</v-icon
@@ -684,126 +685,47 @@
                         extra_pricings?.length || 0
                       }}</span>
                     </v-expansion-panel-title>
-                    <v-expansion-panel-text>
-                      <p class="b-product-vendor-editor__hint">
+                    <v-expansion-panel-text eager>
+                      <p class="b-product-vendor-editor__hint mb-3">
                         {{ $t("vendor_product_editor.tiersHelp") }}
                         {{ $t("vendor_product_editor.tierRule") }}
                       </p>
-                      <div
-                        class="sd-modern-notice b-product-vendor-editor__notice"
-                        role="status"
+                      <b-product-extra-pricing-list
+                        :tiers="extra_pricings"
+                        :base-pricing="vendorProduct"
+                        :product="tierProduct"
+                        :shop="shop"
+                        :vendor="vendor"
+                        :vendor-product="vendorProduct"
+                        :disabled="busy || busy_delete || tierWorkspaceBusy"
+                        @activity="tierActivity = $event"
+                        @add="showAddExtraPrice"
+                        @select="showEditExtraPricing"
+                        @on-delete="onDeleteTier"
                       >
-                        <v-icon size="18" aria-hidden="true"
-                          >info_outline</v-icon
-                        >
-                        <span class="sd-modern-notice__content">{{
-                          $t("vendor_product_editor.tiersPersist")
-                        }}</span>
-                      </div>
-
-                      <extra-pricing-levels
-                        v-if="extra_pricings?.length"
-                        :extra-pricings="extra_pricings"
-                        :original-pricing="vendorProduct"
-                        :product="product"
-                        class="b-product-vendor-editor__tier-levels"
-                      />
-
-                      <v-table
-                        v-if="extra_pricings?.length"
-                        class="sd-modern-table b-product-vendor-editor__tiers-table"
-                      >
-                        <thead>
-                          <tr>
-                            <th>{{ $t("vendor_product_editor.minQty") }}</th>
-                            <th>{{ $t("global.commons.price") }}</th>
-                            <th>{{ $t("global.commons.discount") }}</th>
-                            <th>{{ $t("global.commons.actions") }}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <b-product-extra-pricing-row
-                            key="base"
-                            :all-extra-pricings="extra_pricings"
-                            color="#aaa"
-                            :extra-pricing="vendorProduct"
-                            :product="product"
-                            :shop="shop"
-                            :vendor="vendor"
-                            :vendor-product="vendorProduct"
-                            light
-                            readonly
-                            :message="$t('vendor_product_editor.original')"
-                          >
-                            <template #action>
-                              <span class="b-product-vendor-editor__hint">{{
-                                $t("vendor_product_editor.original")
-                              }}</span>
-                            </template>
-                          </b-product-extra-pricing-row>
-                          <b-product-extra-pricing-row
-                            v-for="(extra_price, i) in extra_pricings"
-                            :key="extra_price.id"
-                            :all-extra-pricings="extra_pricings"
-                            :color="getColor(i)"
-                            :extra-pricing="extra_price"
-                            :product="product"
-                            :shop="shop"
-                            :vendor="vendor"
-                            :vendor-product="vendorProduct"
-                            light
-                            @onDelete="
-                              (id) => {
-                                DeleteItemByID(product.extra_pricings, id);
-                                forceupdate();
-                              }
-                            "
-                            @select="showEditExtraPricing(extra_price)"
-                          />
-                        </tbody>
-                      </v-table>
-                      <p v-else class="b-product-vendor-editor__hint">
-                        {{ $t("vendor_product_editor.noTiers") }}
-                      </p>
-
-                      <v-btn
-                        class="sd-modern-button sd-modern-button--inline b-product-vendor-editor__add-tier"
-                        color="primary"
-                        variant="text"
-                        :disabled="
-                          show_add_extra_price || extra_pricings?.length >= 10
-                        "
-                        @click="showAddExtraPrice"
-                      >
-                        <v-icon start aria-hidden="true">add</v-icon>
-                        {{ $t("vendor_product_editor.addTier") }}
-                      </v-btn>
+                        <!-- Quantity-tier changes persist independently of the ordinary offer draft. -->
+                        <b-product-extra-pricing-add
+                          v-if="selected_extra_price"
+                          v-model="show_add_extra_price"
+                          :all-extra-pricings="extra_pricings"
+                          :base-pricing="vendorProduct"
+                          :extra-pricing="selected_extra_price"
+                          :product="tierProduct"
+                          :shop="shop"
+                          :variant="vendorProduct.variant_id ? { id: vendorProduct.variant_id } : null"
+                          :vendor="vendor"
+                          :vendor-product="vendorProduct"
+                          :disabled="busy || busy_delete || tierActivity"
+                          modern
+                          workspace
+                          @activity="tierActivity = $event"
+                          @on-add="onSaveTier"
+                          @on-edit="onSaveTier"
+                        />
+                      </b-product-extra-pricing-list>
                     </v-expansion-panel-text>
                   </v-expansion-panel>
                 </v-expansion-panels>
-
-                <!-- Quantity-tier changes persist independently of the ordinary offer draft. -->
-                <b-product-extra-pricing-add
-                  v-if="selected_extra_price"
-                  v-model="show_add_extra_price"
-                  :all-extra-pricings="extra_pricings"
-                  :extra-pricing="selected_extra_price"
-                  :product="product"
-                  :shop="shop"
-                  :variant="variant_id ? { id: variant_id } : null"
-                  :vendor="vendor"
-                  :vendor-product="vendorProduct"
-                  light
-                  @onAdd="
-                    (val) => {
-                      AddOrUpdateItemByID(product.extra_pricings, val);
-                      forceupdate();
-                    }
-                  "
-                  @onEdit="
-                    (val) => AddOrUpdateItemByID(product.extra_pricings, val)
-                  "
-                />
               </template>
             </v-window-item>
 
@@ -985,13 +907,14 @@
         class="sd-modern-button"
         variant="outlined"
         prepend-icon="close"
-        :disabled="busy || busy_delete"
+        :disabled="busy || busy_delete || tierWorkspaceBusy"
         @click="requestClose"
         >{{ $t("global.actions.close") }}</v-btn
       >
       <v-btn
         v-if="tab !== 3 && vendorProduct"
         class="sd-modern-button sd-modern-button--primary"
+        :disabled="tierWorkspaceBusy"
         :loading="busy"
         color="primary"
         variant="flat"
@@ -1071,10 +994,8 @@ import UNumberInput from "../../../../ui/number/input/UNumberInput.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import USmartVerify from "../../../../ui/smart/verify/USmartVerify.vue";
 import USmartVariant from "../../../../ui/smart/variant/USmartVariant.vue";
-import ExtraPricingLevels from "../../../extra-pricing/ExtraPricingLevels.vue";
 import BProductExtraPricingAdd from "../../../product/extra-pricings/add/BProductExtraPricingAdd.vue";
-import BProductExtraPricingRow from "../../../product/extra-pricings/row/BProductExtraPricingRow.vue";
-import { standardDesignColor } from "@selldone/core-js/helper/color/ColorGenerator";
+import BProductExtraPricingList from "../../../product/extra-pricings/BProductExtraPricingList.vue";
 import { PriceHelper } from "@selldone/core-js/helper/price/PriceHelper.ts";
 import VPricingInput from "../../../../storefront/pricing/VPricingInput.vue";
 import { DateConverter } from "@selldone/core-js";
@@ -1090,9 +1011,8 @@ export default {
   inject: ["$product"],
   components: {
     ULoadingProgress,
-    BProductExtraPricingRow,
+    BProductExtraPricingList,
     BProductExtraPricingAdd,
-    ExtraPricingLevels,
     USmartVariant,
     USmartVerify,
     VPricingInput,
@@ -1172,6 +1092,7 @@ export default {
     //🌸 extra pricing 🌸
     show_add_extra_price: false,
     selected_extra_price: null,
+    tierActivity: false,
 
     random: 0, //Fix update issue!
 
@@ -1357,6 +1278,12 @@ export default {
     },
 
     // 🌸 extra pricing 🌸
+    tierWorkspaceBusy() {
+      return this.tierActivity || this.show_add_extra_price;
+    },
+    tierProduct() {
+      return { ...this.product, currency: this.vendorProduct?.currency || this.product.currency };
+    },
     extra_pricings() {
       const random = this.random; //Fix update issue!
       return this.product?.extra_pricings?.filter(
@@ -1414,6 +1341,7 @@ export default {
 
   methods: {
     selectSection(value) {
+      if (this.tierWorkspaceBusy) return;
       if (this.sections.some((section) => section.value === value))
         this.tab = value;
     },
@@ -1423,7 +1351,7 @@ export default {
       this.show_remove_confirmation = false;
     },
     requestClose() {
-      if (this.busy || this.busy_delete) return;
+      if (this.busy || this.busy_delete || this.tierWorkspaceBusy) return;
       this.resetRemoval();
       if (this.isDirty) this.show_discard_confirmation = true;
       else this.$emit("close");
@@ -1568,6 +1496,7 @@ export default {
     },
 
     updateVendor() {
+      if (this.tierWorkspaceBusy) return;
       this.busy = true;
 
       axios
@@ -1680,6 +1609,7 @@ export default {
 
     //━━━━━━━━━━━━━━━━━━━━━ 🌸 extra pricing 🌸 ━━━━━━━━━━━━━━━━━━━━━
     showAddExtraPrice() {
+      if (this.busy || this.busy_delete || this.tierWorkspaceBusy || this.extra_pricings?.length >= 10) return;
       const max_minimum_quantity = this.extra_pricings?.maxByKey("min");
       this.selected_extra_price = {
         min: (max_minimum_quantity?.min ? max_minimum_quantity.min : 1) * 10,
@@ -1695,18 +1625,25 @@ export default {
     },
 
     showEditExtraPricing(extra_price) {
+      if (this.busy || this.busy_delete || this.tierWorkspaceBusy) return;
       this.selected_extra_price = extra_price;
       this.show_add_extra_price = true;
+    },
+
+    onSaveTier(tier) {
+      this.product.extra_pricings ??= [];
+      this.AddOrUpdateItemByID(this.product.extra_pricings, tier);
+      this.forceupdate();
+    },
+
+    onDeleteTier(id) {
+      this.DeleteItemByID(this.product.extra_pricings, id);
+      this.forceupdate();
     },
 
     forceupdate() {
       this.random = Math.random();
     },
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    getColor(i) {
-      return standardDesignColor[i % standardDesignColor.length];
-    },
-
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     getVendorProductVariants() {
       this.added_variants_ids = [];
@@ -2073,26 +2010,6 @@ export default {
   &__tier-count {
     color: var(--sd-modern-muted);
     font-size: 13px;
-  }
-  &__tier-levels {
-    margin: 20px auto;
-    max-width: 280px;
-  }
-  &__tiers-table {
-    --sd-modern-table-font-size: 13px;
-    margin-block: 18px;
-  }
-  &__tiers-table :deep(.v-table__wrapper) {
-    overflow: auto;
-  }
-  &__tiers-table :deep(td) {
-    overflow-wrap: anywhere;
-  }
-  &__tiers-table :deep(.u--price .small) {
-    font-size: inherit !important;
-  }
-  &__add-tier {
-    margin-block-start: 20px;
   }
   &__presets {
     display: grid;

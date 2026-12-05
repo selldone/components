@@ -28,6 +28,7 @@ const files = {
   price: "./BProductEditPrice.vue",
   input: "../../../../ui/price/input/UPriceInput.vue",
   add: "../../extra-pricings/add/BProductExtraPricingAdd.vue",
+  list: "../../extra-pricings/BProductExtraPricingList.vue",
   row: "../../extra-pricings/row/BProductExtraPricingRow.vue",
   chart: "../../../extra-pricing/ExtraPricingLevels.vue",
   full: "../../add/full/BProductAddFull.vue",
@@ -41,6 +42,7 @@ function fixture(name = "price", { product = {}, ...overrides } = {}) {
     notices = [],
     confirmations = [];
   const timers = new Map();
+  const timeouts = new Map();
   let timerId = 0;
   const modules = {};
   const endpoint = (scope) =>
@@ -68,6 +70,12 @@ function fixture(name = "price", { product = {}, ...overrides } = {}) {
     console,
     setInterval(callback) { timers.set(++timerId, callback); return timerId; },
     clearInterval(id) { timers.delete(id); },
+    setTimeout(callback, delay) {
+      const id = ++timerId;
+      timeouts.set(id, { delay, fire() { timeouts.delete(id); callback(); } });
+      return id;
+    },
+    clearTimeout(id) { timeouts.delete(id); },
     axios: Object.fromEntries(
       ["post", "put", "delete"].map((method) => [method, request(method)]),
     ),
@@ -184,7 +192,7 @@ function fixture(name = "price", { product = {}, ...overrides } = {}) {
     PriceHelper = modules.price.PriceHelper;
   const state = {
     ...defaults,
-    ...component.data.call({ ...defaults, ...overrides }),
+    ...component.data?.call({ ...defaults, ...overrides }),
     modern: true,
     workspace: true,
     shop: { id: 42, currencies: ["USD", "EUR", "IRR", "KWD"] },
@@ -241,6 +249,7 @@ function fixture(name = "price", { product = {}, ...overrides } = {}) {
     context,
     modules,
     timers,
+    timeouts,
   };
 }
 
@@ -258,6 +267,8 @@ function renderedNodes(descriptor, state) {
       ...Vue,
       resolveComponent: (name) => ({ name }),
       resolveDirective: () => ({}),
+      resolveDynamicComponent: (name) => name,
+      renderSlot: (slots, name, props) => slots?.[name]?.(props),
       withDirectives: (node) => node,
     }),
   });
@@ -332,6 +343,83 @@ test("actual native PriceHelper preserves fixed discount, currency precision and
   assert.equal(state.product.currency, "EUR");
   assert.equal(state.savedPriceCurrency, "USD");
   assert.equal(state.workspaceTierProduct.currency, "USD");
+});
+
+test("the current unit price follows inclusive discount dates and native currency precision", () => {
+  const start = "2026-11-01T10:00:00Z";
+  const end = "2026-11-03T10:00:00Z";
+  const f = fixture("price", {
+    product: { currency: "KWD", price: 10.123, commission: 0.005, discount: 2.345, dis_start: start, dis_end: end },
+  });
+  const { state } = f;
+  for (const [time, status, expected] of [
+    [Date.parse(start) - 1, "scheduled", 10.128],
+    [Date.parse(start), "active", 7.783],
+    [Date.parse(end), "active", 7.783],
+    [Date.parse(end) + 1, "ended", 10.128],
+  ]) {
+    state.summaryNow = time;
+    assert.equal(state.discountPeriodStatus, status);
+    assert.equal(state.showCurrentUnitPrice, true);
+    assert.equal(state.currentUnitPrice, expected);
+    assert.equal(state.calculatePrice, 7.783, "configured after-discount price stays visible in every state");
+  }
+  assert.equal(state.formatWorkspaceAmount(state.currentUnitPrice), "10.128 KWD");
+  state.$vuetify.locale.isRtl = true;
+  assert.equal(state.formatWorkspaceAmount(state.currentUnitPrice), "۱۰٫۱۲۸ KWD");
+  assert.equal(state.currentUnitPrice, 10.128);
+
+  state.dis_start = start;
+  state.dis_end = null;
+  assert.equal(state.currentUnitPrice, 7.783);
+  state.dis_start = null;
+  state.dis_end = end;
+  assert.equal(state.currentUnitPrice, 10.128);
+  state.dis_end = null;
+  assert.equal(state.discountPeriodStatus, "unset");
+  assert.equal(state.currentUnitPrice, 7.783);
+  state.has_discount_period = false;
+  assert.equal(state.currentUnitPrice, 7.783);
+  state.discount = 0;
+  assert.equal(state.currentUnitPrice, 10.128);
+  assert.deepEqual(f.requests, []);
+});
+
+test("an invalid or non-unit draft never presents a current unit price", () => {
+  const f = fixture("price", { product: { price: 20, commission: 2, discount: 5 } });
+  const { state } = f;
+  for (const [key, values] of [["price", ["", -1, "not a price"]], ["commission", [-1, Infinity]], ["discount", [-1, 23]]]) {
+    const original = state[key];
+    for (const value of values) {
+      state[key] = value;
+      assert.equal(state.showCurrentUnitPrice, false);
+      assert.equal(state.currentUnitPrice, null);
+    }
+    state[key] = original;
+  }
+  state.has_discount_period = true;
+  state.dis_start = "malformed";
+  assert.equal(state.currentUnitPrice, null);
+  state.dis_start = "2026-11-03";
+  state.dis_end = "2026-11-01";
+  assert.equal(state.invalidWorkspaceDates, true);
+  assert.equal(state.currentUnitPrice, null);
+  state.has_discount_period = false;
+  state.pricing = "AGREEMENT";
+  assert.equal(state.currentUnitPrice, null);
+  state.pricing = "FIX";
+  state.isMarketplace = true;
+  assert.equal(state.currentUnitPrice, null);
+  state.isMarketplace = false;
+  state.product.type = "SUBSCRIPTION";
+  assert.equal(state.currentUnitPrice, null);
+
+  const variant = fixture("price", {
+    customObject: { currency: "USD", price: "25", commission: "0", discount: "5" },
+  }).state;
+  assert.equal(variant.showCurrentUnitPrice, true);
+  assert.equal(variant.currentUnitPrice, 20, "custom variant draft prices have fixed-unit meaning without a product pricing method");
+  assert.equal(variant.discount_percent, 20);
 });
 
 test("variant uses the shared product workspace controls with a local draft, fixed currency and scoped tiers", () => {
@@ -416,6 +504,8 @@ test("workspace money fields delegate localized parsing and precision to the rea
   assert.ok(
     controls.every((node) => node.props.currency === f.state.currencyObject),
   );
+  assert.ok(controls.every((node) => node.props.variant === "outlined"));
+  assert.ok(controls.every((node) => Object.hasOwn(node.props, "update-on-input")));
   const native = fixture("input", { modelValue: 0, currency: "USD" });
   native.state.model = "۱,۲۳۴.۵۶۷";
   native.state.updateNumberValue();
@@ -429,6 +519,17 @@ test("workspace money fields delegate localized parsing and precision to the rea
   native.state.model = "-3";
   native.state.updateNumberValue();
   assert.equal(native.state.numberValue, 0);
+
+  for (const updateOnInput of [true, false]) {
+    const native = fixture("input", { modelValue: 0, currency: "USD", updateOnInput });
+    const field = renderedNodes(native.descriptor, native.state).find((node) => node.type === "v-text-field");
+    const nativeInput = [].concat(field.props["onUpdate:modelValue"]);
+    for (const onInput of nativeInput) onInput("۱۵.۷۵");
+    assert.equal(native.state.model, "۱۵.۷۵");
+    assert.equal(native.state.numberValue, updateOnInput ? 15.75 : 0);
+    field.props.onKeyup();
+    assert.equal(native.state.numberValue, 15.75);
+  }
 });
 
 test("tuple dirty/discard restores only main settings and leaves independently updated tiers untouched", () => {
@@ -702,6 +803,7 @@ test("schedule clock follows the visible workspace and completes the exact end b
   assert.equal(f.state.summaryClockEnabled, false, "a nonmounted editor owns no clock");
   f.component.mounted.call(f.state);
   assert.equal(f.state.discountPeriodStatus, "active");
+  assert.equal(f.state.currentUnitPrice, 45.6);
   assert.equal(f.state.summaryClockEnabled, true, "one more tick is needed at an exact end timestamp");
   f.component.watch.summaryClockEnabled.call(f.state, true);
   assert.equal(f.timers.size, 1);
@@ -710,6 +812,7 @@ test("schedule clock follows the visible workspace and completes the exact end b
   f.context.__testNow = end + 1000;
   [...f.timers.values()][0]();
   assert.equal(f.state.discountPeriodStatus, "ended");
+  assert.equal(f.state.currentUnitPrice, 50.6);
   assert.equal(f.state.summarySchedule.percent, 100);
   assert.equal(f.state.summaryClockEnabled, false);
   f.component.watch.summaryClockEnabled.call(f.state, false);
@@ -726,6 +829,22 @@ test("schedule clock follows the visible workspace and completes the exact end b
   assert.equal(f.timers.size, 0);
   assert.equal(f.state.summaryTimer, null);
   assert.equal(f.requests.length, 0);
+});
+
+test("editing discount boundaries refreshes a stopped preview clock immediately", () => {
+  const f = fixture(), { state } = f;
+  const end = Date.parse("2026-11-02T12:00:00Z");
+  state.summaryNow = end - 1;
+  f.context.__testNow = end + 1;
+  vm.runInContext("Date.now = () => __testNow", f.context);
+  state.has_discount_period = true;
+  state.dis_end = new Date(end).toISOString();
+  assert.equal(state.discountPeriodStatus, "active");
+  state[f.component.watch.dis_end]();
+  assert.equal(state.summaryNow, end + 1);
+  assert.equal(state.discountPeriodStatus, "ended");
+  assert.equal(state.currentUnitPrice, 50.6);
+  assert.deepEqual(f.requests, []);
 });
 
 test("additional price cues appear only for configured commission or a nonblank label", () => {
@@ -785,7 +904,7 @@ test("product contexts retain native service methods, subscription plans and mar
     const nodes = renderedNodes(f.descriptor, f.state);
     const actions = nodes.filter((node) => node.type === "v-btn");
     const hasQuantity = nodes.some(
-      (node) => node.type === "extra-pricing-levels",
+      (node) => node.type === "b-product-extra-pricing-list",
     );
     assert.equal(hasQuantity, ["PHYSICAL", "VIRTUAL"].includes(type), type);
     assert.deepEqual(
@@ -798,13 +917,13 @@ test("product contexts retain native service methods, subscription plans and mar
     );
     assert.equal(
       actions.some((node) => node.props?.to?.name === "BPageShopFinanceTax"),
-      true,
+      false,
     );
   }
   const marketplace = fixture("price", { isMarketplace: true });
   const nodes = renderedNodes(marketplace.descriptor, marketplace.state);
   assert.equal(
-    nodes.some((node) => node.type === "extra-pricing-levels"),
+    nodes.some((node) => node.type === "b-product-extra-pricing-list"),
     false,
   );
   assert.equal(
@@ -813,8 +932,57 @@ test("product contexts retain native service methods, subscription plans and mar
   );
 });
 
+test("the shared tier list uses saved prices and compares increasing thresholds without changing source rows", () => {
+  const tiers = [
+    { id: 2, min: 50, price: 37, commission: 0, discount: 0 },
+    { id: 1, min: 10, price: 33, commission: 1, discount: 2, dis_end: "2026-02-01" },
+    { id: 3, min: 100, price: 0, commission: 0, discount: 0 },
+  ];
+  const basePricing = { price: 30, commission: 0, discount: 0, currency: "USD" };
+  const f = fixture("list", { tiers, basePricing });
+  const nodes = renderedNodes(f.descriptor, f.state);
+  const rows = nodes.filter(node => node.type === "b-product-extra-pricing-row");
+  assert.deepEqual(rows.map(row => row.props['extra-pricing'].id), [1, 2, 3]);
+  assert.deepEqual(tiers.map(tier => tier.id), [2, 1, 3]);
+  assert.equal(nodes.find(node => node.type === "u-price").props.amount, 30);
+  assert.deepEqual(rows.map(row => row.props.comparison.amount), [32, 37, 0]);
+  assert.deepEqual(rows.map(row => row.props.comparison.warning), [
+    "add_product.pricing.workspace.tier_higher_than_base",
+    "add_product.pricing.workspace.tier_higher_than_previous",
+    null,
+  ]);
+  assert.equal(rows[1].props.comparison.width, 100);
+  assert.equal(rows[2].props.comparison.width, 0);
+
+  const { comparison, 'extra-pricing': extraPricing } = rows[0].props;
+  const row = fixture("row", { extraPricing, comparison, $n: value => String(value) });
+  const cells = renderedNodes(row.descriptor, row.state);
+  assert.deepEqual(cells.filter(node => node.type === "u-price").map(node => node.props.amount), [33, 2, 32]);
+  assert.ok(cells.some(node => node.children === "add_product.pricing.workspace.tier_date_restricted"));
+  assert.equal(f.requests.length + row.requests.length, 0);
+
+  const editor = fixture("price", { product: { price: 30, discount: 0 } });
+  edit(editor.state, "price", 42);
+  const sharedList = renderedNodes(editor.descriptor, editor.state)
+    .find(node => node.type === "b-product-extra-pricing-list");
+  assert.equal(sharedList.props['base-pricing'].price, 30, "A selling-price draft does not change the tier list's base price");
+
+  const savedVariant = { id: 8, price: 25, currency: "USD" };
+  const instance = fixture("price", {
+    modern: false,
+    instanceMode: true,
+    instanceVariantId: 8,
+    instanceVariantPricing: true,
+    customObject: { ...savedVariant, variant_id: 8 },
+    variant: savedVariant,
+  });
+  const classicList = renderedNodes(instance.descriptor, instance.state)
+    .find(node => node.type === "b-product-extra-pricing-list");
+  assert.equal(classicList.props['base-pricing'], savedVariant);
+});
+
 test("Add tier uses the native full draft tuple while tier currency remains the saved product currency", () => {
-  const { state, modules } = fixture();
+  const { state, modules, descriptor } = fixture();
   edit(state, "price", 81);
   edit(state, "commission", 2);
   edit(state, "discount", 7);
@@ -827,6 +995,10 @@ test("Add tier uses the native full draft tuple while tier currency remains the 
   assert.equal(state.selected_extra_price.min, 100);
   assert.equal(state.workspaceTierProduct.currency, "USD");
   assert.equal(state.show_add_extra_price, true);
+  const tierEditor = renderedNodes(descriptor, state).find(node => node.type === "b-product-extra-pricing-add");
+  assert.equal(tierEditor.props["base-pricing"].price, 50.6);
+  assert.equal(tierEditor.props["base-pricing"].discount, 5);
+  assert.equal(tierEditor.props["base-pricing"].currency, "USD");
   const selected = state.selected_extra_price;
   state.show_add_extra_price = false;
   state.busy = true;
@@ -999,7 +1171,7 @@ test("vendor Price saves retain the native vendor endpoint and type-specific nex
   }
 });
 
-test("workspace tier dialog cancels locally and validates native thresholds without blocking a negative tier total", () => {
+test("workspace tier editor cancels locally and validates native thresholds without blocking a negative tier total", () => {
   const f = fixture("add", {
     extraPricing: { min: 20, price: 10, commission: 0, discount: 20 },
   });
@@ -1033,6 +1205,256 @@ test("workspace tier dialog cancels locally and validates native thresholds with
   assert.equal(f.state.validationError, null);
 });
 
+test("the quantity pricing ladder uses the saved variant base, active and ended prices, and a separate draft", () => {
+  const active = { dis_start: "2000-01-01T00:00:00Z", dis_end: "2098-01-01T00:00:00Z" };
+  const ended = { dis_start: "2000-01-01T00:00:00Z", dis_end: "2000-01-02T00:00:00Z" };
+  const tiers = [
+    { id: 62, min: 100, price: 0 },
+    { id: 55, min: 30, price: 21, commission: 1, discount: 4, ...active },
+    { id: 41, min: 10, price: 24, discount: 4, ...ended },
+  ];
+  const variant = { id: 9, pricing: true, price: 30.25, commission: 1.25, discount: 2, currency: "USD", ...active };
+  const price = fixture("price", { variant, customObject: variant, product: { unit: "kg" } });
+  edit(price.state, "price", 81);
+  price.state.showAddExtraPrice();
+  const editor = renderedNodes(price.descriptor, price.state).find(node => node.type === "b-product-extra-pricing-add");
+  assert.equal(editor.props.variant.id, 9);
+  const { state, descriptor, requests } = fixture("add", {
+    product: editor.props.product,
+    variant: editor.props.variant,
+    basePricing: editor.props["base-pricing"],
+    allExtraPricings: tiers,
+    extraPricing: tiers[1],
+  });
+  const nodes = () => renderedNodes(descriptor, state);
+  const ladder = () => nodes().find(node => node.type === "b-product-extra-pricing-ladder").props;
+  const series = () => plain(ladder()["saved-tiers"]).map(({ key, min, configured, effective, discountState }) =>
+    [key, min, configured, effective, discountState]);
+  const expected = [
+    ["base", 0, 29.5, 29.5, "active"],
+    ["41", 10, 20, 24, "ended"],
+    ["55", 30, 18, 18, "active"],
+    ["62", 100, 0, 0, null],
+  ];
+  assert.deepEqual(series(), expected);
+  assert.equal(ladder()["editing-key"], "55");
+  assert.equal(ladder().unit, "kg");
+  assert.equal(ladder().currency, "USD");
+
+  const minimum = nodes().find(node => node.type === "u-number-input");
+  const tierPrice = nodes().find(node => node.type === "u-price-input" && node.props.label.endsWith(".tier_price"));
+  assert.ok(Object.hasOwn(tierPrice.props, "update-on-input"));
+  minimum.props["onUpdate:modelValue"](25);
+  tierPrice.props["onUpdate:modelValue"](16.50);
+  assert.deepEqual(plain(ladder()["draft-tier"]), {
+    key: "draft", min: 25, configured: 13.5, effective: 13.5, discountState: "active",
+  });
+  minimum.props["onUpdate:modelValue"](10);
+  assert.equal(ladder()["draft-tier"], null, "Duplicate quantities cannot appear in the ladder");
+  minimum.props["onUpdate:modelValue"](25);
+  tierPrice.props["onUpdate:modelValue"](null);
+  assert.equal(ladder()["draft-tier"], null, "An incomplete price cannot appear as zero");
+  assert.deepEqual(series(), expected, "Draft edits do not change the saved comparison");
+  assert.equal(requests.length, 0);
+});
+
+test("dragging a quantity tier updates only the eligible draft until the tier is saved", async () => {
+  const tier = { id: 8, min: 20, price: 18, discount: 2 };
+  const tiers = [{ id: 6, min: 10, price: 22 }, tier, { id: 9, min: "25" }];
+  const f = fixture("add", { allExtraPricings: tiers, extraPricing: tier });
+  const { state, descriptor, requests, events } = f;
+  const nodes = () => renderedNodes(descriptor, state);
+  const ladder = () => nodes().find(node => node.type === "b-product-extra-pricing-ladder").props;
+  const move = ladder()["onUpdate:minimum"];
+  assert.deepEqual(plain(ladder()["reserved-minimums"]).sort((a, b) => a - b), [10, 25]);
+  assert.equal(ladder().disabled, false);
+
+  for (const invalid of [1, 21.5, NaN, 10, 25]) move(invalid);
+  assert.equal(state.clone_extra_pricing.min, 20);
+  state.disabled = true;
+  assert.equal(ladder().disabled, true);
+  move(26);
+  assert.equal(state.clone_extra_pricing.min, 20);
+  state.disabled = false;
+  state.clone_extra_pricing.price = null;
+  move(26);
+  assert.equal(state.clone_extra_pricing.min, 20);
+  state.clone_extra_pricing.price = 18;
+
+  move(26);
+  assert.equal(nodes().find(node => node.type === "u-number-input").props.modelValue, 26);
+  assert.equal(ladder()["draft-tier"].min, 26);
+  assert.equal(ladder()["saved-tiers"].find(point => point.key === "8").min, 20);
+  assert.equal(tier.min, 20);
+  assert.equal(requests.length, 0);
+
+  nodes().find(node => node.type === "v-btn" && node.props.onClick === state.saveTier).props.onClick();
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /PUT_PRODUCT_EDIT_EXTRA_PRICINGS\/42\/31\/8$/);
+  assert.equal(requests[0].payload.min, 26);
+  assert.equal(ladder().disabled, true);
+  move(27);
+  assert.equal(state.clone_extra_pricing.min, 26);
+  const saved = { ...tier, min: 26 };
+  requests[0].resolve({ extra_pricing: saved });
+  await setImmediate();
+  assert.deepEqual(events, [["onEdit", saved], ["update:modelValue", false]]);
+});
+
+test("the quantity pricing ladder refreshes at native discount boundaries and rejects reversed Laravel dates", () => {
+  const dis_start = { date: "2026-11-02T12:00:00Z" };
+  const dis_end = { date: "2026-11-02T12:00:02Z" };
+  const start = Date.parse(dis_start.date);
+  const end = Date.parse(dis_end.date);
+  const f = fixture("add", {
+    basePricing: { price: 30, discount: 5, dis_start, dis_end },
+    extraPricing: { min: 20, price: 25, discount: 2, dis_start, dis_end },
+  });
+  const { state, component, context, timeouts } = f;
+  context.__testNow = start;
+  vm.runInContext(`globalThis.Date = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [__testNow])); }
+    static now() { return __testNow; }
+  }`, context);
+
+  const preview = () => [state.ladderSavedTiers[0], state.ladderDraftTier]
+    .map(({ discountState, effective }) => [discountState, effective]);
+  const scheduleRefresh = () => component.watch.ladderBoundary.handler.call(state, state.ladderBoundary);
+  component.watch.modelValue.handler.call(state, true);
+  assert.deepEqual(preview(), [["scheduled", 30], ["scheduled", 25]]);
+  scheduleRefresh();
+  assert.equal(timeouts.size, 1);
+  assert.equal(timeouts.get(state.ladderClock).delay, 1);
+  context.__testNow = start + 1;
+  timeouts.get(state.ladderClock).fire();
+  assert.deepEqual(preview(), [["active", 25], ["active", 23]]);
+
+  scheduleRefresh();
+  assert.equal(timeouts.get(state.ladderClock).delay, end - start);
+  context.__testNow = end;
+  assert.deepEqual(preview(), [["active", 25], ["active", 23]]);
+  context.__testNow = end + 1;
+  timeouts.get(state.ladderClock).fire();
+  assert.deepEqual(preview(), [["ended", 30], ["ended", 25]]);
+  scheduleRefresh();
+  assert.equal(timeouts.size, 0);
+
+  state.clone_extra_pricing.dis_start = dis_end;
+  state.clone_extra_pricing.dis_end = dis_start;
+  assert.match(state.validationError, /tier_dates_invalid/);
+  assert.equal(state.ladderDraftTier, null);
+  state.saveTier();
+  assert.equal(f.requests.length, 0);
+});
+
+test("the native tier dialog uses the saved vendor currency and owns Enter without a nested form", async () => {
+  const f = fixture("add", {
+    vendorProduct: { id: 12, currency: "KWD", pricing: { commission: 16 } },
+    variant: { id: 9 },
+    basePricing: { price: 2.345, commission: 0.012, discount: 0.1, currency: "KWD" },
+    extraPricing: {
+      min: 20,
+      price: 99,
+      raw_price: 1.234,
+      commission: 0.012,
+      discount: 0.1,
+      dis_start: "2098-03-01T00:00:00Z",
+      dis_end: "2098-03-02T00:00:00Z",
+    },
+  });
+  const { state } = f;
+  assert.equal(state.currency, "KWD");
+  assert.equal(state.workspacePrice, 1.431);
+  assert.equal(state.configuredPrice, 1.343);
+  assert.notEqual(state.configuredPrice, state.calculatePrice);
+  const render = () => renderedNodes(f.descriptor, state);
+  const nodes = render();
+  const dialog = nodes.find(node => node.type === "v-dialog");
+  assert.ok(dialog, "Modern tiers use the native dialog");
+  assert.equal(dialog.props['model-value'], true);
+  assert.equal(dialog.props.persistent, false);
+  assert.equal(dialog.props['aria-label'], "add_product.pricing.workspace.tier_add_title");
+  assert.equal(nodes.some(node => node.type === "v-bottom-sheet"), false);
+  assert.equal(nodes.some(node => node.type === "form" || node.type === "VForm"), false);
+  assert.equal(nodes.some(node => node.type === "details" && node.props.open), true);
+  assert.equal(nodes.filter(node => node.type === "v-btn" && node.props.type === "button").length, 2);
+  const linkedPrice = nodes.find(node => node.type === "u-price-input" && node.props.label === "vendor_product_editor.base");
+  assert.ok(Object.hasOwn(linkedPrice.props, "disabled"));
+  assert.equal(linkedPrice.props.suffix, "KWD");
+  assert.equal(linkedPrice.props.decimal, 3);
+  const ladder = () => render().find(node => node.type === "b-product-extra-pricing-ladder").props;
+  assert.equal(ladder().currency, "KWD");
+  assert.deepEqual(plain(ladder()["saved-tiers"][0]), {
+    key: "base", min: 0, configured: 2.257, effective: 2.257, discountState: null,
+  });
+  const rawPrice = nodes.find(node => node.type === "u-price-input" && node.props.label === "vendor_product_editor.raw");
+  assert.ok(Object.hasOwn(rawPrice.props, "update-on-input"));
+  rawPrice.props["onUpdate:modelValue"](null);
+  assert.equal(ladder()["draft-tier"], null, "An incomplete raw vendor price cannot appear as zero");
+  rawPrice.props["onUpdate:modelValue"](1.237);
+  assert.deepEqual(plain(ladder()["draft-tier"]), {
+    key: "draft", min: 20, configured: 1.347, effective: 1.447, discountState: "scheduled",
+  });
+
+  const focusOrder = [];
+  state.$refs.tierFields = {
+    querySelector(selector) {
+      assert.equal(selector, "input:not(:disabled)");
+      return { focus: ({ preventScroll }) => focusOrder.push(["first field", preventScroll]) };
+    },
+  };
+  state.dialogActivator = {
+    isConnected: true,
+    disabled: false,
+    focus: ({ preventScroll }) => focusOrder.push(["activator", preventScroll]),
+  };
+  dialog.props.onAfterEnter();
+  assert.deepEqual(focusOrder, [["first field", true]]);
+
+  let prevented = 0, stopped = 0;
+  const handleEnter = nodes.find(node => node.props?.onKeydown).props.onKeydown;
+  const event = {
+    key: "Enter",
+    target: { tagName: "INPUT", readOnly: true },
+    preventDefault: () => { prevented++; },
+    stopPropagation: () => { stopped++; },
+  };
+  handleEnter(event);
+  assert.equal(f.requests.length, 0, "Enter in a readonly date control cannot save a tier");
+  handleEnter({ ...event, target: { tagName: "INPUT", readOnly: false } });
+  assert.deepEqual([prevented, stopped], [2, 2]);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].payload.price, 1.435);
+  assert.equal(f.requests[0].payload.raw_price, 1.237);
+  assert.equal(f.requests[0].payload.vendor_product_id, 12);
+  assert.equal(f.requests[0].payload.variant_id, 9);
+  assert.equal(f.requests[0].payload.dis_start, "2098-03-01T00:00:00Z");
+  const savingDialog = render().find(node => node.type === "v-dialog");
+  assert.equal(savingDialog.props.persistent, true);
+  savingDialog.props['onUpdate:modelValue'](false);
+  assert.deepEqual(f.events, []);
+  f.requests[0].resolve({ error: true, error_msg: "Fixture rejected" });
+  await setImmediate();
+  assert.equal(state.clone_extra_pricing.raw_price, 1.237);
+  assert.equal(f.events.length, 0);
+  const retryDialog = render().find(node => node.type === "v-dialog");
+  assert.equal(retryDialog.props['model-value'], true);
+  assert.equal(retryDialog.props.persistent, false);
+  retryDialog.props['onUpdate:modelValue'](false);
+  assert.deepEqual(f.events, [["update:modelValue", false]]);
+  assert.deepEqual(focusOrder, [["first field", true]], "Wait for the dialog's close transition before restoring focus");
+  state.modelValue = false;
+  retryDialog.props.onAfterLeave();
+  assert.deepEqual(focusOrder, [["first field", true], ["activator", true]]);
+});
+
+test("legacy tier editing keeps its native bottom sheet", () => {
+  const f = fixture("add", { workspace: false });
+  const nodes = renderedNodes(f.descriptor, f.state);
+  assert.equal(nodes.some(node => node.type === "v-dialog"), false);
+  assert.equal(nodes.find(node => node.type === "v-bottom-sheet").props['model-value'], true);
+});
+
 test("workspace Add/Edit tier saves only through its own native endpoint and keeps rejected drafts open", async () => {
   for (const editing of [false, true]) {
     const f = fixture("add", {
@@ -1046,6 +1468,11 @@ test("workspace Add/Edit tier saves only through its own native endpoint and kee
     });
     const save = () =>
       editing ? f.state.editExtraPricing() : f.state.addExtraPricing();
+    if (editing) {
+      const nodes = renderedNodes(f.descriptor, f.state);
+      const dialog = nodes.find(node => node.type === "v-dialog");
+      assert.equal(dialog.props['aria-label'], "add_product.pricing.workspace.tier_edit_title");
+    }
     save();
     assert.equal(f.state.busy, true);
     save();

@@ -644,6 +644,24 @@ test("Inventory requests and pending dialogs guard Finish and section navigation
   assert.equal(virtual.isStepMounted(11), false, "Unconverted inventory types retain active-only mounting in Edit");
 });
 
+test("Files for sale keeps the saved merchant file workspace mounted after its first visit", () => {
+  const editor = { modern: false, modernGeneral: true, type: "FILE", step: 7 };
+  const edit = fixture(editor);
+  assert.equal(edit.modernFileInventory, true);
+  assert.equal(edit.isStepMounted(11), false);
+  edit.visitedSteps.push(11);
+  assert.equal(edit.isStepMounted(11), true, "Changing editor steps must not abort the uploader");
+
+  for (const context of [
+    { created: false },
+    { shop: {} },
+    { modern: true, modernGeneral: false },
+    { $route: { params: { vendor_id: 16 }, matched: [{ meta: { vendor: true } }] } },
+  ]) {
+    assert.equal(fixture({ ...editor, ...context }).modernFileInventory, false);
+  }
+});
+
 test("Guided sections keep the correct workflow for all five product types", () => {
   for (const [type, expected] of Object.entries(expectedTabs)) {
     for (const created of [false, true]) {
@@ -964,6 +982,44 @@ test("Service configuration alone replaces Outputs naming and retains its editor
   assert.equal(legacy.tabs.find((tab) => tab?.value === 8).icon, "tune");
 });
 
+test("saved SERVICE Edit steps open the Inventory workspace without mounting duplicate editors", () => {
+  const events = [];
+  const service = fixture({ modern: false, modernGeneral: true, serviceInventoryExternal: true, type: "SERVICE",
+    step: 2, visitedSteps: [2, 8, 11], $emit: (...event) => events.push(event) });
+  assert.equal(service.isStepMounted(8), false);
+  assert.equal(service.isStepMounted(11), false);
+  service.goTo(8);
+  const menu = { value: "11" };
+  service.selectFlowStep({ target: menu });
+  assert.equal(menu.value, "2");
+  assert.equal(service.step, 2);
+  assert.deepEqual(events, [["open-service-inventory", "configuration"], ["open-service-inventory", "availability"]]);
+
+  service.setStepEditor({ hasUnsavedChanges: true }, 7);
+  assert.equal(service.hasPendingProductChanges, true, "retained inactive editor drafts still count");
+  service.busy = true;
+  service.goTo(11);
+  assert.equal(events.length, 2);
+  service.setStepEditor(null, 7);
+  assert.equal(service.hasPendingProductChanges, false);
+});
+
+test("saving the title of a saved service cannot replace settings from the inventory workspace", async () => {
+  const state = fixture({ modern: false, modernGeneral: true, serviceInventoryExternal: true, type: "SERVICE", step: 2 });
+  state.$product.outputs = { type: "BOOKING", disabled: [] };
+  let sent;
+  try {
+    productUpdate = (_url, payload) => {
+      sent = payload;
+      return Promise.resolve({ data: { error: true, error_msg: "fixture" } });
+    };
+    state.editProduct();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sent.title, state.$product.title);
+    assert.equal(Object.hasOwn(sent, "outputs"), false);
+  } finally { productUpdate = () => assert.fail("Unexpected product update"); }
+});
+
 test("Service validation guards both save launchers and successful product updates mark only the live editor saved", async () => {
   const tick = () => new Promise((resolve) => setImmediate(resolve));
   try {
@@ -1030,6 +1086,92 @@ test("Guided saves advance only after success and skip unavailable sections", ()
     assert.equal(typeof saved, "function");
     saved();
     assert.equal(state.step, destination, type);
+  }
+});
+
+test("Edit continues to the adjacent visible tab for every product type", async () => {
+  for (const type of Object.keys(productTypes)) {
+    for (const slots of [{ 'tax-lab': () => [] }, {}]) {
+      const state = fixture({ modern: false, modernGeneral: true, type, $slots: slots });
+      const continues = new Set([3, 4, 5, 6, 7, 9, 10]);
+      if (type === "VIRTUAL") continues.add(8);
+      const tabs = Array.from(state.navigationTabs, (tab) => tab.value);
+      for (const [index, current] of tabs.entries()) {
+        if (!continues.has(current)) continue;
+        let complete;
+        state.step = current;
+        state.setStepEditor({ saveChange(callback) { complete = callback; } }, current);
+        state.editProduct = (callback) => { complete = callback; };
+        // These child editors emit next directly after their own action succeeds.
+        if ([3, 4, 9].includes(current)) state.nextStep();
+        else await state.submitStep();
+        if (complete) {
+          assert.equal(state.step, current, "Keep the current editor until its save succeeds");
+          complete();
+        }
+        assert.equal(state.step, tabs[index + 1], `${type} edit after tab ${current}`);
+      }
+    }
+  }
+});
+
+test("Edit Price keeps its hash on failure and opens Tax after a successful retry", async () => {
+  const query = { source: "catalog" };
+  const routes = [];
+  const state = fixture({
+    modern: false, modernGeneral: true, replaceHashRoute: true, $slots: { 'tax-lab': () => [] },
+    $route: { hash: "#price", query, params: {}, matched: [] },
+    $router: { replace: (route) => routes.push(route) },
+  });
+  state.getRenderedOnGoogle = () => {};
+  component.created.call(state);
+  try {
+    productUpdate = () => Promise.resolve({ data: { error: true, error_msg: "Invalid price" } });
+    await state.submitStep();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state.step, state.TAB_PRICE);
+    assert.deepEqual(routes, []);
+
+    productUpdate = () => Promise.resolve({ data: { product: { id: 31, price: 24 } } });
+    await state.submitStep();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state.step, state.TAB_TAX);
+    component.watch.step.call(state, state.step);
+    assert.equal(routes.at(-1).hash, "#tax");
+    assert.equal(routes.at(-1).query, query);
+  } finally {
+    productUpdate = () => assert.fail("Unexpected product update");
+  }
+});
+
+test("Service Edit continues through the Inventory route after saving", async () => {
+  const views = [];
+  const state = fixture({
+    modern: false, modernGeneral: true, serviceInventoryExternal: true, type: "SERVICE", step: 7,
+    $emit(event, view) {
+      if (event === "open-service-inventory") {
+        assert.equal(state.flowBusy, false, "The route guard must see a settled save");
+        views.push(view);
+      }
+    },
+  });
+  state.getRenderedOnGoogle = () => {};
+  try {
+    productUpdate = () => Promise.resolve({ data: { product: { id: 31, price: 24 } } });
+    await state.nextStep();
+    assert.deepEqual(views, ["configuration"]);
+    assert.equal(state.step, state.TAB_PRICE);
+
+    state.step = 10;
+    let complete;
+    state.setStepEditor({ saveChange(callback) { complete = callback; } });
+    await state.submitStep();
+    assert.deepEqual(views, ["configuration"]);
+    complete();
+    assert.deepEqual(views, ["configuration", "availability"]);
+    assert.equal(state.step, 10);
+  } finally {
+    productUpdate = () => assert.fail("Unexpected product update");
   }
 });
 

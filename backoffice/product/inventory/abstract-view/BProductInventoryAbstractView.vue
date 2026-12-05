@@ -49,25 +49,20 @@
     extended
   >
     <header v-if="modern" class="sd-modern-header">
-      <div class="sd-modern-title">
-        <span class="sd-modern-icon sd-modern-icon--plain"
-          ><v-icon size="18" aria-hidden="true">inventory_2</v-icon></span
-        >
-        <div>
-          <h2 class="sd-modern-title-text">
-            {{
-              $t(
-                isSubscription
-                  ? "product_admin.dashboard.inventory.subscribers_title"
-                  : "product_admin.dashboard.inventory.title",
-              )
-            }}
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t("b_product_dashboard.analytics.inventory_subtitle") }}
-          </p>
-        </div>
-      </div>
+      <b-product-overview-title icon="archive">
+        <h2 class="sd-modern-title-text">
+          {{
+            $t(
+              isSubscription
+                ? "product_admin.dashboard.inventory.subscribers_title"
+                : "product_admin.dashboard.inventory.title",
+            )
+          }}
+        </h2>
+        <p class="sd-modern-subtitle">
+          {{ $t("b_product_dashboard.analytics.inventory_subtitle") }}
+        </p>
+      </b-product-overview-title>
       <v-btn
         :to="{ name: 'BPageProductInventory' }"
         variant="text"
@@ -162,6 +157,7 @@
 </template>
 
 <script lang="ts">
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import UChartFunnel from "../../../../ui/chart/funnel/UChartFunnel.vue";
@@ -171,7 +167,7 @@ export default {
   name: "BProductInventoryAbstractView",
   mixins: [DateMixin],
 
-  components: { UChartFunnel, SWidgetBox },
+  components: { BProductOverviewTitle, UChartFunnel, SWidgetBox },
   props: {
     modern: Boolean,
     product: {

@@ -43,6 +43,7 @@
               ? 'outlined'
               : 'underlined'
     "
+    @update:model-value="updateOnInput && updateNumberValue($event)"
     @blur="onBlur"
     @change="onChange"
     @focus="onFocus"
@@ -78,6 +79,7 @@ export default {
   emits: ["update:modelValue", "blur", "change", "enter", "click:clear"],
   props: {
     modelValue: null,
+    updateOnInput: Boolean,
     messages: {},
     errorMessages: null,
     allowNegative: {
@@ -200,13 +202,13 @@ export default {
       this.format();
     },
     onKeyUp() {
-      this.updateNumberValue();
+      if (!this.updateOnInput) this.updateNumberValue();
     },
     onChange() {
       this.$emit("change");
     },
-    updateNumberValue() {
-      let v = NumberHelper.toEnglishDigits(this.model);
+    updateNumberValue(value = this.model) {
+      let v = NumberHelper.toEnglishDigits(value);
       let parsed;
       v = v.replace(this.thousandsSeparatorRegex, "");
       if (this.decimalSeparator !== ".")

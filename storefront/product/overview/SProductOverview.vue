@@ -211,6 +211,7 @@
             <!-- ▁▁▁▁▁▁ 🞇 Service 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-service
               v-model:preferences="preferences"
+              @capacity-limit="serviceCapacityLimit = $event"
             ></s-product-section-service>
 
             <v-spacer></v-spacer>
@@ -218,7 +219,7 @@
             <!-- ▁▁▁▁▁▁ 🞇 Valuation 🞇 ▁▁▁▁▁▁ -->
 
             <s-product-section-valuation
-              v-if="preferences && preferences.valuation"
+              v-if="preferences?.valuation && !photoValuation"
               :correspondingBasketItem="corresponding_basket_item"
               :current-variant="current_variant"
               :preferences="preferences"
@@ -245,7 +246,17 @@
               :embed-mode="embedMode"
               :preferences="preferences"
               :selected-vendor-product="selected_vendor_product"
-            ></s-product-section-price>
+            >
+              <template v-if="photoValuation" #valuation="{ priceForPreferences }">
+                <s-product-section-valuation
+                  v-model:preferences="preferences"
+                  :current-variant="current_variant"
+                  :price-for-preferences="priceForPreferences"
+                  :price-currency="GetUserSelectedCurrency()?.code"
+                  photo-cards
+                />
+              </template>
+            </s-product-section-price>
 
             <!-- ▁▁▁▁▁▁ 🞇 Tax + Shipping 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-tax :selected-vendor-product="selected_vendor_product"></s-product-section-tax>
@@ -258,6 +269,8 @@
 
             <!-- ▁▁▁▁▁▁ 🞇 Extra Pricings 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-extra-pricings
+              :applied-tier-id="corresponding_basket_item?.extra_pricing_id ?? null"
+              :can-buy="canBuy"
               :current-variant="current_variant"
               :preferences="preferences"
               :quantity="corresponding_basket_item?.count"
@@ -282,6 +295,7 @@
             <!-- ▁▁▁▁▁▁ 🞇 Buy Button 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-buy-button
               ref="buy_section"
+              :service-capacity-limit="serviceCapacityLimit"
               :can-buy="canBuy"
               :current-variant="current_variant"
               :hss-sticky-but-button="hssStickyButButton"
@@ -385,6 +399,7 @@ import SShopBuyButton from "../button/SShopBuyButton.vue";
 import UPaymentStripeSplit from "../../../ui/payment/stripe/split/UPaymentStripeSplit.vue";
 import SProductSectionService from "../section/service/SProductSectionService.vue";
 import SProductSectionValuation from "../section/valuation/SProductSectionValuation.vue";
+import { withValuationDefaults } from "@selldone/components-vue/storefront/product/section/valuation/withValuationDefaults.ts";
 import SProductSectionExtraPricings from "../section/extra-pricing/SProductSectionExtraPricings.vue";
 import SProductSectionTax from "../section/tax/SProductSectionTax.vue";
 import SProductSectionBuyButton from "../section/buy-button/SProductSectionBuyButton.vue";
@@ -493,6 +508,7 @@ export default {
 
     // Service preferences:
     preferences: {},
+    serviceCapacityLimit: null,
 
     // Smart filter:
     selection_values: [],
@@ -501,6 +517,15 @@ export default {
   }),
 
   computed: {
+    photoValuation() {
+      return (
+        !this.embedMode &&
+        this.$product.type === ProductType.PHYSICAL.code &&
+        this.$product.price_input === "custom" &&
+        !!this.$product.valuation?.structure?.length &&
+        !!this.preferences?.valuation
+      );
+    },
     embed_product_link() {
       const link = ShopURLs.GetProductLink(this.shop, this.$product.id, this.$product.slug);
       const variant = this.current_variant;
@@ -611,9 +636,21 @@ export default {
     "$route.query.variant_id"() {
       this.applyQueryVariant();
     },
-    $product() {
-      this.resetToDefault(); // 🞇 Reset to default
-      this.init();
+    $product(product, previous) {
+      // The detail response replaces the preloaded product after the form is already interactive.
+      const formId = product?.valuation_id ?? product?.valuation?.id;
+      const keepDraft = this.photoValuation && previous?.price_input === "custom" &&
+        previous.type === ProductType.PHYSICAL.code && product.id === previous.id &&
+        (product.shop_id ?? this.shop?.id) === (previous.shop_id ?? this.shop?.id) &&
+        formId != null && formId === (previous.valuation_id ?? previous.valuation?.id) &&
+        (!previous.valuation?.updated_at || !product.valuation?.updated_at ||
+          previous.valuation.updated_at === product.valuation.updated_at);
+      if (!keepDraft) this.resetToDefault();
+      const refreshedVariant = keepDraft && this.current_variant && this.product_variants.find(
+        (variant) => variant.id === this.current_variant.id && variant.enable !== false &&
+          variant.enable !== 0 && (variant.product_id == null || variant.product_id === product.id),
+      );
+      this.init(refreshedVariant);
     },
     current_variant(variant) {
       // Not supported in dashboard!
@@ -671,12 +708,13 @@ export default {
       }
     },
 
-    init() {
+    init(refreshedVariant = null) {
       // ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ 🟣 Marketplace 🟣 ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
       this.assignVendor();
       // ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-      this.selectFirstVariant();
+      if (refreshedVariant) this.current_variant = refreshedVariant;
+      else this.selectFirstVariant();
 
       if (this.isService) {
         this.$nextTick(() => {
@@ -715,31 +753,7 @@ export default {
         let preferences = this.preferences;
         if (!preferences || Array.isArray(preferences)) preferences = {};
 
-        if (
-          !preferences.valuation ||
-          Array.isArray(preferences.valuation)
-        )
-          preferences.valuation = {};
-
-        const preferences_valuation = preferences.valuation;
-
-        // ▀▀▀▀▀▀▀▀▀ Set initial values by structure: ▀▀▀▀▀▀▀▀▀
-        if (this.structure) {
-          this.structure.forEach((row) => {
-            if (preferences_valuation[row.name] !== undefined) {
-              return; // Rerun if exist
-            }
-
-            if (row.type === "select") {
-              preferences_valuation[row.name] = /*row.selects[0]*/ null; // Prevent select unavailable items
-            } else if (row.type === "number") {
-              preferences_valuation[row.name] = row.default ? row.default : 0;
-            } else {
-              preferences_valuation[row.name] = row.default;
-            }
-          });
-        }
-        //▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+        preferences.valuation = withValuationDefaults(this.structure, preferences.valuation);
 
         this.preferences = preferences;
 

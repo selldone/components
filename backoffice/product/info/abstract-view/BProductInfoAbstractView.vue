@@ -16,13 +16,10 @@
   <div v-if="modern" class="b-product-info-refined text-start">
     <section class="sd-modern-widget b-product-info-refined__widget">
       <header class="sd-modern-header b-product-info-refined__header">
-        <div class="sd-modern-title">
-          <span class="sd-modern-icon sd-modern-icon--plain"><v-icon>inventory_2</v-icon></span>
-          <div>
-            <h2 class="sd-modern-title-text">{{ $t('b_product_dashboard.identity.info_title') }}</h2>
-            <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.info_subtitle') }}</p>
-          </div>
-        </div>
+        <b-product-overview-title icon="file-text">
+          <h2 class="sd-modern-title-text">{{ $t('b_product_dashboard.identity.info_title') }}</h2>
+          <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.info_subtitle') }}</p>
+        </b-product-overview-title>
         <div class="sd-modern-actions b-product-info-refined__utilities">
           <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.embed')" @click="showEmbedCode">
             <v-icon>code</v-icon>
@@ -115,20 +112,125 @@
 
     <slot name="before-variants" />
 
-    <section class="sd-modern-widget b-product-info-refined__widget">
+    <section
+      class="sd-modern-widget b-product-info-refined__widget"
+      :class="{ 'b-product-info-refined__download': showDownloadPricing }"
+    >
       <header class="sd-modern-header b-product-info-refined__header">
-        <div class="sd-modern-title">
-          <span class="sd-modern-icon sd-modern-icon--plain"><v-icon>{{ product.product_variants?.length ? 'view_in_ar' : 'sell' }}</v-icon></span>
-          <div>
-            <h2 class="sd-modern-title-text">{{ $t(product.product_variants?.length ? 'b_product_dashboard.identity.variants_title' : 'b_product_dashboard.identity.pricing_title') }}</h2>
-            <p class="sd-modern-subtitle">{{ product.product_variants?.length ? $t('b_product_dashboard.identity.variants_subtitle', { count: product.product_variants.length }) : $t('b_product_dashboard.identity.pricing_subtitle') }}</p>
-          </div>
-        </div>
-        <v-btn :to="{ name: IS_VENDOR_PANEL ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.identity.manage_inventory') }}</v-btn>
+        <b-product-overview-title :icon="showDownloadPricing ? 'file-down' : product.product_variants?.length ? 'boxes' : 'tag'">
+          <h2 class="sd-modern-title-text">{{ $t(showDownloadPricing ? 'b_product_dashboard.identity.downloadable_pricing_title' : product.product_variants?.length ? 'b_product_dashboard.identity.variants_title' : 'b_product_dashboard.identity.pricing_title') }}</h2>
+          <p class="sd-modern-subtitle">
+            {{ showDownloadPricing
+              ? $t('b_product_dashboard.identity.downloadable_pricing_subtitle')
+              : product.product_variants?.length
+                ? $t('b_product_dashboard.identity.variants_subtitle', { count: product.product_variants.length })
+                : $t('b_product_dashboard.identity.pricing_subtitle') }}
+          </p>
+        </b-product-overview-title>
+        <v-btn
+          :to="{ name: IS_VENDOR_PANEL ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory' }"
+          variant="text"
+          color="primary"
+          class="sd-modern-button sd-modern-button--small"
+          :append-icon="showDownloadPricing ? undefined : 'arrow_forward'"
+        >
+          <span v-if="showDownloadPricing" class="b-product-info-refined__download-action">
+            {{ $t('product_flow.file_errors.manage_files') }}
+            <arrow-right :size="16" :stroke-width="1.8" class="flip-image-rtl" aria-hidden="true" />
+          </span>
+          <template v-else>{{ $t('b_product_dashboard.identity.manage_inventory') }}</template>
+        </v-btn>
       </header>
       <template v-if="product.product_variants?.length">
         <s-country-select v-if="add_by_dropShipping" v-model="selected_shipping_country" :filter="shipping_countries" class="max-width-field mb-3" dense hide-details item-value="alpha2" solo />
         <b-product-variants-table modern :missed-variants="missed_variants" :product="product" :profit="add_by_dropShipping" :profit-function="profitCalculate" :shipping-cost="add_by_dropShipping && parent?.shipping ? parent.shipping[selected_shipping_country] : 0" :shop="shop" @select="(variant) => $router.push({ name: IS_VENDOR_PANEL ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory', query: { variant_id: variant.id } })" />
+      </template>
+      <template v-else-if="showDownloadPricing">
+        <div class="b-product-info-refined__download-body">
+          <div class="b-product-info-refined__download-pricing">
+            <h3>{{ $t('global.commons.customer_price') }}</h3>
+            <p class="b-product-info-refined__download-total">
+              <u-price :amount="priceProductByCurrency(shop, product, null, product.currency, null, product.valuation)" :currency="product.currency" />
+            </p>
+            <dl class="b-product-info-refined__download-costs">
+              <div>
+                <dt>{{ $t('b_product_dashboard.flow.overview.list_price') }}</dt>
+                <dd><u-price :amount="product.price" :currency="product.currency" /></dd>
+              </div>
+              <div>
+                <dt>{{ $t('global.commons.commission') }}</dt>
+                <dd><u-price :amount="product.commission" :currency="product.currency" /></dd>
+              </div>
+              <div>
+                <dt>{{ $t('global.commons.Discount') }}</dt>
+                <dd>
+                  <bdi v-if="downloadDiscountRate" class="b-product-info-refined__download-caption">{{ numeralFormat(downloadDiscountRate, '0.[0]%') }}</bdi>
+                  <u-price :amount="product.discount ? -product.discount : product.discount" :currency="product.currency" />
+                </dd>
+              </div>
+            </dl>
+            <template v-if="product.discount && (product.dis_start || product.dis_end)">
+              <p class="b-product-info-refined__download-caption b-product-info-refined__discount-dates">
+                <span v-if="product.dis_start">{{ $t('global.commons.start_date') }} <bdi>{{ getLocalDateString(product.dis_start) }}</bdi></span>
+                <span v-if="product.dis_end">{{ $t('global.commons.end_date') }} <bdi>{{ getLocalDateString(product.dis_end) }}</bdi></span>
+              </p>
+              <u-time-progress-bar :created-time="product.created_at" :start-time="product.dis_start" :end-time="product.dis_end" modern small />
+            </template>
+          </div>
+
+          <div class="b-product-info-refined__download-files">
+            <div class="b-product-info-refined__download-file-heading">
+              <h3>{{ $t('b_product_dashboard.identity.files_included') }}</h3>
+              <span v-if="downloadFiles?.count" class="b-product-info-refined__download-caption">
+                {{ $t('b_product_dashboard.identity.downloadable_file_count', downloadFiles.count) }}
+                <template v-if="downloadFiles.bytes !== null">
+                  <span aria-hidden="true"> · </span><bdi>{{ numeralFormat(downloadFiles.bytes, '0.[0] ib') }}</bdi>
+                </template>
+              </span>
+            </div>
+            <ul v-if="downloadFiles?.count" class="b-product-info-refined__download-formats" role="list">
+              <li v-for="[extension, count] in downloadFiles.formats" :key="extension">
+                <img :src="downloadFormatIcon(extension)" width="20" height="20" alt="" />
+                <bdi v-if="extension">{{ extension }}</bdi>
+                <span v-else>{{ $t('product_file.modern.unknown_format') }}</span>
+                <strong>
+                  <span aria-hidden="true">{{ numeralFormat(count, '0,0') }}</span>
+                  <span class="b-product-info-refined__download-sr-only">{{ $t('b_product_dashboard.identity.downloadable_file_count', count) }}</span>
+                </strong>
+              </li>
+            </ul>
+            <p v-else class="b-product-info-refined__download-empty">{{ downloadFiles ? $t('b_product_dashboard.identity.no_downloadable_files') : '—' }}</p>
+          </div>
+        </div>
+
+        <footer class="b-product-info-refined__download-footer">
+          <dl class="b-product-info-refined__download-identifiers">
+            <div>
+              <dt>SKU</dt>
+              <dd>
+                <button v-if="product.sku" :key="product.sku" v-copy="product.sku" type="button" :aria-label="`${$t('global.actions.copy')} SKU ${product.sku}`"><bdi>{{ product.sku }}</bdi></button>
+                <template v-else><span aria-hidden="true">—</span><span class="b-product-info-refined__download-sr-only">{{ $t('global.commons.not_set') }}</span></template>
+              </dd>
+            </div>
+            <div>
+              <dt>MPN</dt>
+              <dd>
+                <button v-if="product.mpn" :key="product.mpn" v-copy="product.mpn" type="button" :aria-label="`${$t('global.actions.copy')} MPN ${product.mpn}`"><bdi>{{ product.mpn }}</bdi></button>
+                <template v-else><span aria-hidden="true">—</span><span class="b-product-info-refined__download-sr-only">{{ $t('global.commons.not_set') }}</span></template>
+              </dd>
+            </div>
+          </dl>
+          <div class="b-product-info-refined__utilities">
+            <v-btn :disabled="!product.sku" icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.sku_barcode')" @click.stop="showBarcode(false, false)">
+              <barcode :size="16" :stroke-width="1.8" aria-hidden="true" />
+              <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.sku_barcode') }}</v-tooltip>
+            </v-btn>
+            <v-btn :disabled="!product.sku" icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.sku_qr')" @click.stop="showBarcode(true, false)">
+              <qr-code :size="16" :stroke-width="1.8" aria-hidden="true" />
+              <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.sku_qr') }}</v-tooltip>
+            </v-btn>
+          </div>
+        </footer>
       </template>
       <v-table v-else class="sd-modern-table b-product-info-refined__pricing" density="compact">
         <thead><tr><th>{{ $t('global.commons.Price') }}</th><th>{{ $t('global.commons.commission') }}</th><th>{{ $t('global.commons.Discount') }}</th><th>{{ $t('global.commons.customer_price') }}</th><th>{{ $t('global.commons.In_Stock') }}</th><th>SKU / MPN</th><th>{{ $t('global.commons.actions') }}</th></tr></thead>
@@ -137,7 +239,7 @@
           <td :data-label="$t('global.commons.commission')"><u-price :amount="product.commission" :currency="product.currency" /></td>
           <td :data-label="$t('global.commons.Discount')"><u-price :amount="product.discount" :currency="product.currency" /><u-chip-discount :percent="(100 * product.discount) / (product.price + product.commission)" class="ms-2" size="small" :start="product.dis_start" :end="product.dis_end" /><u-time-progress-bar :created-time="product.created_at" :end-time="product.dis_end" :start-time="product.dis_start" small /></td>
           <td :data-label="$t('global.commons.customer_price')"><u-price :amount="priceProductByCurrency(shop, product, null, product.currency, null, product.valuation)" :currency="product.currency" /></td>
-          <td :data-label="$t('global.commons.In_Stock')"><span v-if="isPhysical || isVirtual || isService">{{ numeralFormat(product.quantity, '0.[0] a') }}</span><s-files-group v-else-if="isFile" :files="product.files" /><span v-else>—</span></td>
+          <td :data-label="$t('global.commons.In_Stock')"><span v-if="isPhysical || isVirtual || isService">{{ numeralFormat(product.quantity, '0.[0] a') }}</span><span v-else>—</span></td>
           <td data-label="SKU / MPN"><div v-if="product.sku">SKU: <span v-copy @click.stop>{{ product.sku }}</span></div><div v-if="product.mpn">MPN: <span v-copy @click.stop>{{ product.mpn }}</span></div></td>
           <td :data-label="$t('global.commons.actions')"><div class="b-product-info-refined__utilities">
             <v-btn :disabled="!product.sku" icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.sku_barcode')" @click.stop="showBarcode(false, false)"><v-icon>fa:fas fa-barcode</v-icon><v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.sku_barcode') }}</v-tooltip></v-btn>
@@ -803,6 +905,7 @@
 
 <script lang="ts">
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import UTimeProgressBar from "../../../../ui/time/progress-bar/UTimeProgressBar.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import BProductVariantsTable from "../../variants/table/BProductVariantsTable.vue";
@@ -822,12 +925,18 @@ import UChipDiscount from "@selldone/components-vue/ui/chip/discount/UChipDiscou
 import { defineAsyncComponent } from "vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
+import { ArrowRight, Barcode, QrCode } from "@lucide/vue";
+import { FileHelper } from "@selldone/core-js/utils";
 
 export default {
   name: "BProductInfoAbstractView",
   mixins: [DateMixin, ProductMixin],
 
   components: {
+    ArrowRight,
+    Barcode,
+    BProductOverviewTitle,
+    QrCode,
     UChipDiscount,
     UAvatarFolder,
     BProductBreadcrumbs,
@@ -924,6 +1033,35 @@ export default {
     isFile() {
       return this.product && this.product.type === ProductType.FILE.code;
     },
+    showDownloadPricing() {
+      return this.isFile && !this.product.product_variants?.length;
+    },
+    downloadDiscountRate() {
+      const base = Number(this.product.price) + Number(this.product.commission ?? 0);
+      const rate = Number(this.product.discount) / base;
+      return base > 0 && Number.isFinite(rate) && rate > 0 ? rate : 0;
+    },
+    downloadFiles() {
+      if (!Array.isArray(this.product.files)) return null;
+
+      const formats = new Map<string, number>();
+      let count = 0;
+      let bytes: number | null = 0;
+      for (const file of this.product.files) {
+        if (!file || file.uploading) continue;
+
+        const name = typeof file.name === "string" ? file.name : "";
+        const dot = name.lastIndexOf(".");
+        const extension = dot > 0 ? name.slice(dot + 1).toUpperCase() : "";
+        formats.set(extension, (formats.get(extension) ?? 0) + 1);
+        count++;
+        bytes = bytes !== null && Number.isSafeInteger(file.size) && file.size >= 0
+          ? bytes + file.size
+          : null;
+      }
+
+      return { count, bytes, formats: [...formats].sort((a, b) => b[1] - a[1]) };
+    },
     isService() {
       return this.product && this.product.type === ProductType.SERVICE.code;
     },
@@ -959,6 +1097,9 @@ export default {
       : null;
   },
   methods: {
+    downloadFormatIcon(extension: string) {
+      return FileHelper.GetFileExtensionImage(extension.toLowerCase());
+    },
     showBarcode(barcode2d, link_mode) {
       this.barcode2d = barcode2d;
       this.show_barcode = true;
@@ -1086,27 +1227,7 @@ export default {
   }
 
   .sd-modern-title {
-    gap: 10px;
     flex: 1 1 220px;
-  }
-
-  .sd-modern-title-text {
-    font-size: 16px;
-    font-weight: 500;
-    line-height: 24px;
-  }
-
-  .sd-modern-subtitle {
-    margin-block-start: 3px;
-    font-size: 12px;
-    line-height: 19px;
-  }
-
-  .sd-modern-icon--plain {
-    width: 18px;
-    height: 22px;
-    flex-basis: 18px;
-    :deep(.v-icon) { font-size: 16px; }
   }
 
   &__utilities {
@@ -1201,6 +1322,142 @@ export default {
   &__tags .sd-modern-tag { max-width: 100%; overflow-wrap: anywhere; }
   &__pricing { font-size: 12px; }
   &__pricing :deep(td) { overflow-wrap: anywhere; }
+}
+
+.b-product-info-refined__download {
+  container: product-download-pricing / inline-size;
+
+  .b-product-info-refined__header { align-items: center; }
+
+  &-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding-block-end: 2px;
+    border-block-end: 1px solid currentColor;
+    font-size: var(--sd-modern-font-small);
+    svg { flex: none; }
+  }
+
+  &-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-block: 1px solid var(--sd-modern-border);
+  }
+
+  &-pricing, &-files {
+    min-width: 0;
+    padding-block: 19px 16px;
+
+    h3 { margin: 0; font-size: var(--sd-modern-font-body); font-weight: 650; line-height: 1.4; }
+  }
+
+  &-pricing { padding-inline-end: 24px; }
+  &-files { padding-inline-start: 24px; border-inline-start: 1px solid var(--sd-modern-border); }
+
+  &-total {
+    margin: 4px 0 11px;
+    font-size: 36px;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+
+    :deep(.u--price) { font-weight: 650; letter-spacing: -.025em; }
+    :deep(.cur-name) { color: var(--sd-modern-muted); font-size: 14px !important; font-weight: 400; letter-spacing: normal; }
+  }
+
+  &-costs, &-identifiers {
+    margin: 0;
+
+    dt { color: var(--sd-modern-muted); }
+    dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+  }
+
+  &-costs {
+    > div {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 4px 12px;
+      padding-block: 8px;
+      border-block-end: 1px solid var(--sd-modern-border);
+    }
+
+    > div:last-child { border-block-end: 0; }
+    dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 3px 8px; }
+    :deep(.u--price) { text-align: end; font-variant-numeric: tabular-nums; }
+    :deep(.cur-name) { color: var(--sd-modern-muted); font-size: 12px !important; font-weight: 400; }
+  }
+
+  &-caption {
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &-file-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 10px; }
+
+  &-formats {
+    margin: 9px 0 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      min-height: 34px;
+      align-items: center;
+      gap: 10px;
+      padding-block: 5px;
+      border-block-end: 1px solid var(--sd-modern-border);
+      overflow-wrap: anywhere;
+    }
+
+    li:last-child { border-block-end: 0; }
+    img { object-fit: contain; }
+    strong { font-size: var(--sd-modern-font-small); font-weight: 600; font-variant-numeric: tabular-nums; }
+  }
+
+  &-empty { margin: 12px 0 0; color: var(--sd-modern-muted); }
+  &-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  &-footer, &-identifiers, &-identifiers > div { display: flex; flex-wrap: wrap; align-items: center; }
+  &-footer { justify-content: space-between; gap: 8px 16px; padding-block-start: 12px; }
+  &-identifiers { min-width: 0; gap: 4px 22px; font-size: 12px; }
+  &-identifiers > div { min-width: 0; gap: 4px 8px; }
+  &-identifiers dt { font-weight: 600; }
+  &-identifiers button { color: inherit; text-align: start; }
+}
+
+@media (max-width: 799px), (pointer: coarse) {
+  .b-product-info-refined__download-identifiers button { min-height: 44px; }
+}
+
+.b-product-info-refined__discount-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 2px 0 0;
+}
+
+@container product-download-pricing (max-width: 520px) {
+  .b-product-info-refined__download .b-product-info-refined__header .sd-modern-title { flex-basis: 210px; }
+  .b-product-info-refined__download-body { grid-template-columns: minmax(0, 1fr); }
+  .b-product-info-refined__download-pricing { padding-inline-end: 0; }
+  .b-product-info-refined__download-files {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+  .b-product-info-refined__download-total { font-size: 32px; }
 }
 
 @media (max-width: 850px) {

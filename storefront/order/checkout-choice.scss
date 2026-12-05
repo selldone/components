@@ -1,0 +1,71 @@
+// Single-choice controls in the storefront checkout receipt.
+.s-checkout-choice-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--receipt-line, light-dark(#d5dcd8, #554f59));
+  border-radius: 12px;
+}
+
+.s-checkout-choice {
+  --choice-ink: var(--receipt-ink, light-dark(#222525, #fffafd));
+  --choice-line: var(--receipt-line, light-dark(#d5dcd8, #554f59));
+  --choice-edge: var(--receipt-border, light-dark(#b6c8bf, #857e89));
+  --choice-accent: var(--receipt-mint, light-dark(#146c54, #99d8bd));
+  --choice-field: light-dark(#fff, color-mix(in srgb, var(--receipt-paper, #252029), white 5%));
+  --choice-surface: var(--choice-field);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 7px 10px;
+  border: 1px solid var(--choice-line);
+  border-radius: 8px;
+  background-color: var(--choice-surface);
+  color: var(--choice-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  > svg { flex: none; }
+  &::after {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 14px;
+    block-size: 14px;
+    margin-inline-start: auto;
+    border: 1.5px solid var(--choice-edge);
+    border-radius: 50%;
+  }
+  &:is([aria-checked="true"], [aria-pressed="true"], :has(> input:checked)) {
+    --choice-surface: var(--receipt-inset, light-dark(#edf5f0, #323d39));
+    background-color: var(--choice-surface);
+    border-color: var(--choice-accent);
+    color: var(--choice-accent);
+    box-shadow: 0 2px 4px -1px light-dark(rgb(27 55 42 / 20%), rgb(0 0 0 / 42%));
+    &::after { border: 4px solid var(--choice-accent); background: var(--choice-field); }
+  }
+  &:focus-visible, &:has(> input:focus-visible) {
+    outline: 2px solid var(--choice-accent);
+    outline-offset: 2px;
+  }
+}
+
+// Keep the smart select's keyboard controls, artwork, rate and description slots.
+.s-checkout-methods {
+  .border-between-vertical {
+    --round: 8px;
+    display: grid;
+    gap: 6px;
+  }
+  [role="radio"] .mnh { min-block-size: 0; min-height: 0; min-inline-size: 0; flex: 1; }
+  [role="radio"] .s--smart-select__marker { display: none; }
+}

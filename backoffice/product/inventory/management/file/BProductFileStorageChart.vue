@@ -4,39 +4,62 @@
       {{ $t("product_file.modern.product_storage") }}.
       {{ $t("product_file.modern.product_storage_help") }}
     </figcaption>
-    <u-chart-donut-leader
-      v-if="slices.length"
-      class="b-product-file-storage__chart"
-      :slices="slices"
-      :labels="slices.length"
-      :min-label-share="0"
-      :format="formatBytes"
-      :aria-label="`${$t('product_file.modern.product_storage')}: ${formatBytes(total)}. ${$t('product_file.modern.product_storage_help')}`"
-    >
-      <template #tooltip="{ slice }">
-        <div class="b-product-file-storage-tooltip text-start">
-          <div class="b-product-file-storage-tooltip__title">
-            <strong
-              ><bdi>{{ slice.label }}</bdi></strong
-            >
-            <span dir="ltr">{{ formatBytes(slice.value) }}</span>
-          </div>
-          <ul>
-            <li v-for="member in slice.members.slice(0, 5)" :key="member.key">
-              <bdi>{{ member.label }}</bdi>
-              <span dir="ltr">{{ formatBytes(member.value) }}</span>
-            </li>
-          </ul>
-          <p v-if="slice.members.length > 5">
-            {{
-              $t("product_file.modern.more_files", {
-                count: slice.members.length - 5,
-              })
-            }}
-          </p>
-        </div>
-      </template>
-    </u-chart-donut-leader>
+    <template v-if="slices.length">
+      <p class="b-product-file-storage__total">
+        <bdi dir="ltr">{{ totalParts.amount }} <span>{{ totalParts.unit }}</span></bdi>
+      </p>
+      <ul class="b-product-file-storage__formats">
+        <li v-for="slice in slices" :key="slice.key" class="b-product-file-storage__format">
+          <v-tooltip
+            :model-value="tooltipKey === slice.key"
+            :open-on-focus="true"
+            :open-on-click="false"
+            interactive
+            location="top"
+            content-class="sd-modern-tooltip text-start"
+            @update:model-value="setTooltip(slice.key, $event)"
+          >
+            <template #activator="{ props }">
+              <button
+                v-bind="props"
+                type="button"
+                class="b-product-file-storage__row"
+                @click="setTooltip(slice.key, true)"
+                @keydown.esc.stop="setTooltip(slice.key, false)"
+              >
+                <bdi class="b-product-file-storage__label">{{ slice.label }}</bdi>
+                <span class="b-product-file-storage__track" aria-hidden="true">
+                  <span
+                    class="b-product-file-storage__fill"
+                    :style="{ inlineSize: `${(slice.value / total) * 100}%`, backgroundColor: slice.color }"
+                  />
+                </span>
+                <bdi class="b-product-file-storage__value" dir="ltr">{{ formatBytes(slice.value) }}</bdi>
+              </button>
+            </template>
+            <div class="b-product-file-storage-tooltip text-start">
+              <div class="b-product-file-storage-tooltip__title">
+                <strong><bdi>{{ slice.label }}</bdi></strong>
+                <span dir="ltr">{{ formatBytes(slice.value) }}</span>
+              </div>
+              <ul>
+                <li v-for="member in slice.members.slice(0, 5)" :key="member.key">
+                  <bdi>{{ member.label }}</bdi>
+                  <span dir="ltr">{{ formatBytes(member.value) }}</span>
+                </li>
+              </ul>
+              <p v-if="slice.members.length > 5">
+                {{
+                  $t("product_file.modern.more_files", {
+                    count: slice.members.length - 5,
+                  })
+                }}
+              </p>
+            </div>
+          </v-tooltip>
+        </li>
+      </ul>
+    </template>
     <p v-else class="b-product-file-storage__empty">
       {{ $t("product_file.modern.no_stored_files") }}
     </p>
@@ -45,7 +68,6 @@
 
 <script lang="ts">
 import numeral from "numeral";
-import UChartDonutLeader from "../../../../../ui/chart/donut-leader/UChartDonutLeader.vue";
 import {
   PALETTE,
   REST_COLOR,
@@ -53,10 +75,10 @@ import {
 
 export default {
   name: "BProductFileStorageChart",
-  components: { UChartDonutLeader },
   props: {
     files: { type: Array, required: true },
   },
+  data: () => ({ tooltipKey: null as string | null }),
   computed: {
     storedFiles() {
       return this.files
@@ -72,6 +94,10 @@ export default {
     },
     total() {
       return this.storedFiles.reduce((sum, file) => sum + file.value, 0);
+    },
+    totalParts() {
+      const [amount, unit] = this.formatBytes(this.total).split(" ");
+      return { amount, unit };
     },
     formatGroups() {
       const groups = new Map();
@@ -121,6 +147,10 @@ export default {
     },
   },
   methods: {
+    setTooltip(key: string, open: boolean) {
+      if (open) this.tooltipKey = key;
+      else if (this.tooltipKey === key) this.tooltipKey = null;
+    },
     formatBytes(value) {
       return numeral(value).format("0.[0] ib");
     },
@@ -130,7 +160,6 @@ export default {
 
 <style scoped lang="scss">
 .b-product-file-storage {
-  container: product-file-storage / inline-size;
   position: relative;
   min-width: 0;
   margin: 0;
@@ -152,22 +181,79 @@ export default {
     font-size: 12px;
     line-height: 19px;
   }
-  &__chart {
-    width: 100%;
-    height: 140px;
-    max-width: 100%;
+  &__total {
+    margin: 10px 0 5px;
+    font-size: 27px;
+    font-weight: 600;
+    line-height: 34px;
+    letter-spacing: -.65px;
+    font-variant-numeric: tabular-nums;
   }
-  // Keep callouts at least 11px when the compact SVG scales to 250px wide.
-  &__chart :deep(.b-donut__label) {
-    font-size: 16px;
-  }
-  &__chart :deep(.b-donut__value) {
+  &__total span {
+    color: var(--sd-modern-muted);
     font-size: 15px;
-  }
-  &__chart :deep(.b-donut__total) {
-    font-size: 17px;
     font-weight: 500;
+    letter-spacing: 0;
   }
+  &__formats {
+    display: grid;
+    grid-template-columns: minmax(36px, 1fr) minmax(18px, 2fr) max-content;
+    column-gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  &__format,
+  &__row {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+  }
+  &__row {
+    min-block-size: 24px;
+    align-items: center;
+    padding: 2px 0;
+    border: 0;
+    border-radius: 6px;
+    color: inherit;
+    background: transparent;
+    font: inherit;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: start;
+  }
+  &__row:focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: 2px;
+  }
+  &__label {
+    overflow-wrap: anywhere;
+  }
+  &__value {
+    justify-self: end;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  &__track,
+  &__fill {
+    display: block;
+    block-size: 5px;
+    border-radius: 3px;
+  }
+  &__track {
+    background: var(--sd-modern-inset);
+  }
+  &__fill {
+    min-inline-size: 1px;
+  }
+  @media (max-width: 645px), (pointer: coarse) {
+    &__row {
+      min-block-size: 44px;
+    }
+  }
+}
+.smart-invert .b-product-file-storage__fill {
+  filter: invert(1);
 }
 .b-product-file-storage-tooltip {
   max-block-size: 220px;
@@ -211,11 +297,6 @@ export default {
   p {
     margin: 9px 0 0;
     color: var(--sd-modern-muted);
-  }
-}
-@container product-file-storage (max-width: 279px) {
-  .b-product-file-storage__chart :deep(.b-donut__value) {
-    font-size: 16px;
   }
 }
 </style>

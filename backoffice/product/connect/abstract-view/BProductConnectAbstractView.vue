@@ -19,7 +19,12 @@
     :icon="modern ? undefined : 'hub'"
     :class="modern ? 'sd-modern-widget b-product-connect-refined text-start' : undefined"
   >
-    <header v-if="modern" class="sd-modern-header"><div class="sd-modern-title"><span class="sd-modern-icon sd-modern-icon--plain"><v-icon>hub</v-icon></span><div><h2 class="sd-modern-title-text">Connect OS</h2><p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.connect_subtitle') }}</p></div></div></header>
+    <header v-if="modern" class="sd-modern-header">
+      <b-product-overview-title icon="cable">
+        <h2 class="sd-modern-title-text">Connect OS</h2>
+        <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.connect_subtitle') }}</p>
+      </b-product-overview-title>
+    </header>
     <div class="d-flex align-center py-1">
       <router-link
         :to="IS_VENDOR_PANEL ? undefined : { name: 'BPageShopChannelConnect' }"
@@ -94,6 +99,7 @@
 </template>
 <script lang="ts">
 import { defineComponent } from "vue";
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import UAvatarFolder from "@selldone/components-vue/ui/avatar/folder/UAvatarFolder.vue";
 import { Connect } from "@selldone/core-js/models";
@@ -103,7 +109,7 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 export default defineComponent({
   name: "BProductConnectAbstractView",
   mixins: [],
-  components: { UAvatarFolder, SWidgetBox },
+  components: { UAvatarFolder, SWidgetBox, BProductOverviewTitle },
   inject: ["$shop"],
   props: {
     modern: Boolean,
@@ -172,10 +178,6 @@ export default defineComponent({
   padding: 22px;
   border-radius: 15px;
   .sd-modern-header { align-items: flex-start; margin-block-end: 18px; }
-  .sd-modern-title { gap: 10px; }
-  .sd-modern-title-text { font-size: 16px; font-weight: 500; line-height: 24px; }
-  .sd-modern-subtitle { font-size: 12px; line-height: 19px; margin-block-start: 3px; }
-  .sd-modern-icon--plain { width: 18px; height: 22px; flex-basis: 18px; :deep(.v-icon) { font-size: 16px; } }
   .body-title { font-size: 14px; font-weight: 500; line-height: 22px; }
   .small { font-size: 12px; line-height: 19px; }
   :deep(.v-row) { gap: 8px 4px; }

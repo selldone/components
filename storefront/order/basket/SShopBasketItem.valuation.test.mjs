@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { compileTemplate, parse } from "@vue/compiler-sfc";
+import { nextTick, shallowRef, watch } from "vue";
 import ts from "typescript";
 
 const ProductType = Object.fromEntries(
@@ -10,13 +11,22 @@ const ProductType = Object.fromEntries(
 );
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function loadModule(source, context = {}) {
+function loadModule(source, context = {}, allExports = false) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { esModuleInterop: false, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
     exports,
     require(name) {
+      if (name.endsWith("/number/NumberHelper")) return loadModule(
+        readFileSync(new URL(import.meta.resolve("@selldone/core-js/helper/number/NumberHelper.ts")), "utf8"), {}, true,
+      );
+      if (name.endsWith("/service-appointment")) return loadModule(
+        readFileSync(new URL("../../product/service/service-appointment.ts", import.meta.url), "utf8"), {}, true,
+      );
+      if (name.endsWith("/withValuationDefaults.ts")) return loadModule(
+        readFileSync(new URL("../../product/section/valuation/withValuationDefaults.ts", import.meta.url), "utf8"), {}, true,
+      );
       if (name.includes("ProductType")) return { ProductType };
       if (name.includes("ShopOptionsHelper")) return { ShopOptionsHelper: { HasGuestCheckout: () => true } };
       if (name === "lodash-es") return { debounce: (method) => method, delay: () => {} };
@@ -25,7 +35,7 @@ function loadModule(source, context = {}) {
     },
     ...context,
   });
-  return exports.default;
+  return allExports ? exports : exports.default;
 }
 
 function component(path, context = {}) {
@@ -37,6 +47,75 @@ function component(path, context = {}) {
 
 const structure = [{ name: "sauce", title: "Sauce", type: "switch", default: false }];
 const product = { id: 7, type: "PHYSICAL", price_input: "custom", valuation: { structure } };
+
+test("the stock badge uses only the selected physical inventory and distinguishes a shortage from zero", () => {
+  const { computed } = component("./SShopBasketItem.vue");
+  function stock(line, product = { type: "PHYSICAL", quantity: 20 }) {
+    const state = { product, basketItem: line, variant: line.variant, vendor_product: line.vendor_product };
+    state.available_quantity = computed.available_quantity.call(state);
+    return computed.stockStatus.call(state)?.label;
+  }
+  assert.equal(stock({ count: 1 }), "global.variant_filter.only_available");
+  assert.equal(stock({ count: 1, variant: { quantity: 0 } }), "global.commons.out_of_stock");
+  assert.equal(stock({ count: 1.5, variant: { quantity: 20 }, vendor_product: { quantity: "1.25" } }), "global.commons.not_in_stock");
+  assert.equal(stock({ count: 1, vendor_product_id: 3 }), undefined);
+  assert.equal(stock({ count: 1, variant_id: 5 }), undefined);
+  assert.equal(stock({ count: 1 }, { type: "PHYSICAL" }), undefined);
+  for (const type of ["VIRTUAL", "FILE", "SUBSCRIPTION", "SERVICE"]) {
+    assert.equal(stock({ count: 1 }, { type, quantity: 10 }), undefined);
+  }
+});
+
+test("service quantity edits respect the current capacity, fractional units and pending writes", () => {
+  const control = component("./SShopBasketItemCountSelect.vue");
+  const changes = [];
+  const state = {
+    modelValue: 1, min: 0, max: 2, decimal: 0, pending: false,
+    correctValue: control.methods.correctValue,
+    $emit(event, count) { changes.push([event, count]); },
+  };
+  for (const key of ["smallestQuantity", "stepperDisabled"]) {
+    Object.defineProperty(state, key, { get: () => control.computed[key].call(state) });
+  }
+  const submit = value => control.methods.submitQuantity.call(state, value);
+  submit("۹"); submit(0); submit(""); submit("invalid");
+  assert.deepEqual(changes, [["change", 2]]);
+  state.pending = true;
+  submit(2);
+  state.pending = false;
+  state.max = 0;
+  submit(1);
+  assert.equal(changes.length, 1);
+  state.max = 10; state.decimal = 3;
+  submit("۲.۵");
+  assert.deepEqual(changes.at(-1), ["change", 2.5]);
+});
+
+test("the product and cart use whole units and the lowest limit for a managed reservation", () => {
+  const button = component("../../product/button/SShopBuyButton.vue");
+  const row = component("./SShopBasketItem.vue");
+  const service = { type: "SERVICE", unit_float: true, quantity: 11, limit_min: 1.5, limit_max: 8, outputs: { capacity: { hourly: 2 } } };
+  const state = { product: service, isServiceProduct: true, vendorProduct: { quantity: 5 }, serviceCapacityLimit: 2 };
+  state.vendor_product = state.vendorProduct;
+  for (const [view, name] of [[button, "quantity"], [row, "available_quantity"]]) {
+    state.managedCapacity = view.computed.managedCapacity.call(state);
+    state.serviceCapacityLimit = 2;
+    assert.equal(view.computed[name].call(state), 2);
+    state.serviceCapacityLimit = 0;
+    assert.equal(view.computed[name].call(state), 0);
+    state.serviceCapacityLimit = null;
+    assert.equal(view.computed[name].call(state), 5);
+  }
+  assert.equal(button.computed.unit_float.call(state), false);
+  assert.equal(row.computed.minimumCount.call(state), 2);
+  state.minimumServiceCount = button.computed.minimumServiceCount.call(state);
+  state.quantity = 3;
+  assert.deepEqual(plain(button.computed.order_counts.call(state)), [0, 2, 3]);
+  state.product = { ...service, outputs: {} };
+  state.managedCapacity = button.computed.managedCapacity.call(state);
+  assert.equal(button.computed.unit_float.call(state), true);
+  assert.equal(row.computed.minimumCount.call(state), 1.5);
+});
 
 test("the product form never adopts the preferences of an existing configured line", () => {
   const overview = component("../../product/overview/SProductOverview.vue");
@@ -55,6 +134,51 @@ test("the product form never adopts the preferences of an existing configured li
 
   state.$product = { ...product, type: "VIRTUAL" };
   assert.equal(state.corresponding_basket_item, basketItem, "other product types retain the existing line lookup");
+});
+
+test("replacing a preloaded product preserves early photo choices only on the same product and form", async () => {
+  const overview = component("../../product/overview/SProductOverview.vue");
+  const first = { id: 11, product_id: 7, enable: true };
+  const second = { id: 12, product_id: 7, enable: true };
+  const form = { id: 4, structure, updated_at: "2025-01-01" };
+  const preload = { ...product, shop_id: 1, valuation: form, product_variants: [first, second] };
+  const current = shallowRef(preload);
+  const state = {
+    ...overview.data(), ...overview.methods, basket: null, AvailableProductVariants: [],
+    get $product() { return current.value; },
+    get structure() { return current.value.valuation.structure; },
+    get product_variants() { return current.value.product_variants; },
+    get photoValuation() { return overview.computed.photoValuation.call(this); },
+    resetToDefault() { Object.assign(this, overview.data()); },
+  };
+  state.init();
+  const stop = watch(current, overview.watch.$product.bind(state));
+  try {
+    state.current_variant = second;
+    state.preferences.valuation.sauce = true;
+    const freshSecond = { ...second, quantity: 18 };
+    current.value = { ...preload, product_variants: [{ ...first }, freshSecond] };
+    await nextTick();
+    assert.equal(state.preferences.valuation.sauce, true);
+    assert.equal(state.current_variant, freshSecond);
+
+    current.value = { ...current.value, product_variants: [first] };
+    await nextTick();
+    assert.equal(state.current_variant, first);
+    assert.equal(state.preferences.valuation.sauce, true);
+
+    for (const changes of [
+      { valuation: { ...form, updated_at: "2025-01-02" } }, { valuation: { ...form, id: 5 } },
+      { shop_id: 2 }, { id: 8 },
+    ]) {
+      state.preferences.valuation.sauce = true;
+      current.value = { ...current.value, ...changes };
+      await nextTick();
+      assert.equal(state.preferences.valuation.sauce, false);
+    }
+  } finally {
+    stop();
+  }
 });
 
 test("the purchase control sends the current choices and an increment with no inferred line ID", () => {
@@ -147,4 +271,29 @@ test("cart quantity, deletion, and editing target the selected line independentl
   assert.equal(await currentForm.saveBasketItemPreferences(), true);
   assert.deepEqual(plain(displayedBasket.items), [otherItem]);
   assert.equal(displayedBasket.bill.total, 38);
+});
+
+test("the cart quantity editor accepts localized fractions and never removes a line on empty or invalid input", () => {
+  const control = component("./SShopBasketItemCountSelect.vue");
+  const events = [];
+  const state = {
+    ...control.methods, min: 0, max: 8, decimal: 2, customOpen: true,
+    $emit: (event, quantity) => events.push([event, quantity]),
+    $refs: { self: { blur() {} } },
+  };
+  Object.defineProperty(state, "validCustomQuantity", { get: () => control.computed.validCustomQuantity.call(state) });
+  for (const value of ["", "invalid", "9", "2.345"]) {
+    state.customQuantity = value;
+    state.applyCustomQuantity();
+  }
+  for (const value of [null, "", "invalid"]) state.selectQuantity(value);
+  assert.deepEqual(events, []);
+  assert.equal(state.customOpen, true);
+
+  state.customQuantity = "۲.۵";
+  state.applyCustomQuantity();
+  assert.equal(state.customOpen, false);
+  assert.deepEqual(events, [["change", 2.5], ["update:modelValue", 2.5]]);
+  state.selectQuantity(0);
+  assert.deepEqual(events.at(-1), ["update:modelValue", 0]);
 });

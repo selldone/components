@@ -46,7 +46,7 @@
     <!-- 🞇 Finished -->
 
     <v-btn
-      v-if="!quantity && !busy"
+      v-if="!quantity && !busy && !(managedCapacity && serviceCapacityLimit === 0)"
       :class="{ 'waiting-mode': forAvailable }"
       :color="forAvailable ? default_color : '#eee'"
       class="s--shop-buy-button px-2"
@@ -221,7 +221,8 @@
           ? { href: ShopURLs.GetProductLink(shop, product.id), target: '' }
           : {}
       "
-      @click.stop="physicalBuyAction(1)"
+      :disabled="managedCapacity && quantity < minimumServiceCount"
+      @click.stop="physicalBuyAction(managedCapacity ? minimumServiceCount : 1)"
     >
       <v-icon v-if="action_icon" class="me-2"> {{ action_icon }}</v-icon>
       {{ action_text }}
@@ -237,6 +238,7 @@
 </template>
 
 <script lang="ts">
+import { getServiceQuantityLimit } from "../service/service-appointment";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import ULoadingEllipsis from "../../../ui/loading/ellipsis/ULoadingEllipsis.vue";
 import { GtagEcommerce } from "../../../plugins/gtag/GtagEcommerce";
@@ -280,6 +282,7 @@ export default {
     preferences: {
       // Can be set before buy item! (Used in services)
     },
+    serviceCapacityLimit: { type: Number, default: null },
 
     quickBuyMode: {
       // Show basket sidebar after add to cart
@@ -384,8 +387,14 @@ export default {
         : this.$t("buy_button.count_unit");
     },
 
-    unit_float(){
-      return this.product.unit_float
+    managedCapacity() {
+      return this.product.type === ProductType.SERVICE.code && !!this.product.outputs?.capacity;
+    },
+    minimumServiceCount() {
+      return Math.max(1, Math.ceil(this.product.limit_min || 1));
+    },
+    unit_float() {
+      return !this.managedCapacity && this.product.unit_float;
     },
 
     basket() {
@@ -426,6 +435,7 @@ export default {
       ); /*🦄 Not Membership*/
     },
     quantity() {
+      if (this.managedCapacity) return getServiceQuantityLimit(this.product, this.vendorProduct, this.serviceCapacityLimit);
       //file:
       if (this.isFile) return 1;
       //subscription:
@@ -447,6 +457,7 @@ export default {
 
       let foo = [];
       for (let i = 0; i <= N; i++) {
+        if (this.managedCapacity && i > 0 && i < this.minimumServiceCount) continue;
         foo.push(i);
       }
       return foo;

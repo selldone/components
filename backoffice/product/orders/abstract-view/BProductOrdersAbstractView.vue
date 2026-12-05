@@ -35,19 +35,14 @@
     icon_color="#fff"
   >
     <header v-if="modern" class="sd-modern-header">
-      <div class="sd-modern-title">
-        <span class="sd-modern-icon sd-modern-icon--plain"
-          ><v-icon size="18" aria-hidden="true">shopping_bag</v-icon></span
-        >
-        <div>
-          <h2 class="sd-modern-title-text">
-            {{ $t("b_product_dashboard.analytics.orders_title") }}
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t("b_product_dashboard.analytics.queue_scope") }}
-          </p>
-        </div>
-      </div>
+      <b-product-overview-title icon="clipboard-list">
+        <h2 class="sd-modern-title-text">
+          {{ $t("b_product_dashboard.analytics.orders_title") }}
+        </h2>
+        <p class="sd-modern-subtitle">
+          {{ $t("b_product_dashboard.analytics.queue_scope") }}
+        </p>
+      </b-product-overview-title>
       <v-btn
         :to="{ name: 'BPageProductOrders' }"
         variant="text"
@@ -104,6 +99,7 @@
 </template>
 
 <script lang="ts">
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import OrdersQue from "../../../order-que/OrdersQue.vue";
 import TimeSeriesInlineChart from "../../../chart/TimeSeriesInlineChart.vue";
@@ -115,7 +111,7 @@ export default {
   name: "BProductOrdersAbstractView",
   mixins: [TemplateMixin, DateMixin],
 
-  components: { TimeSeriesInlineChart, OrdersQue, SWidgetBox },
+  components: { BProductOverviewTitle, TimeSeriesInlineChart, OrdersQue, SWidgetBox },
   props: {
     modern: Boolean,
     product: {

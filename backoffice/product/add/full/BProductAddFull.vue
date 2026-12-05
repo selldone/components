@@ -227,7 +227,7 @@
               :id="flowSelectId"
               :value="step"
               :disabled="flowBusy"
-              @change="goTo(Number($event.target.value))"
+              @change="selectFlowStep"
             >
               <option
                 v-for="tab in navigationTabs"
@@ -346,20 +346,29 @@
           </div>
         </aside>
         <main :class="{ 'b-product-add-full__main': modernWorkspace }">
-          <header v-if="modernWorkspace" class="b-product-add-full__heading">
-            <div>
-              <p v-if="!modernGeneral && ![TAB_DELETE, TAB_METADATA].includes(step)" class="b-product-add-full__position">
-                {{ $t('add_product.flow.position', { current: flowStepIndex + 1, total: flowTabs.length }) }}
-                <template v-if="type && step !== TAB_TYPE"><span aria-hidden="true">·</span>{{ $t(type.name) }}</template>
-              </p>
-              <h2 :class="{ 'b-product-add-full__ar-heading': step === TAB_AR, 'b-product-add-full__tax-heading': step === TAB_TAX }"><img v-if="step === TAB_AR" :src="arIcon" class="b-product-add-full__ar-icon no-inv" width="23" height="23" alt="" />{{ step === TAB_AR ? $t('product_ar.title') : flowCurrentTab?.title }}</h2>
-              <p class="b-product-add-full__subtitle">{{ modernGeneral && step === TAB_GENERAL_INFO ? $t('add_product.edit_info.modern.page_subtitle') : flowSubtitle }}</p>
-            </div>
-            <span v-if="modernGeneral && type && step !== TAB_AR" class="b-product-add-full__type-label"><b-product-edit-info-icon name="PackageOpen" :size="14" />{{ $t(type.name) }}</span>
-            <v-btn v-if="step === TAB_GENERAL_INFO && !$product.id" color="primary" variant="text" class="sd-modern-button sd-modern-button--inline" :disabled="flowBusy" @click="goTo(TAB_TYPE)">
-              {{ $t('add_product.flow.change_type') }}
-            </v-btn>
-          </header>
+          <slot
+            v-if="modernWorkspace && !inventoryOwnsPageHeader"
+            name="page-header"
+            :title="flowPageTitle"
+            :subtitle="flowPageSubtitle"
+            :section="flowSection"
+            :type-label="modernGeneral && type && step !== TAB_AR ? $t(type.name) : null"
+          >
+            <header class="b-product-add-full__heading">
+              <div>
+                <p v-if="!modernGeneral && ![TAB_DELETE, TAB_METADATA].includes(step)" class="b-product-add-full__position">
+                  {{ $t('add_product.flow.position', { current: flowStepIndex + 1, total: flowTabs.length }) }}
+                  <template v-if="type && step !== TAB_TYPE"><span aria-hidden="true">·</span>{{ $t(type.name) }}</template>
+                </p>
+                <h2 :class="{ 'b-product-add-full__ar-heading': step === TAB_AR, 'b-product-add-full__tax-heading': step === TAB_TAX }"><img v-if="step === TAB_AR" :src="arIcon" class="b-product-add-full__ar-icon no-inv" width="23" height="23" alt="" />{{ flowPageTitle }}</h2>
+                <p class="b-product-add-full__subtitle">{{ flowPageSubtitle }}</p>
+              </div>
+              <span v-if="modernGeneral && type && step !== TAB_AR" class="b-product-add-full__type-label"><b-product-edit-info-icon name="PackageOpen" :size="14" />{{ $t(type.name) }}</span>
+              <v-btn v-if="step === TAB_GENERAL_INFO && !$product.id" color="primary" variant="text" class="sd-modern-button sd-modern-button--inline" :disabled="flowBusy" @click="goTo(TAB_TYPE)">
+                {{ $t('add_product.flow.change_type') }}
+              </v-btn>
+            </header>
+          </slot>
           <div>
             <div v-if="modern && step === TAB_GENERAL_INFO && !$product.id" class="sd-modern-notice b-product-add-full__create-notice" role="status">
               <v-icon size="17" aria-hidden="true">info_outline</v-icon>
@@ -655,11 +664,14 @@
         :shop="shop"
         :vendor="vendor"
         :withTrashed="withTrashed"
-        :modern="modernWorkspace"
+        :modern="isFile ? modernFileInventory : modernWorkspace"
+        :page-header="inventoryPageHeader"
         :product-workspace="modernWorkspace"
         :add-ons-enabled="physicalAddOnsAvailable"
+        :stock-history="stockHistory"
         :class="modernWorkspace ? undefined : 'mt-5'"
         @update:withTrashed="(val) => $emit('update:withTrashed', val)"
+        @stock-saved="$emit('stock-saved')"
       />
 
       <footer v-if="modernGeneral && isPhysical && step === TAB_VARIANTS" class="b-product-add-full__inventory-actions">
@@ -978,10 +990,13 @@ export default {
    * $product : Available in edit mode! But in add mode we should feed with initial values.
    */
   inject: ["$shop", "$product"],
-  emits: ["update:withTrashed", "update:product", "edit", "add", "delete"],
+  emits: ["update:withTrashed", "update:product", "edit", "add", "delete", "stock-saved", "open-service-inventory"],
   props: {
     modern: { type: Boolean, default: false },
     modernGeneral: { type: Boolean, default: false },
+    inventoryPageHeader: Object,
+    stockHistory: Object,
+    serviceInventoryExternal: Boolean,
     shop: {
       required: true,
       type: Object,
@@ -1094,12 +1109,23 @@ export default {
     modernWorkspace() {
       return this.modern || !!this.modernGeneral;
     },
+    modernFileInventory() {
+      return this.modernGeneral && !this.modern && this.isFile &&
+        !!this.shop?.id && !!this.$product.id && !this.IS_VENDOR_PANEL;
+    },
+    inventoryOwnsPageHeader() {
+      return this.step === TAB_VARIANTS &&
+        (this.modernFileInventory || (this.isSubscription && !!this.inventoryPageHeader));
+    },
     physicalAddOnsAvailable() {
       return this.modernWorkspace && this.isPhysical && !!this.shop?.id && !this.IS_VENDOR_PANEL;
     },
     generalDirty() {
       return typeof this.active_editor?.hasUnsavedChanges === 'boolean'
         ? this.active_editor.hasUnsavedChanges : null;
+    },
+    hasPendingProductChanges() {
+      return Object.values(this.stepEditors).some(editor => editor?.hasUnsavedChanges);
     },
     IS_VENDOR_PANEL() {
       /*🟢 Vendor Panel 🟢*/
@@ -1327,6 +1353,17 @@ export default {
     flowCurrentTab() {
       return this.navigationTabs.find((tab) => tab.value === this.step);
     },
+    flowSection() {
+      return Object.keys(this.tabs_name).find((key) => this.tabs_name[key] === this.step);
+    },
+    flowPageTitle() {
+      return this.step === TAB_AR ? this.$t('product_ar.title') : this.flowCurrentTab?.title;
+    },
+    flowPageSubtitle() {
+      return this.modernGeneral && this.step === TAB_GENERAL_INFO
+        ? this.$t('add_product.edit_info.modern.page_subtitle')
+        : this.flowSubtitle;
+    },
     flowSubtitle() {
       if (this.step === TAB_AR) return this.$t('product_ar.subtitle');
       if (this.step === TAB_TAX) return this.$t('add_product.edit_tax.subtitle');
@@ -1334,8 +1371,7 @@ export default {
       if (this.step === TAB_METADATA) return this.$t('resource_metadata.subtitle');
       if (this.step === TAB_DELETE) return this.$t('add_product.delete_product.modern.subtitle');
       if (this.step === TAB_VARIANTS && this.isPhysical) return this.$t('add_product.inventory_modern.intro');
-      const key = Object.keys(this.tabs_name).find((key) => this.tabs_name[key] === this.step);
-      return this.$t(`add_product.flow.descriptions.${key}`);
+      return this.$t(`add_product.flow.descriptions.${this.flowSection}`);
     },
     flowBusy() {
       return this.busy || this.busy_delete || this.validatingStep || !!this.active_editor?.busy || (this.step === TAB_IMAGES && !!this.active_editor?.mediaBusy) || ([TAB_PRICE, TAB_REVIEW_BLOG, TAB_VARIANTS, TAB_AR].includes(this.step) && !!this.active_editor?.workspaceBusy) || this.active_editor?.state === 'saving';
@@ -1551,7 +1587,7 @@ not need!
     }
 
     this.$product.inputs = this.$product.inputs ? this.$product.inputs : [];
-    this.$product.outputs = this.$product.outputs ? this.$product.outputs : [];
+    if (!this.serviceInventoryExternal) this.$product.outputs = this.$product.outputs || [];
 
     this.getRenderedOnGoogle();
 
@@ -1617,9 +1653,18 @@ not need!
     },
 
     isStepMounted(step) {
-      // Keep modern draft snapshots; inactive editors have no save button or shortcut.
-      return this.step === step ||
-        ((this.modern || (!!this.modernGeneral && ([TAB_GENERAL_INFO, TAB_INPUTS, TAB_OUTPUTS, TAB_PRICE, TAB_TAX, TAB_PHYSICAL_EXTRA_INFO, TAB_LOCATIONS, TAB_URGENCY, TAB_REVIEW_BLOG, TAB_METADATA].includes(step) || (step === TAB_VARIANTS && this.isPhysical)))) && this.visitedSteps.includes(step));
+      if (this.serviceInventoryExternal && [TAB_OUTPUTS, TAB_VARIANTS].includes(step)) return false;
+      // Keep drafts and active file uploads when switching editor steps.
+      if (this.step === step) return true;
+      if (!this.visitedSteps.includes(step)) return false;
+      if (this.modern) return true;
+      if (!this.modernGeneral) return false;
+
+      if (step === TAB_VARIANTS) return this.isPhysical || this.modernFileInventory;
+      return [
+        TAB_GENERAL_INFO, TAB_INPUTS, TAB_OUTPUTS, TAB_PRICE, TAB_TAX,
+        TAB_PHYSICAL_EXTRA_INFO, TAB_LOCATIONS, TAB_URGENCY, TAB_REVIEW_BLOG, TAB_METADATA,
+      ].includes(step);
     },
 
     setStepEditor(editor, step = this.step) {
@@ -1637,7 +1682,18 @@ not need!
 
     goTo(step) {
       if (this.modernWorkspace && !this.canSelectStep(step)) return;
+      this.selectStep(step);
+    },
+    selectStep(step) {
+      if (this.serviceInventoryExternal && [TAB_OUTPUTS, TAB_VARIANTS].includes(step)) {
+        this.$emit('open-service-inventory', step === TAB_OUTPUTS ? 'configuration' : 'availability');
+        return;
+      }
       this.step = step;
+    },
+    selectFlowStep(event) {
+      this.goTo(Number(event.target.value));
+      if (this.serviceInventoryExternal) event.target.value = String(this.step);
     },
     openInventoryAddOns() {
       if (!this.physicalAddOnsAvailable || !this.$product.id) return;
@@ -1649,6 +1705,14 @@ not need!
 
     previousStep() {
       if (this.canGoBack) this.goTo(this.flowTabs[this.flowStepIndex - 1].value);
+    },
+
+    advanceEditStep(current) {
+      if (this.disposed || this.step !== current) return;
+      const tabs = this.navigationTabs;
+      const index = tabs.findIndex((tab) => tab.value === current);
+      const next = index >= 0 ? tabs[index + 1] : null;
+      if (next) this.selectStep(next.value);
     },
 
     async submitStep() {
@@ -1856,7 +1920,7 @@ not need!
       const outputsEditor = this.stepEditors[TAB_OUTPUTS];
       const priceEditor = this.stepEditors[TAB_PRICE];
       this.busy = true;
-      axios
+      return axios
         .put(
           this.IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
             ? window.VAPI.PUT_MY_VENDOR_EDIT_PRODUCT(
@@ -1906,7 +1970,8 @@ not need!
             message: this.$product.message,
 
             inputs: this.$product.inputs ? this.$product.inputs : null,
-            outputs: this.$product.outputs ? this.$product.outputs : null,
+            // Saved service settings have their own editor and may have changed in another tab.
+            ...(!this.serviceInventoryExternal && { outputs: this.$product.outputs || null }),
 
             blog: this.$product.blog,
             status: this.$product.status,
@@ -1975,19 +2040,21 @@ not need!
 
             this.getRenderedOnGoogle();
 
-            if (callback) callback();
-
             // Goto to:
             if (!this.$product.id)
               // We have no route change => Move to up by code here!
               ScrollHelper.scrollToTop(0, "smooth");
+            return true;
           }
-        })
-        .catch((error) => {
-          NotificationService.showLaravelError(error);
         })
         .finally(() => {
           this.busy = false;
+        })
+        .then((saved) => {
+          if (saved) callback?.();
+        })
+        .catch((error) => {
+          NotificationService.showLaravelError(error);
         });
     },
 
@@ -2056,6 +2123,7 @@ not need!
         // Article saving owns validation and success; stale completions cannot navigate.
         editor?.saveChange?.(() => {
           if (this.disposed || this.step !== current || this.stepEditors[current] !== editor) return;
+          if (this.modernGeneral && !this.modern) return this.advanceEditStep(current);
           if (next) this.step = next;
           else this.finish();
         });
@@ -2063,26 +2131,21 @@ not need!
       }
       if (this.modernWorkspace && this.step === TAB_PRICE) {
         if (this.flowBusy || this.active_editor?.saveBlocked || this.active_editor?.prepareSave?.() === false) return;
-        if (this.modernGeneral) {
-          const next = this.flowTabs[this.flowStepIndex + 1]?.value;
-          this.editProduct(() => {
-            if (!this.disposed && this.step === TAB_PRICE && next) this.step = next;
-          });
-          return;
-        }
       }
       if (this.modernWorkspace && this.step === TAB_INPUTS) {
         if (this.busy || this.active_editor?.saveBlocked) return;
-        if (this.modernGeneral) {
-          this.editProduct(() => { if (!this.disposed && this.step === TAB_INPUTS) this.step = TAB_PRICE; });
-          return;
-        }
       }
       if (this.modernWorkspace && this.step === TAB_IMAGES) {
         if (this.busy || this.active_editor?.prepareSave?.() === false) return;
-        if (this.modernGeneral) {
-          this.editProduct(() => { if (!this.disposed && this.step === TAB_IMAGES) this.step = this.hasStep__Inputs ? TAB_INPUTS : TAB_PRICE; });
-          return;
+      }
+      if (this.modernGeneral && !this.modern && this.$product.id) {
+        const current = this.step;
+        if ([TAB_RATING, TAB_SPEC, TAB_PHYSICAL_EXTRA_INFO].includes(current)) {
+          return this.advanceEditStep(current);
+        }
+        if ([TAB_IMAGES, TAB_INPUTS, TAB_PRICE, TAB_OUTPUTS].includes(current)) {
+          if (this.flowBusy) return;
+          return this.editProduct(() => this.advanceEditStep(current));
         }
       }
       if (this.modern) {
@@ -2410,7 +2473,7 @@ not need!
   background: var(--sd-modern-canvas-color) !important;
 
   .b-product-add-full__scroll { overflow: visible; }
-  .b-product-add-full__layout { grid-template-columns: 168px minmax(0, 1fr); gap: 26px; max-width: 1096px; padding: 30px 28px 34px; }
+  .b-product-add-full__layout { grid-template-columns: 208px minmax(0, 1fr); gap: 26px; max-width: 1096px; padding: 30px 28px 34px; }
   .b-product-add-full__heading { padding-block-end: 22px; }
   .b-product-add-full__heading h2 { font-size: 23px; line-height: 31px; letter-spacing: -0.45px; }
   .b-product-add-full__nav > button { font-size: 12px; line-height: 18px; }

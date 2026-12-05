@@ -13,158 +13,79 @@
   -->
 
 <template>
-  <div
-    class="text-center"
-    :class="{
-      'b-extra-pricing-levels--modern': modern,
-      'b-extra-pricing-levels--workspace': workspaceMode,
-    }"
-  >
+  <div v-if="extraPricings.length" class="b-extra-pricing-levels">
     <ol
       v-if="workspaceMode"
-      class="b-extra-pricing-levels__path text-start"
-      :aria-label="$t('add_product.pricing.workspace.quantity_title')"
+      class="b-extra-pricing-levels__path"
+      :aria-label="$t('global.quantity_pricing.title')"
     >
-      <li v-for="item in sorted_list" :key="item.id ?? 'base'" tabindex="0">
-        <strong
-          ><u-price
-            :amount="item.price + item.commission - item.discount"
-            :currency="product.currency" /></strong
-        ><span>{{ numeralFormat(item.min, "0,0") }}+</span>
-        <v-tooltip
-          activator="parent"
-          location="top"
-          content-class="sd-modern-tooltip text-start"
-          open-on-focus
-          open-on-click
-        >
-          <div>
-            {{ $t("extra_pricing_levels.min_quantity") }}:
-            {{ numeralFormat(item.min, "0,0") }}
-          </div>
-          <div>
-            {{ $t("global.commons.price") }}:
-            <u-price :amount="item.price" :currency="product.currency" />
-          </div>
-          <div>
-            {{ $t("add_product.pricing.commission_input") }}:
-            <u-price :amount="item.commission" :currency="product.currency" />
-          </div>
-          <div>
-            {{ $t("global.commons.discount") }}:
-            <u-price :amount="item.discount" :currency="product.currency" />
-          </div>
-        </v-tooltip>
+      <li v-for="tier in tiers" :key="tier.key">
+        <span>{{ tierLabel(tier) }}</span>
+        <u-price :amount="tier.net" :currency="product.currency" />
       </li>
     </ol>
-    <div v-else :style="{ height: height }" class="exp-container">
-      <div
-        v-for="(item, i) in sorted_list"
-        :key="i"
-        :class="{
-          disabled: activeExtraPriceId && activeExtraPriceId !== item.id,
-        }"
-        :style="{
-          height: `${Math.round(
-            (100 * (item.price - item.discount + item.commission)) / max_price,
-          )}%`,
-          'flex-grow': `${item.min / max_quantity}`,
-          backgroundColor:
-            inventoryQuantity !== null && item.min > inventoryQuantity
-              ? '#000'
-              : getColor(i),
-        }"
-        class="exp-item"
-        :tabindex="modern ? 0 : undefined"
-        :role="modern ? 'img' : undefined"
-        :aria-label="
-          modern
-            ? $t('extra_pricing_levels.min_quantity') +
-              ': ' +
-              numeralFormat(item.min, '0.[0] a')
-            : undefined
-        "
-      >
-        <v-tooltip
-          activator="parent"
-          :max-width="modern ? undefined : 360"
-          :content-class="
-            modern ? 'sd-modern-tooltip text-start' : 'bg-black text-start'
-          "
-          :location="modern ? 'top' : 'bottom'"
-          :open-on-focus="modern ? true : undefined"
-          :open-on-click="modern ? true : undefined"
-          :persistent="modern ? false : undefined"
-        >
-          <div>
-            {{ $t("extra_pricing_levels.min_quantity") }}:
-            <b class="ms-1">{{ numeralFormat(item.min, "0.[0] a") }}</b>
-          </div>
-          <div>
-            {{ $t("global.commons.price") }}:
 
-            <template v-if="originalPricing">
-              <u-price
-                :amount="originalPricing.price"
-                :currency="product.currency"
-                class="ms-1"
-              ></u-price>
-              <v-icon class="mx-2" size="small"
-                >{{ $t("icons.arrow_end") }}
-              </v-icon>
-            </template>
-
-            <u-price
-              :amount="item.price"
-              :currency="product.currency"
-              class="ms-1"
-            ></u-price>
-          </div>
-          <div>
-            {{ $t("global.commons.discount") }}:
-            <template v-if="originalPricing">
-              <u-price
-                :amount="originalPricing.discount"
-                :currency="product.currency"
-                class="ms-1"
-              ></u-price>
-              <v-icon class="mx-2" size="small"
-                >{{ $t("icons.arrow_end") }}
-              </v-icon>
-            </template>
-
-            <u-price
-              :amount="item.discount"
-              :currency="product.currency"
-              class="ms-1"
-            ></u-price>
-          </div>
-          <div
-            v-if="inventoryQuantity !== null && item.min > inventoryQuantity"
-          >
-            <b>🍁 {{ $t("extra_pricing_levels.range_is_out_of_stock") }}</b>
-          </div>
-        </v-tooltip>
-      </div>
-    </div>
-    <small v-if="modern && !workspaceMode">{{
-      $t(
-        "add_product.pricing.modern.tier_count",
-        { count: extraPricings.length },
-        extraPricings.length,
-      )
-    }}</small>
-    <small v-else-if="!modern">
-      <v-icon size="x-small">add</v-icon>
-      {{ items.length }}
-      {{ $t("extra_pricing_levels.extra_pricings") }}.</small
+    <button
+      v-else
+      type="button"
+      class="b-extra-pricing-levels__summary cursor-interaction"
+      @click.stop
     >
+      <span class="b-extra-pricing-levels__profile" :style="{ blockSize: height }" aria-hidden="true">
+        <span
+          v-for="tier in tiers"
+          :key="tier.key"
+          class="b-extra-pricing-levels__mark"
+          :class="{
+            'b-extra-pricing-levels__mark--reference': tier.base,
+            'b-extra-pricing-levels__mark--muted':
+              tier.unavailable || (activeExtraPriceId != null && tier.id !== activeExtraPriceId),
+          }"
+          :style="{ blockSize: `${maximumPrice ? Math.max(0, tier.net) / maximumPrice * 100 : 0}%` }"
+        />
+      </span>
+      <span>{{ $t('add_product.pricing.modern.tier_count', { count: $n(extraPricings.length) }, extraPricings.length) }}</span>
+      <v-tooltip
+        activator="parent"
+        location="top"
+        content-class="sd-modern-tooltip text-start"
+        :open-on-focus="true"
+        :open-on-click="true"
+      >
+        <table class="b-extra-pricing-levels__details">
+          <caption>{{ $t("global.quantity_pricing.title") }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ $t("add_product.pricing.workspace.minimum_quantity") }}</th>
+              <th scope="col">{{ $t("add_product.pricing.workspace.tier_unit_price") }}</th>
+              <th scope="col">{{ $t("global.commons.discount") }}</th>
+              <th scope="col">{{ $t("add_product.pricing.workspace.after_discount") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="tier in tiers" :key="tier.key">
+              <th scope="row">
+                {{ tierLabel(tier) }}
+                <small v-if="tier.unavailable">{{ $t("global.quantity_pricing.insufficient_stock") }}</small>
+              </th>
+              <td><u-price :amount="tier.price" :currency="product.currency" /></td>
+              <td>
+                <template v-if="tier.discount">
+                  <u-price :amount="tier.discount" :currency="product.currency" />
+                  <small v-if="tier.scheduled">{{ $t("add_product.pricing.workspace.tier_date_restricted") }}</small>
+                </template>
+                <span v-else>—</span>
+              </td>
+              <td><u-price :amount="tier.net" :currency="product.currency" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </v-tooltip>
+    </button>
   </div>
 </template>
 
 <script lang="ts">
-import { standardDesignColor } from "@selldone/core-js/helper/color/ColorGenerator";
-
 export default {
   name: "ExtraPricingLevels",
   props: {
@@ -178,137 +99,142 @@ export default {
       type: Array,
       required: true,
     },
-    /**
-     * Original pricing: product, variant, vendorProduct
-     */
-    originalPricing: {
-      type: Object,
-    },
+    originalPricing: Object,
     activeExtraPriceId: {},
     height: { default: "24px" },
-    inventoryQuantity: { default: null }, // total quantity of item. If provided then gray not valid ranges!
+    inventoryQuantity: { default: null },
   },
   computed: {
     workspaceMode() {
       return this.modern && this.workspace;
     },
-    sorted_list() {
-      return this.items.sortByKey("min", true);
+    tiers() {
+      const entries = [...this.extraPricings].sort((a, b) => Number(a.min) - Number(b.min));
+      if (this.originalPricing) entries.unshift(this.originalPricing);
+
+      return entries.map((tier, index) => {
+        const base = index === 0 && !!this.originalPricing;
+        const minimum = Number(tier.min);
+        const price = Number(tier.price ?? 0);
+        const discount = Number(tier.discount ?? 0);
+        return {
+          key: base ? "base" : (tier.id ?? index),
+          id: tier.id,
+          base,
+          minimum,
+          price,
+          discount,
+          scheduled: !!(tier.dis_start || tier.dis_end),
+          net: price + Number(tier.commission ?? 0) - discount,
+          unavailable: !base && this.inventoryQuantity !== null && minimum > this.inventoryQuantity,
+        };
+      });
     },
-    max_price() {
-      if (!this.items.length) return 1;
-
-      let max_item = this.items[0];
-      this.items.forEach(
-        (i) =>
-          (max_item =
-            i.price + i.commission - i.discount >
-            max_item.price + max_item.commission - max_item.discount
-              ? i
-              : max_item),
-      );
-
-      return max_item.price + max_item.commission - max_item.discount;
-    },
-    max_quantity() {
-      return this.items.maxByKey("min")?.min;
-    },
-
-    items() {
-      if (this.originalPricing)
-        return [
-          {
-            ...this.originalPricing,
-            min: 0,
-          },
-          ...this.extraPricings,
-        ];
-
-      return this.extraPricings;
+    maximumPrice() {
+      return Math.max(0, ...this.tiers.map((tier) => tier.net).filter(Number.isFinite));
     },
   },
   methods: {
-    getColor(i) {
-      if (this.originalPricing) {
-        if (i === 0) return "#aaa";
-        return standardDesignColor[(i - 1) % standardDesignColor.length];
-      }
-      return standardDesignColor[i % standardDesignColor.length];
+    tierLabel(tier) {
+      return tier.base
+        ? this.$t("add_product.pricing.workspace.tier_base_unit_price")
+        : `${this.$n(tier.minimum)}+`;
     },
   },
 };
 </script>
 
 <style lang="scss" scoped>
-.b-extra-pricing-levels--modern .exp-item:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: 3px;
-}
-.b-extra-pricing-levels--workspace {
-  .b-extra-pricing-levels__path {
-    display: flex;
+.b-extra-pricing-levels {
+  min-inline-size: 0;
+
+  &__summary {
+    display: inline-flex;
+    align-items: center;
     flex-wrap: wrap;
-    gap: 15px 0;
-    list-style: none;
-    padding: 0;
-    margin: 0 0 25px;
-  }
-  li {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
-    padding-inline-end: 9px;
-    color: var(--sd-modern-muted);
+    min-block-size: 28px;
+    max-inline-size: 100%;
+    gap: 4px 7px;
+    border-radius: 4px;
+    color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.72));
     font-size: 11px;
-    line-height: 18px;
-  }
-  li::before {
-    content: "";
-    height: 2px;
-    background: var(--sd-modern-border);
-    margin-block-end: 3px;
-  }
-  strong {
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 19px;
-    color: rgb(var(--v-theme-on-surface));
-    overflow-wrap: anywhere;
-  }
-  :deep(.u--price) {
-    font-size: inherit;
-    line-height: inherit;
-  }
-  li:focus-visible {
-    outline: 2px solid rgb(var(--v-theme-primary));
-    outline-offset: 3px;
-  }
-  @media (max-width: 600px) {
-    li {
-      flex: 0 0 33.333%;
+    line-height: 16px;
+    text-align: start;
+
+    &:focus-visible {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 3px;
+    }
+
+    @media (pointer: coarse) {
+      min-block-size: 44px;
     }
   }
-}
 
-.exp-container {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
+  &__profile {
+    display: flex;
+    align-items: end;
+    gap: 2px;
+    inline-size: 40px;
+    max-inline-size: 100%;
+  }
 
-  .exp-item {
-    flex-grow: 0;
-    background: #eee;
-    transition: all 0.3s;
-    position: relative;
-    margin: 0 1px;
-    border-radius: 4px;
-    min-width: 4px;
+  &__mark {
+    flex: 1;
+    min-block-size: 2px;
+    border-radius: 2px;
+    background: rgb(var(--v-theme-primary));
 
-    &:hover {
-      transform: scale(1.2);
-      z-index: 1;
+    &--reference { background: rgba(var(--v-theme-on-surface), 0.72); }
+    &--muted { opacity: 0.4; }
+  }
+
+  &__details {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+
+    caption {
+      color: inherit;
+      text-align: start;
+      font-weight: 600;
+    }
+
+    th, td {
+      padding: 5px 4px;
+      text-align: start;
+      vertical-align: top;
+    }
+
+    thead th {
+      color: var(--sd-modern-muted);
+      font-size: 11px;
+      font-weight: 400;
+    }
+
+    tbody tr {
+      border-block-start: 1px solid var(--sd-modern-border);
+    }
+
+    small { display: block; }
+  }
+
+  &__path {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    text-align: start;
+
+    li {
+      display: grid;
+      gap: 2px;
+      font-size: 12px;
+      border-block-start: 2px solid var(--sd-modern-border);
+      padding-block-start: 5px;
+      span { color: var(--sd-modern-muted); }
     }
   }
 }

@@ -18,19 +18,14 @@
     class="b-product-analytics b-product-feedback-modern sd-modern-widget text-start"
   >
     <header class="sd-modern-header">
-      <div class="sd-modern-title">
-        <span class="sd-modern-icon sd-modern-icon--plain"
-          ><v-icon size="18" aria-hidden="true">forum</v-icon></span
-        >
-        <div>
-          <h2 class="sd-modern-title-text">
-            {{ $t("b_product_dashboard.analytics.engagement_title") }}
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t("b_product_dashboard.analytics.engagement_subtitle") }}
-          </p>
-        </div>
-      </div>
+      <b-product-overview-title icon="messages-square">
+        <h2 class="sd-modern-title-text">
+          {{ $t("b_product_dashboard.analytics.engagement_title") }}
+        </h2>
+        <p class="sd-modern-subtitle">
+          {{ $t("b_product_dashboard.analytics.engagement_subtitle") }}
+        </p>
+      </b-product-overview-title>
     </header>
     <div class="b-product-feedback-modern__histories">
       <section v-for="item in types" :key="item.key">
@@ -444,6 +439,7 @@
 
 <script lang="ts">
 import SWidgetBox from "../../../ui/widget/box/SWidgetBox.vue";
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import UChartBar from "../../../ui/chart/bar/UChartBar.vue";
 import { DateConverter } from "@selldone/core-js/helper/date/DateConverter";
 import {
@@ -455,6 +451,7 @@ import UpDownIcon from "../../../ui/icon/UpDownIcon.vue";
 export default {
   name: "BDashboardFeedback",
   components: {
+    BProductOverviewTitle,
     UpDownIcon,
     UChartBar,
     SWidgetBox,

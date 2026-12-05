@@ -27,6 +27,14 @@ function evaluate(source, dependencies = {}, globals = {}) {
 const helpers = evaluate(readFileSync(new URL("./service-appointment.ts", import.meta.url), "utf8"));
 const { getServiceTimezone, getServiceClock, getAppointmentDate, getAppointmentHours, formatAppointmentRequest } = helpers;
 const { ServiceTypes } = evaluate(readFileSync(new URL("../../../../core-js/enums/product/ServiceTypes.ts", import.meta.url), "utf8"));
+const globalMessages = Object.fromEntries(["en", "fa"].map((language) => [language,
+  evaluate(readFileSync(new URL(`../../../../translate/global/${language}.ts`, import.meta.url), "utf8")).default,
+]));
+function storefrontTranslation(language, key, values = {}) {
+  const message = key.split(".").reduce((value, part) => value?.[part], { global: globalMessages[language] });
+  assert.equal(typeof message, "string", `Missing ${language} storefront translation: ${key}`);
+  return message.replace(/\{(\w+)\}/g, (_, field) => String(values[field] ?? `{${field}}`));
+}
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const pass = Vue.defineComponent({
   inheritAttrs: false,
@@ -60,21 +68,28 @@ assert.deepEqual(template.errors, []);
 for (const style of descriptor.styles)
   assert.deepEqual(compileStyle({ source: style.content, filename: "SProductServiceForm.vue", id: "service-request", preprocessLang: style.lang }).errors, []);
 
-function componentFor({ requests = [], notices = [], throttle = (fn) => fn, timers } = {}) {
+function componentFor({ requests = [], notices = [], timers } = {}) {
   const component = evaluate(descriptor.script.content, {
+    "lodash-es": { isEqual: (left, right) => JSON.stringify(left) === JSON.stringify(right) },
     "../service-appointment": helpers,
     "@selldone/core-js/enums/product/ServiceTypes": { ServiceTypes },
-    "lodash-es": { throttle },
     "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {
       showSuccessAlert: (...args) => notices.push(args), showErrorAlert: (...args) => notices.push(args),
       showLaravelError: (...args) => notices.push(args),
     } },
     "../../../../ui/time/week-picker/UTimeWeekPicker.vue": { default: week },
-    "../../../../ui/date/range-picker/UDateRangePicker.vue": { default: pass },
+    "../../../../ui/date/range-picker/UDateRangePicker.vue": { default: { render: () => Vue.h("div", { "data-legacy-range": true }) } },
     "../../../../ui/date/service-availability/UServiceDateAvailability.vue": { default: calendarComponent },
+    "../../../../ui/date/service-availability/service-calendar": calendarUtility,
   }, {
-    axios: { put: (url, payload) => new Promise((resolve) => requests.push({ url, payload, resolve })) },
-    window: { XAPI: { PUT_BASKET_ITEM_PREFERENCES: (shop, id) => `/fixture/${shop}/products/${id}/preferences` } },
+    axios: {
+      put: (url, payload) => new Promise((resolve) => requests.push({ url, payload, resolve })),
+      get: (url, { params }) => new Promise((resolve, reject) => requests.push({ url, params, resolve, reject })),
+    },
+    window: { XAPI: {
+      PUT_BASKET_ITEM_PREFERENCES: (shop, id) => `/fixture/${shop}/products/${id}/preferences`,
+      GET_PRODUCT_SERVICE_CAPACITY: (shop, id) => `/fixture/${shop}/products/${id}/service-capacity`,
+    } },
     setInterval: (callback, delay) => {
       const id = timers ? ++timers.next : 1;
       timers?.active.set(id, { callback, delay });
@@ -85,18 +100,20 @@ function componentFor({ requests = [], notices = [], throttle = (fn) => fn, time
   component.render = evaluate(template.code, { vue: Vue }).render;
   return component;
 }
-function fixture({ outputs = {}, preferences, basket = null, modern = false } = {}) {
-  const requests = [];
-  const notices = [];
-  const component = componentFor({ requests, notices });
+function fixture({ outputs = {}, preferences, basket = null, modern = false, cartView = false, basketItemId, shared } = {}) {
+  const requests = shared?.requests ?? [];
+  const notices = shared?.notices ?? [];
+  const component = shared?.component ?? componentFor({ requests, notices });
   const state = {
-    ...component.data(), modern, product: {
+    ...component.data(), modern, cartView, product: {
       id: 7, outputs: { type: "APPOINTMENT", timezone: "Asia/Dubai", days: { Monday: [24, 12, 13, 14], Tuesday: [24, 8] }, ...outputs },
-    }, basket,
+    }, basket, basketItemId,
     getCurrentLanguage: () => ({ full_locale: "en-US", calendar: { first_day_of_week: 1 } }),
     getShop: () => ({ name: "fixture" }),
     $t: (key) => key,
     $emit: () => {},
+    $nextTick: (fn) => Promise.resolve().then(fn),
+    $refs: {},
     setBasketBill: () => {},
   };
   for (const [name, method] of Object.entries(component.methods)) state[name] = method.bind(state);
@@ -106,10 +123,179 @@ function fixture({ outputs = {}, preferences, basket = null, modern = false } = 
   return { state, component, requests, notices };
 }
 
+test("the selected room and the entire occupied stay use live counts, excluding departure", async () => {
+  const { state, requests } = fixture({ outputs: { type: 'BOOKING', capacity: {
+    rooms: [{ id: 'king', title: 'King', capacity: 2 }, { id: 'suite', title: 'Suite', capacity: 1 }],
+  } } });
+  state.liveCapacity = true;
+  state.selectRoom('king');
+  state.bookingMonth = { start: '2026-11-01', end: '2026-11-30' };
+  const first = state.loadCapacity();
+  state.selectRoom('suite');
+  const second = state.loadCapacity();
+  requests[1].resolve({ data: { remaining: { '2026-11-30': 1 } } });
+  await second;
+  requests[0].resolve({ data: { remaining: { '2026-11-30': 0 } } });
+  await first;
+  assert.equal(state.nightAvailable('2026-11-30'), true);
+  const dates = ['2026-11-30', '2026-12-01', '2026-12-02'];
+  const full = state.selectBookingDates(dates);
+  assert.deepEqual(plain(requests[2].params), { room_type: 'suite', start: dates[0], end: dates[2], stay: 1 });
+  requests[2].resolve({ data: { available: 0 } });
+  await full;
+  assert.equal(state.bookingError, 'stay_full');
+  assert.deepEqual(plain(state.bookingSelection), [dates[0]]);
+  assert.equal(state.capacityLimit, null);
+  assert.deepEqual(plain(state.preferences.dates), []);
+  const available = state.selectBookingDates(dates);
+  requests[3].resolve({ data: { available: 1 } });
+  await available;
+  assert.deepEqual(plain(state.preferences), { dates: [dates[0], dates[2]], room_type: 'suite' });
+  assert.equal(state.capacityLimit, 1);
+});
+
+test("replacing a saved room keeps the previous stay until the new range is validated", async () => {
+  const saved = { dates: ['2026-11-12', '2026-11-14'], room_type: 'garden', unrelated: true };
+  const basket = { id: 8, items: [{ id: 3, product_id: 7, count: 2, preferences: saved }] };
+  const { state, requests } = fixture({ basket, basketItemId: 3, outputs: { type: 'BOOKING', capacity: {
+    rooms: [{ id: 'garden', title: 'Garden', capacity: 2 }, { id: 'patio', title: 'Patio', capacity: 3 }],
+  } } });
+  state.liveCapacity = true;
+  const unavailable = state.checkSavedStay();
+  requests[0].reject(new Error('offline'));
+  await unavailable;
+  assert.equal(state.bookingError, 'stay_check_failed');
+  assert.equal(state.capacityLimit, null);
+  assert.deepEqual(plain(state.bookingSelection), saved.dates);
+  const refreshed = state.checkSavedStay();
+  requests[1].resolve({ data: { available: 1 } });
+  await refreshed;
+  assert.equal(state.capacityLimit, 1);
+  assert.equal(state.capacityLimit < state.requestedCount, true);
+
+  state.selectRoom('patio');
+  assert.equal(requests.length, 2);
+  assert.equal(state.bookingDraft, true);
+  assert.equal(state.capacityLimit, null);
+  assert.deepEqual(plain(state.preferences), saved);
+  const failed = state.selectBookingDates(['2026-11-13', '2026-11-14']);
+  requests[2].reject(new Error('offline'));
+  await failed;
+  assert.deepEqual(plain(state.bookingSelection), ['2026-11-13']);
+  assert.deepEqual(plain(state.basket_item.preferences), saved);
+  assert.equal(state.capacityLimit, null);
+
+  const replacement = state.selectBookingDates(['2026-11-13', '2026-11-14', '2026-11-15']);
+  requests[3].resolve({ data: { available: 3 } });
+  await replacement;
+  assert.deepEqual(plain(requests[4].payload.preferences), {
+    dates: ['2026-11-13', '2026-11-15'], room_type: 'patio', unrelated: true,
+  });
+  requests[4].resolve({ data: { item: { id: 3, preferences: requests[4].payload.preferences } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.capacityLimit, 3);
+  state.selectRoom('garden');
+  state.cancelBookingDates();
+  assert.equal(state.room.id, 'patio');
+  assert.equal(state.bookingDraft, false);
+  assert.equal(requests[5].payload, undefined);
+  assert.equal(requests[5].params.room_type, 'patio');
+  requests[5].resolve({ data: { available: 3 } });
+});
+
+test("the cart editor keeps the saved stay during room/date changes, cancellation and pending saves", async () => {
+  const saved = { room_type: 'garden', dates: ['2026-11-12', '2026-11-14'], extra: true };
+  const { state, requests } = fixture({ cartView: true, preferences: saved, outputs: {
+    type: 'BOOKING', capacity: { rooms: [
+      { id: 'garden', title: 'Garden', capacity: 2 },
+      { id: 'suite', title: 'Suite', capacity: 4, overrides: { '2026-11-19': 1 } },
+    ] },
+  } });
+  state.toggleBookingEditor();
+  state.selectRoom('suite');
+  state.draftBookingDates(['2026-11-18', '2026-11-19', '2026-11-20']);
+  assert.deepEqual(plain(state.savedDates), saved.dates);
+  state.closeBookingEditor();
+  assert.equal(state.room.id, 'garden');
+  assert.equal(requests.length, 0);
+
+  state.toggleBookingEditor();
+  state.selectRoom('suite');
+  state.draftBookingDates(['2026-11-18', '2026-11-19', '2026-11-20']);
+  const apply = state.applyBookingEditor();
+  assert.equal(state.savedRoom.title, 'Garden');
+  assert.deepEqual(plain(requests[0].payload.preferences), { ...saved, room_type: 'suite', dates: ['2026-11-18', '2026-11-20'] });
+  requests[0].resolve({ data: { item: { id: 3, preferences: requests[0].payload.preferences } } });
+  await apply;
+  assert.equal(state.bookingEditing, false);
+  assert.equal(state.savedRoom.title, 'Suite');
+  assert.equal(state.capacityLimit, 1);
+  assert.equal(state.bookingDays, 2);
+
+  state.toggleBookingEditor();
+  state.draftBookingDates([]);
+  state.bookingClearPending = true;
+  state.closeBookingEditor();
+  assert.deepEqual(plain(state.savedDates), ['2026-11-18', '2026-11-20']);
+  assert.equal(requests.length, 1);
+});
+
+test("canceling a pending range check prevents a late apply and browsing appointment dates keeps the saved time", async () => {
+  const { state, requests } = fixture({ cartView: true, preferences: { room_type: 'garden', dates: [] }, outputs: {
+    type: 'BOOKING', capacity: { rooms: [{ id: 'garden', title: 'Garden', capacity: 2 }] },
+  } });
+  state.liveCapacity = true;
+  state.toggleBookingEditor();
+  state.draftBookingDates(['2026-11-18', '2026-11-19']);
+  const apply = state.applyBookingEditor();
+  state.closeBookingEditor();
+  requests[0].resolve({ data: { available: 2 } });
+  await apply;
+  assert.deepEqual(plain(state.savedDates), []);
+  assert.equal(requests.length, 1);
+
+  const saved = { date: '2026-11-02', hour: 13, timezone:'Asia/Dubai' };
+  const appointment = fixture({ cartView: true, preferences: { appointment: saved }, outputs: { capacity: { hourly: 2, overrides: { '2026-11-02:13': 1 } } } });
+  appointment.state.selectAppointmentDate('2026-11-03');
+  assert.deepEqual(plain(appointment.state.basket_item.preferences.appointment), saved);
+  assert.equal(appointment.requests.length, 0);
+  assert.equal(appointment.state.capacityLimit, 1);
+  appointment.state.selectAppointmentHour(8);
+  assert.deepEqual(plain(appointment.requests[0].payload.preferences.appointment), { date: '2026-11-03', hour: 8 });
+  assert.equal(appointment.state.capacityLimit, 2);
+});
+
+test("appointment capacity respects zero, midnight, basket quantity and lookup failures", async () => {
+  const { state, requests } = fixture({ outputs: { capacity: { hourly: 2, overrides: { '2026-11-03:24': 0 } } } });
+  state.selectAppointmentDate('2026-11-03');
+  assert.equal(state.hourRemaining(24), 0);
+  state.selectAppointmentHour(24);
+  assert.equal(state.preferences.appointment, undefined);
+  state.liveCapacity = true;
+  const lookup = state.loadCapacity();
+  requests[0].reject(new Error('offline'));
+  await lookup;
+  assert.equal(state.capacityError, true);
+  state.selectAppointmentHour(8);
+  assert.equal(state.preferences.appointment, undefined);
+  state.basket = { id: 2, items: [{ id: 6, product_id: 7, count: 2 }] };
+  const retry = state.loadCapacity();
+  requests[1].resolve({ data: { remaining: { '2026-11-03:08': 1 } } });
+  await retry;
+  assert.equal(state.capacityError, false);
+  state.selectAppointmentHour(8);
+  assert.equal(state.preferences.appointment, undefined);
+  state.preferences.appointment = { date: '2026-11-03', hour: 8 };
+  assert.equal(state.capacityLimit, 1);
+  state.appointmentDate = '2026-11-04';
+  assert.equal(state.capacityLimit, null);
+});
+
 test("timezone clock, weekday selection and midnight preserve the native service contract", () => {
   const outputs = { timezone: "Asia/Dubai", days: { Monday: [24, 12, 13, 14, 14, 0, 25, "15"], Tuesday: [24, 8] } };
   assert.equal(getServiceTimezone({}), null);
   assert.equal(getServiceTimezone({ timezone: "unknown/zone" }), null);
+  assert.equal(getServiceTimezone({ timezone: "+04:00" }), null);
   assert.deepEqual(plain(getServiceClock("Asia/Dubai", NOW)), { date: "2026-11-02", hour: 12 });
   assert.deepEqual(plain(getAppointmentHours(outputs, "2026-11-02", NOW)), [13, 14]);
   assert.deepEqual(plain(getAppointmentHours(outputs, "2026-11-03", NOW)), [24, 8]);
@@ -167,6 +353,114 @@ test("legacy services retain weekly selection and unrelated subscription/booking
   assert.equal(fixture({ outputs: { type: "SUBSCRIPTION", subscription: 30 } }).state.show, false);
 });
 
+test("legacy booking keeps the selected civil day and rejects blocked spans before saving", () => {
+  const originalTimezone = process.env.TZ;
+  process.env.TZ = "Asia/Dubai";
+  try {
+    const { state, requests } = fixture({ outputs: { type: "BOOKING", disabled: ["2026-11-04T00:00:00Z"] } });
+    const pickerValue = (day) => new Clock(`${day}T00:00:00`).toISOString();
+    assert.equal(pickerValue("2026-11-03").slice(0, 10), "2026-11-02");
+    assert.equal(state.isAllowed(new Clock("2026-11-04T00:00:00")), false);
+    state.selectLegacyBookingDate(0, pickerValue("2026-11-03"));
+    assert.deepEqual(plain(state.getPreferences().dates), ["2026-11-03"]);
+    assert.equal(state.legacyBookingValue(0).getDate(), 3);
+    state.selectLegacyBookingDate(1, pickerValue("2026-11-05"));
+    assert.equal(state.bookingError, "blocked_range");
+    assert.deepEqual(plain(state.getPreferences().dates), ["2026-11-03"]);
+    state.selectLegacyBookingDate(1, pickerValue("2026-11-03"));
+    assert.equal(state.bookingError, "invalid_booking_dates");
+    state.selectLegacyBookingDate(0, pickerValue("2026-11-05"));
+    state.selectLegacyBookingDate(1, pickerValue("2026-11-06"));
+    assert.equal(state.bookingError, "");
+    assert.deepEqual(plain(state.getPreferences().dates), ["2026-11-05", "2026-11-06"]);
+    assert.equal(requests.length, 0);
+  } finally {
+    if (originalTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimezone;
+  }
+});
+
+test("the cart writes civil-date endpoints with native preferences and updates a changed rental total", async () => {
+  const { state, requests, notices } = fixture({
+    outputs: { type: "RENTAL" },
+    preferences: { dates: ["2026-11-03T00:00:00Z", "2026-11-04"], extra: true },
+  });
+  const bills = [];
+  state.setBasketBill = (_, bill) => bills.push(bill);
+  state.selectLegacyBookingDate(1, new Clock("2026-11-06T00:00:00").toISOString());
+  assert.equal(requests.length, 1);
+  assert.deepEqual(plain(requests[0].payload.preferences), { dates: ["2026-11-03", "2026-11-06"], extra: true });
+  requests[0].resolve({ data: { item: { id: 3 }, price_multiplier: 3, bill: { total: 240 } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(bills, [{ total: 240 }]);
+  assert.equal(notices.length, 1);
+});
+
+test("the native booking calendar saves complete ranges and clears explicitly, with a retryable draft on failure", async () => {
+  const saved = { dates: ["2026-11-03", "2026-11-04"], extra: true };
+  const { state, requests, notices } = fixture({ outputs: { type: "BOOKING" }, preferences: saved, modern: true });
+  state.selectBookingDates(["2026-11-05"]);
+  assert.deepEqual(plain(state.getPreferences()), saved);
+  assert.deepEqual(plain(state.basket_item.preferences), saved);
+  assert.equal(requests.length, 0);
+
+  state.selectBookingDates(["2026-11-05", "2026-11-06", "2026-11-07"]);
+  assert.equal(state.busy, true);
+  assert.deepEqual(plain(requests[0].payload.preferences), { dates: ["2026-11-05", "2026-11-07"], extra: true });
+  assert.deepEqual(plain(state.basket_item.preferences), saved);
+  requests[0].resolve({ data: { error: true, error_msg: "Date no longer available" } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(state.busy, false);
+  assert.equal(state.saveError, true);
+  assert.deepEqual(plain(state.basket_item.preferences), saved);
+  assert.deepEqual(plain(state.getPreferences().dates), ["2026-11-05", "2026-11-07"]);
+
+  const retry = state.saveBasketItemPreferences();
+  assert.deepEqual(plain(requests[1].payload.preferences), plain(requests[0].payload.preferences));
+  requests[1].resolve({ data: { item: { id: 3, preferences: requests[1].payload.preferences } } });
+  await retry;
+  assert.equal(state.saveError, false);
+  assert.deepEqual(plain(state.basket_item.preferences.dates), ["2026-11-05", "2026-11-07"]);
+
+  state.clearBookingDates();
+  assert.deepEqual(plain(requests[2].payload.preferences), { dates: [], extra: true });
+  assert.deepEqual(plain(state.basket_item.preferences.dates), ["2026-11-05", "2026-11-07"]);
+  requests[2].resolve({ data: { item: { id: 3, preferences: requests[2].payload.preferences } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(plain(state.basket_item.preferences.dates), []);
+  assert.deepEqual(plain(state.bookingSelection), []);
+  assert.equal(notices.length, 3);
+});
+
+test("simultaneous basket lines save independently and a replaced line ignores its stale completion", async () => {
+  const requests = [];
+  const notices = [];
+  const component = componentFor({ requests, notices });
+  const shared = { requests, notices, component };
+  const booking = { type: "BOOKING" };
+  const itemOne = { id: 3, product_id: 7, preferences: { dates: [] } };
+  const itemTwo = { id: 4, product_id: 7, preferences: { dates: [] } };
+  const basket = { id: 9, items: [itemOne, itemTwo] };
+  const first = fixture({ outputs: booking, basket, basketItemId: 3, modern: true, shared }).state;
+  const second = fixture({ outputs: booking, basket, basketItemId: 4, modern: true, shared }).state;
+  first.selectBookingDates(["2026-11-04", "2026-11-05"]);
+  second.selectBookingDates(["2026-11-06", "2026-11-07"]);
+  assert.deepEqual(requests.map(({ payload }) => payload.basket_item_id), [3, 4]);
+  assert.equal(first.busy, true);
+  assert.equal(second.busy, true);
+
+  first.basketItemId = 4;
+  component.watch.preferenceScope.call(first);
+  requests[0].resolve({ data: { item: { id: 3, preferences: requests[0].payload.preferences } } });
+  requests[1].resolve({ data: { item: { id: 4, preferences: requests[1].payload.preferences } } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(itemOne.preferences.dates, []);
+  assert.deepEqual(plain(itemTwo.preferences.dates), ["2026-11-06", "2026-11-07"]);
+  assert.equal(first.busy, false);
+  assert.equal(second.busy, false);
+  assert.equal(notices.length, 1);
+});
+
 test("timezone changes refresh the mounted preview date and clock without losing saved cart requests", async () => {
   const node = (tag, text = "") => ({ tag, text, children: [], parent: null, props: {} });
   const renderer = Vue.createRenderer({
@@ -179,13 +473,16 @@ test("timezone changes refresh the mounted preview date and clock without losing
   });
   const requests = [];
   const timers = { next: 0, active: new Map() };
+  const capacityLimits = [];
   const product = Vue.reactive({ id: 7, outputs: { type: "APPOINTMENT", days: { Monday: [13, 14], Sunday: [23] } } });
-  const app = renderer.createApp(componentFor({ requests, timers }), { product, basket: null, modern: true });
+  const app = renderer.createApp(componentFor({ requests, timers }), {
+    product, basket: null, modern: true, onCapacityLimit: limit => capacityLimits.push(limit),
+  });
   Object.assign(app.config.globalProperties, {
     $t: (key) => key,
     getCurrentLanguage: () => ({ full_locale: "en-US", dir: "ltr", calendar: { first_day_of_week: 1, calendar: "gregory" } }),
   });
-  for (const name of ["v-menu", "v-card", "v-tooltip", "v-icon", "u-loading-progress", "flag"]) app.component(name, pass);
+  for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "u-loading-progress", "flag"]) app.component(name, pass);
   app.component("v-btn", button);
   const warnings = [];
   const errors = [];
@@ -196,6 +493,7 @@ test("timezone changes refresh the mounted preview date and clock without losing
     assert.equal(state.appointmentDate, null);
     assert.equal(timers.active.size, 0);
     product.outputs.timezone = "Asia/Dubai";
+    product.outputs.capacity = { approval: "manual", hourly: 2 };
     await Vue.nextTick();
     assert.equal(state.appointmentDate, "2026-11-02");
     assert.deepEqual(plain(state.appointmentHours), [13, 14]);
@@ -203,12 +501,15 @@ test("timezone changes refresh the mounted preview date and clock without losing
     assert.equal([...timers.active.values()][0].delay, 60000);
     state.selectAppointmentHour(13);
     assert.equal(state.isAppointmentHourSelected(13), true);
+    await Vue.nextTick();
+    assert.deepEqual(capacityLimits, [null, 2]);
     state.appointmentCalendar = true;
     product.outputs.timezone = "Pacific/Honolulu";
     await Vue.nextTick();
     assert.equal(state.appointmentDate, "2026-11-01");
     assert.equal(state.appointmentCalendar, false);
     assert.equal(state.preferences.appointment, null);
+    assert.deepEqual(capacityLimits, [null, 2, null]);
     assert.deepEqual(plain(state.appointmentHours), [23]);
     assert.equal(timers.active.size, 1);
     product.outputs.timezone = null;
@@ -248,13 +549,17 @@ test("existing cart requests send the additive nullable preference without confi
 });
 
 test("actual customer template renders compact dated choices, Persian labels and the legacy grid", async () => {
-  async function render(outputs, locale = "en-US") {
+  async function render(outputs, locale = "en-US", modern = true, cart = null) {
     const component = componentFor();
-    const app = Vue.createSSRApp(component, { product: { id: 7, outputs }, basket: null, modern: true });
+    const app = Vue.createSSRApp(component, { product: { id: 7, outputs }, basket: cart, modern, cartView: !!cart });
     // These are genuine Core/app-global boundaries; no optional helper is supplied.
     app.config.globalProperties.getCurrentLanguage = () => ({ full_locale: locale, dir: locale === "fa-IR" ? "rtl" : "ltr", calendar: { first_day_of_week: 1, calendar: locale === "fa-IR" ? "persian" : "gregory" } });
-    app.config.globalProperties.$t = (key) => key;
-    for (const name of ["v-menu", "v-card", "v-tooltip", "v-icon", "u-loading-progress", "flag"]) app.component(name, pass);
+    const language = locale === "fa-IR" ? "fa" : "en";
+    if (cart) {
+      const { createI18n } = require("vue-i18n");
+      app.use(createI18n({legacy: false, locale: language, messages: { [language]: { global: globalMessages[language] } }}));
+    } else app.config.globalProperties.$t = (key, values) => storefrontTranslation(language, key, values);
+    for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "u-loading-progress", "flag"]) app.component(name, pass);
     app.component("v-btn", button);
     const warnings = [];
     app.config.warnHandler = (warning) => warnings.push(warning);
@@ -266,12 +571,49 @@ test("actual customer template renders compact dated choices, Persian labels and
   const html = await render(outputs);
   assert.match(html, /13:00/);
   assert.match(html, /14:00/);
-  assert.match(html, /request_help/);
+  assert.match(html, /The merchant confirms your appointment/);
   assert.doesNotMatch(html, /data-weekly/);
   assert.match(await render({ ...outputs, timezone: undefined }), /data-weekly/);
   const persian = await render(outputs, "fa-IR");
   assert.match(persian, /۱۴۰۵/);
+  assert.match(persian, /تأیید نوبت با فروشنده است/);
   assert.match(persian, /data-date="2026-10-23"/);
+  const tasks = await render({ type: "CUSTOM", tasks: [null, { title: "Keep me" }] });
+  assert.match(tasks, /Keep me/);
+  const booking = await render({ type: "BOOKING" });
+  assert.match(booking, /data-date=/);
+  assert.doesNotMatch(booking, /data-legacy-range/);
+  assert.match(await render({ type: "BOOKING" }, "en-US", false), /data-legacy-range/);
+  const rental = { type: 'RENTAL', capacity: { rooms: [{ id: 'bike', title: 'Bike', capacity: 2 }] } };
+  assert.match(await render(rental), /Choose pickup and return dates/);
+  assert.match(await render(rental, 'fa-IR'), /تاریخ‌های تحویل و بازگرداندن/);
+  const basket = { id: 8, items: [{ id: 3, product_id: 7, preferences: {
+    room_type: 'garden', dates: ['2026-11-03', '2026-11-05'], appointment: { date: '2026-11-02', hour: 13, timezone: 'Asia/Dubai' },
+  } }] };
+  const bookingConfig = { type: 'BOOKING', capacity: { rooms: [{id:'garden',title:'Garden',capacity:2}] } };
+  const compact = await render(bookingConfig, 'en-US', false, basket);
+  assert.match(compact, /Edit stay/);
+  assert.match(compact, /Garden/);
+  assert.match(compact, /2 nights/);
+  assert.doesNotMatch(compact, /data-date=|data-legacy-range/);
+  assert.match(await render(bookingConfig, 'fa-IR', true, basket), /شب/);
+  assert.match(await render(rental, 'en-US', true, basket), /Edit rental/);
+  assert.match(await render(outputs, 'en-US', false, basket), /Change date/);
+  assert.match(await render({type:'CUSTOM',tasks:[{title:'Audit'}]}, 'en-US', false, basket), /Included work/);
+  assert.match(await render({type:'DEMAND',tasks:[{title:'Audit'}]}, 'en-US', false, basket), /Preferred weekly times/);
+  assert.match(await render({type:'SUBSCRIPTION',subscription:30}, 'en-US', false, basket), /Access period/);
+  assert.match(await render({type:'CHARGE',charge:5}, 'en-US', false, basket), /Starting balance/);
+});
+
+test("the cart calendar marks occupied nights between the two persisted endpoints", async () => {
+  const app = Vue.createSSRApp(calendarComponent, { selection:['2026-11-03','2026-11-06'], highlightRange:true, editable:false });
+  app.config.globalProperties.getCurrentLanguage = () => ({ full_locale:'en-US', dir:'ltr', calendar:{first_day_of_week:0,calendar:'gregory'} });
+  app.config.globalProperties.$t = key => storefrontTranslation('en',key);
+  for(const name of ['v-tooltip','v-icon']) app.component(name,pass);
+  const html = await renderToString(app);
+  assert.match(html, /data-date="2026-11-04"[^>]+aria-pressed="true"[^>]+data-range-edge="false"/);
+  assert.match(html, /data-date="2026-11-06"[^>]+aria-pressed="true"[^>]+data-range-edge="true"/);
+  assert.match(html, /data-date="2026-11-07"[^>]+aria-pressed="false"/);
 });
 
 test("readonly order request uses the stored timezone and never replaces merchant confirmation", () => {

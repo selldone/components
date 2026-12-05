@@ -236,6 +236,7 @@ function environment(overrides = {}) {
       ...Page.data.call(parameters),
       ...helpers,
       ...parameters,
+      $refs: {},
       $emit: (...args) => emits.push(args),
       ...values,
     };
@@ -320,164 +321,96 @@ function environment(overrides = {}) {
   };
 }
 
-test("real tier chart keeps native values and currency with opt-in accessible modern tooltips and count", async () => {
+test("tier summary renders one accessible preview with sorted thresholds, exact amounts and stock status", async () => {
   const chartFile = new URL(
     "../../../extra-pricing/ExtraPricingLevels.vue",
     import.meta.url,
   );
-  const { descriptor: chart, errors: chartErrors } = parse(
-    readFileSync(chartFile, "utf8"),
-  );
+  const { descriptor: chart, errors: chartErrors } = parse(readFileSync(chartFile, "utf8"));
   assert.deepEqual(chartErrors, []);
   const compiled = compileTemplate({
     source: chart.template.content,
     filename: chartFile.pathname,
-    id: "tier-chart-test",
+    id: "tier-summary-test",
   });
   assert.deepEqual(compiled.errors, []);
-  for (const style of chart.styles) {
-    const result = await compileStyleAsync({
-      source: style.content,
-      filename: chartFile.pathname,
-      id: "tier-chart-test",
-      scoped: style.scoped,
-      preprocessLang: style.lang,
-    });
-    assert.deepEqual(result.errors, []);
-    assert.equal(style.scoped, true);
-  }
-  const dependency = (name) => {
-    if (name === "vue") return Vue;
-    if (name.includes("ColorGenerator"))
-      return { standardDesignColor: ["blue", "green"] };
-    if (name.includes("ObjectPrototypes"))
-      return { ApplyAugmentToObject: () => {} };
-    throw new Error("Unexpected chart dependency " + name);
+  const style = await compileStyleAsync({
+    source: chart.styles[0].content,
+    filename: chartFile.pathname,
+    id: "tier-summary-test",
+    scoped: true,
+    preprocessLang: "scss",
+  });
+  assert.deepEqual(style.errors, []);
+  const format = (name) => {
+    assert.equal(name, "vue");
+    return Vue;
   };
-  // The chart uses the application's array helpers; install them only in its isolated VM.
-  const arrays = readFileSync(
-    new URL(
-      "../../../../../core-js/prototypes/ArrayPrototypes.ts",
-      import.meta.url,
-    ),
-    "utf8",
-  );
-  const Chart = evaluate(
-    arrays + "\n" + chart.script.content,
-    dependency,
-  ).default;
-  const render = evaluate(compiled.code, dependency).render;
-  assert.equal(Chart.props.modern.default, false);
-  for (const modern of [false, true]) {
-    const tooltips = [],
-      prices = [],
-      counts = [];
-    let instance;
+  const Chart = evaluate(chart.script.content, format).default;
+  const render = evaluate(compiled.code, format).render;
+  const extraPricings = [
+    { id: 3, min: 20, price: "5", commission: "1", discount: 0 },
+    { id: 2, min: 5, price: 8, commission: 0, discount: "1" },
+  ];
+
+  for (const [modern, workspace] of [[false, false], [true, false], [true, true]]) {
+    const tooltips = [];
+    const amounts = [];
     const app = Vue.createSSRApp(
+      { ...Chart, render },
       {
-        ...Chart,
-        render(...args) {
-          instance = this;
-          return render.apply(this, args);
-        },
-      },
-      {
-        ...(modern ? { modern: true } : {}),
+        modern,
+        workspace,
         product: { currency: "USD" },
         originalPricing: { price: 10, commission: 2, discount: 1 },
-        extraPricings: [
-          { id: 2, min: 5, price: 8, commission: 0, discount: 1 },
-          { id: 3, min: 20, price: 5, commission: 1, discount: 0 },
-        ],
+        extraPricings,
         inventoryQuantity: 10,
       },
     );
-    app.component(
-      "v-tooltip",
-      Vue.defineComponent({
-        inheritAttrs: false,
-        setup(_, { attrs, slots }) {
-          tooltips.push(attrs);
-          return () => Vue.h("span", slots.default?.());
-        },
-      }),
-    );
-    app.component(
-      "u-price",
-      Vue.defineComponent({
-        inheritAttrs: false,
-        setup(_, { attrs }) {
-          prices.push(attrs);
-          return () => Vue.h("span", String(attrs.amount));
-        },
-      }),
-    );
-    app.component(
-      "v-icon",
-      Vue.defineComponent(
-        (_, { slots }) =>
-          () =>
-            Vue.h("span", slots.default?.()),
-      ),
-    );
-    Object.assign(app.config.globalProperties, {
-      numeralFormat: String,
-      $t: (key, values, choice) => {
-        if (values?.count !== undefined) counts.push({ key, values, choice });
-        return values ? `${key}:${values.count}` : key;
+    app.component("v-tooltip", Vue.defineComponent({
+      inheritAttrs: false,
+      setup(_, { attrs, slots }) {
+        tooltips.push(attrs);
+        return () => Vue.h(Vue.Fragment, null, slots.default?.());
       },
+    }));
+    app.component("u-price", Vue.defineComponent({
+      inheritAttrs: false,
+      setup(_, { attrs }) {
+        amounts.push([attrs.amount, attrs.currency]);
+        return () => Vue.h("span", String(attrs.amount));
+      },
+    }));
+    Object.assign(app.config.globalProperties, {
+      $n: String,
+      $t: (key, values) => values ? `${key}:${values.count}` : key,
     });
     const document = new JSDOM(await renderToString(app)).window.document;
-    assert.equal(instance.modern, modern);
-    assert.equal(instance.max_price, 11);
-    assert.equal(instance.max_quantity, 20);
-    const bars = [...document.querySelectorAll(".exp-item")];
-    assert.deepEqual(
-      bars.map((bar) => bar.style.height),
-      ["100%", "64%", "55%"],
-    );
-    assert.deepEqual(
-      bars.map((bar) => bar.style.flexGrow),
-      ["0", "0.25", "1"],
-    );
-    assert.equal(tooltips.length, 3);
-    assert.ok(
-      prices.length > 0 && prices.every((price) => price.currency === "USD"),
-    );
-    assert.ok(prices.some((price) => price.amount === 5));
-    for (const tooltip of tooltips) {
-      assert.equal(tooltip.activator, "parent");
-      assert.equal(tooltip.location, modern ? "top" : "bottom");
-      assert.equal(tooltip["max-width"], modern ? undefined : 360);
-      assert.equal(tooltip["open-on-focus"], modern ? true : undefined);
-      assert.equal(tooltip["open-on-click"], modern ? true : undefined);
-      assert.equal(tooltip.persistent, modern ? false : undefined);
-      assert.equal(
-        tooltip["content-class"],
-        modern ? "sd-modern-tooltip text-start" : "bg-black text-start",
-      );
+    if (workspace) {
+      assert.equal(tooltips.length, 0);
+      assert.equal(document.querySelectorAll("ol > li").length, 3);
+      assert.deepEqual(amounts, [[11, "USD"], [7, "USD"], [6, "USD"]]);
+      continue;
     }
-    for (const bar of bars) {
-      assert.equal(bar.getAttribute("tabindex"), modern ? "0" : null);
-      assert.equal(bar.getAttribute("role"), modern ? "img" : null);
-      assert.equal(bar.hasAttribute("aria-label"), modern);
-    }
-    if (modern) {
-      assert.match(document.querySelector("small").textContent, /tier_count:2/);
-      assert.deepEqual(plain(counts), [
-        {
-          key: "add_product.pricing.modern.tier_count",
-          values: { count: 2 },
-          choice: 2,
-        },
-      ]);
-    } else {
-      assert.match(
-        document.querySelector("small").textContent,
-        /3\s+extra_pricing_levels.extra_pricings/,
-      );
-      assert.deepEqual(counts, []);
-    }
+
+    assert.match(document.querySelector("button").textContent, /tier_count:2/);
+    const marks = [...document.querySelectorAll(".b-extra-pricing-levels__mark")];
+    assert.equal(marks.length, 3);
+    assert.deepEqual(marks.map(mark => Math.round(parseFloat(mark.style.blockSize))), [100, 64, 55]);
+    assert.ok(marks[2].classList.contains("b-extra-pricing-levels__mark--muted"));
+    assert.deepEqual(tooltips.map(tooltip => [tooltip.activator, tooltip.location, tooltip["open-on-focus"], tooltip["open-on-click"]]), [
+      ["parent", "top", true, true],
+    ]);
+    const rows = [...document.querySelectorAll("tbody > tr")];
+    assert.deepEqual(rows.map(row => row.querySelector("th").childNodes[0].textContent.trim()), [
+      "add_product.pricing.workspace.tier_base_unit_price",
+      "5+",
+      "20+",
+    ]);
+    assert.ok(rows[2].textContent.includes("global.quantity_pricing.insufficient_stock"));
+    assert.ok(rows[1].querySelectorAll("td")[2].textContent.includes("7"));
+    assert.ok(amounts.every(([, currency]) => currency === "USD"));
+    assert.deepEqual(extraPricings.map(tier => tier.id), [3, 2]);
   }
 });
 
@@ -658,7 +591,7 @@ test("real tier row renders one Edit and one confirmed Delete in each appearance
         onSelect: (value) => emitted.push(value),
       },
     );
-    for (const name of ["v-btn", "v-icon", "v-tooltip", "u-price"])
+    for (const name of ["v-btn", "v-card", "v-dialog", "v-icon", "v-tooltip", "u-price"])
       app.component(name, leaf(name));
     Object.assign(app.config.globalProperties, {
       $t: (key) => key,
@@ -963,11 +896,7 @@ for (const type of ["PHYSICAL", "VIRTUAL", "FILE", "SERVICE", "SUBSCRIPTION"]) {
     );
     const supportsTiers = ["PHYSICAL", "VIRTUAL"].includes(type);
     assert.equal(
-      shown.calls.some(
-        (call) =>
-          call.name === "v-btn" &&
-          call.attrs.onClick === shown.instance.showAddExtraPrice,
-      ),
+      shown.calls.some((call) => call.name === "BProductExtraPricingList"),
       supportsTiers,
     );
     assert.equal(
@@ -1007,11 +936,7 @@ test("marketplace and vendor contexts retain native guidance, destinations and s
     ),
   );
   assert.equal(
-    market.calls.some(
-      (call) =>
-        call.name === "v-btn" &&
-        call.attrs.onClick === market.instance.showAddExtraPrice,
-    ),
+    market.calls.some((call) => call.name === "BProductExtraPricingList"),
     false,
   );
   const vendor = { id: 8 },
@@ -1025,7 +950,8 @@ test("marketplace and vendor contexts retain native guidance, destinations and s
   const tier = shown.calls.find(
     (call) => call.name === "BProductExtraPricingAdd",
   );
-  assert.equal(Vue.toRaw(tier.attrs.product), f.parent);
+  assert.equal(tier.attrs.product.id, f.parent.id);
+  assert.equal(tier.attrs.product.currency, f.parent.currency);
   assert.equal(tier.attrs.variant.id, 4);
   assert.equal(tier.attrs.vendor.id, 8);
   assert.equal(tier.attrs["vendor-product"].id, 91);
@@ -1064,10 +990,11 @@ test("quantity tiers stay filtered by variant/vendor and update their own saved 
   assert.equal(original.extra_pricings.find((tier) => tier.id === 4).price, 7);
   assert.equal(f.writes.length, 0);
   assert.equal(shown.instance.price, 10);
-  const row = shown.calls.find(
-    (call) => call.name === "BProductExtraPricingRow",
+  const list = shown.calls.find(
+    (call) => call.name === "BProductExtraPricingList",
   );
-  f.fire(row, "onOnDelete", 1);
+  assert.deepEqual(plain(list.attrs.tiers.map((tier) => tier.id)), [1]);
+  f.fire(list, "onOnDelete", 1);
   assert.equal(
     original.extra_pricings.some((tier) => tier.id === 1),
     false,

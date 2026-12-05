@@ -210,7 +210,7 @@
       </s-order-delivery-state>
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Pre Payment Slot ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <slot name="pre-payment"></slot>
+      <slot name="pre-payment" :openReject="openOrderRejection"></slot>
 
       <b-order-dashboard-subscription
         v-if="isModernSubscription"
@@ -1013,6 +1013,11 @@ export default {
     },
 
     //―――――――――――――――― Order ▶ Reject order ――――――――――――――――
+
+    openOrderRejection() {
+      if (!this.isHyper && !this.vendorReadOnly && this.basket.delivery_state !== this.PhysicalOrderStates.ToCustomer.code &&
+        (this.isCOD || this.isPayed || this.isReserved)) this.dialog_reject = true;
+    },
 
     rejectOrder() {
       if (this.vendorReadOnly) return;

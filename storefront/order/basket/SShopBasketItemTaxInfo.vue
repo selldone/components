@@ -24,14 +24,14 @@
       </v-icon>
 
       <span class="tax-title">
-        {{ taxTitle }}
+        {{ profileTitle || $t("global.commons.tax") }}
         <v-tooltip
-          v-if="taxTitle"
+          v-if="profileTitle"
           activator="parent"
           content-class="bg-black text-start"
           location="bottom"
         >
-          {{ taxTitle }}
+          {{ profileTitle }}
         </v-tooltip>
       </span>
 
@@ -83,8 +83,12 @@ const hasTaxDetails = computed(() => {
 
 const isError = computed(() => !!props.tax?.error);
 
-const taxTitle = computed(() => {
-  return props.tax?.profile_title || "Tax";
+const profileTitle = computed(() => {
+  const tax = props.tax;
+  if (!tax?.profile_title) return null;
+  if ("profile" in tax) return tax.profile ? tax.profile_title : null;
+  // Older tax details may only contain the display title.
+  return tax.profile_title === "Default shop tax" ? null : tax.profile_title;
 });
 
 const showAmount = computed(() => {
@@ -110,8 +114,9 @@ const errorMessage = computed(() => props.tax?.error_msg || props.tax?.tax_statu
   display: block;
   max-width: 100%;
   margin-top: 4px;
-  color: #666;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 0.76rem;
+  font-weight: 400;
   line-height: 1.4;
   text-align: start;
 
@@ -120,7 +125,7 @@ const errorMessage = computed(() => props.tax?.error_msg || props.tax?.tax_statu
   }
 
   &--error {
-    color: #555;
+    color: rgb(var(--v-theme-on-surface));
   }
 
   &--end {
@@ -141,14 +146,13 @@ const errorMessage = computed(() => props.tax?.error_msg || props.tax?.tax_statu
 
   .tax-warning {
     flex: 0 0 auto;
-    color: #c20e0e;
+    color: rgb(var(--v-theme-error));
     transform: translateY(1px);
   }
 
   .tax-title {
     min-width: 0;
     overflow: hidden;
-    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -156,24 +160,26 @@ const errorMessage = computed(() => props.tax?.error_msg || props.tax?.tax_statu
   .tax-amount {
     flex: 0 0 auto;
     margin-inline-start: 6px;
-    color: #333;
-    font-weight: 700;
+    color: rgb(var(--v-theme-on-surface));
+
+    .u--price {
+      font-weight: inherit;
+    }
   }
 
   .tax-label {
     margin-inline-end: 4px;
-    color: #777;
-    font-weight: 500;
+    color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   }
 
   .tax-collecting-disabled {
-    color: #8a5a00;
+    color: rgb(var(--v-theme-on-surface));
   }
 
   .tax-message {
     margin-top: 2px;
     overflow-wrap: anywhere;
-    color: #c20e0e;
+    color: rgb(var(--v-theme-on-surface));
   }
 }
 </style>

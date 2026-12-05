@@ -73,7 +73,7 @@ function fixture(props = {}, browser = {}) {
       } };
       if (name.includes("Slugify") || name.includes("/slugify/")) return { Slugify: { apply: (value) => value } };
       if (name.includes("ShopOptionsHelper")) return { ShopOptionsHelper: { GetLanguages: () => ["en"] } };
-      if (name === "lodash-es") return { delay: (callback) => callback() };
+      if (name === "lodash-es") return { delay: browser.delay || ((callback) => callback()) };
       return { default: passthrough };
     },
   });
@@ -187,7 +187,18 @@ function renderApp(f, slots = {}, reader = null, createApp = Vue.createSSRApp, c
   app.component("flag", passthrough);
   if (reader) for (const tag of ["v-expansion-panels", "v-expansion-panel", "v-expansion-panel-title", "v-expansion-panel-text", "v-slide-y-reverse-transition", "v-text-field", "v-textarea"]) if (!app._context.components[tag]) app.component(tag, passthrough);
   app.component("v-dialog", { props: ["modelValue"], render() { return this.modelValue ? Vue.h("div", this.$slots.default?.()) : null; } });
-  app.component("v-menu", { props: ["modelValue"], render() { return Vue.h("div", [this.$slots.activator?.({ props: { "aria-expanded": !!this.modelValue } }), this.modelValue ? this.$slots.default?.() : null]); } });
+  app.component("v-menu", {
+    props: ["modelValue", "disabled"], emits: ["update:modelValue"], data: () => ({ open: false }),
+    render() {
+      const expanded = this.modelValue ?? this.open;
+      const onClick = () => {
+        if (this.disabled) return;
+        this.open = !expanded;
+        this.$emit("update:modelValue", this.open);
+      };
+      return Vue.h("div", [this.$slots.activator?.({ props: { "aria-expanded": expanded, onClick } }), expanded ? this.$slots.default?.() : null]);
+    },
+  });
   app.component("v-btn", { props: ["disabled", "loading"], render() {
     return Vue.h("button", { ...this.$attrs, disabled: this.disabled, "data-loading": this.loading }, this.$slots.default?.());
   } });
@@ -1461,20 +1472,27 @@ test("Product Search Console opens only for an active editable saved merchant ar
 });
 
 test("Product section tabs retain the editor and metadata drafts while grouping SEO and schema under SEO", async () => {
-  const f = fixture({ articleType: 'product', productSectionTabs: true, workspace_ready: true, render_state: 'editing', initialRenderState: 'review' });
+  const f = fixture({ articleType: 'product', productSectionTabs: true, productId: 31, productTitle: 'Storefront product', workspace_ready: true, render_state: 'editing', initialRenderState: 'review' });
   assert.equal(f.component.props.productSectionTabs.default, false);
+  f.component.components.SArticleSeoEditor = {
+    props: ['productPreview'],
+    render() {
+      return Vue.h('div', { 'data-preview-product': this.productPreview?.title, 'data-preview-id': this.productPreview?.productId }, this.$slots['image-action']?.());
+    },
+  };
   f.state.article.faqs = [{ question: 'Keep this question', answer: '<p>Pending answer.</p>' }];
   f.state.article.structures = [{ '@type': 'Product', name: 'Pending schema' }];
+  f.state.article.image = null;
   let document = new JSDOM(await render(f)).window.document;
   const panels = [...document.querySelectorAll('.s-article-product__disclosure')];
-  assert.equal(panels.length, 2);
+  assert.equal(panels.length, 2, 'Structured data and Search Console remain separate disclosures');
   assert.ok(panels.every((panel) => panel.style.display === 'none'));
+  assert.equal(document.querySelector('section.s-article-product__seo--tab').style.display, 'none');
   assert.equal(document.querySelector('.s-article-product__faq').style.display, 'none');
   const rich = '<div data-block="catalog">Untouched rich body</div>';
   f.state.article.body = rich;
   f.state.$refs.editorContainer.state = 'changed';
   f.state.workspaceSection = 'seo'; f.state.syncWorkspaceSection('edit');
-  assert.equal(f.state.product_panels.seo, true, 'The SEO tab immediately exposes its actual fields');
   assert.equal(f.state.article.body, '<p>Purified body</p>', 'Leaving a changed writing surface captures it once');
   f.state.article.body = rich;
   f.state.$refs.editorContainer.purifyBody = () => { throw Error('SEO must not serialize the hidden body'); };
@@ -1482,12 +1500,32 @@ test("Product section tabs retain the editor and metadata drafts while grouping 
   assert.equal(f.state.in_edit_mode, true, 'An initial preview setting cannot disable SEO controls');
   document = new JSDOM(await render(f)).window.document;
   assert.equal(document.querySelector('.samin-article-widget').style.display, 'none');
+  const seo = document.querySelector('section.s-article-product__seo--tab');
+  assert.equal(seo.style.display, '');
+  assert.equal(seo.querySelector('[data-preview-product="Storefront product"]').getAttribute('data-preview-id'), '31');
+  assert.match(seo.querySelector('button.s-article-product__image-action').textContent, /add_image/);
+  let inserted = 0;
+  f.state.$refs.editorContainer.showProductInsert = () => inserted++;
+  f.state.openProductImage();
+  assert.deepEqual(f.events.at(-1), ['workspace-add-image']);
+  assert.equal(inserted, 0, 'SEO hands navigation to the product page before opening the native palette');
+  f.state.workspaceSection = 'edit';
+  f.state.openProductImage();
+  assert.equal(inserted, 1);
+  f.state.workspaceSection = 'seo';
   assert.ok([...document.querySelectorAll('.s-article-product__disclosure')].every((panel) => panel.style.display !== 'none'));
   assert.equal(document.querySelector('.s-article-product__faq').style.display, 'none');
   assert.equal(f.state.article.faqs[0].question, 'Keep this question');
   assert.equal(f.state.article.structures[0].name, 'Pending schema');
+  Object.assign(f.state.article, {
+    slug: 'draft-slug', page_title: 'Draft page title', description: 'Draft meta description', image: '/article/draft-cover.jpg',
+  });
+  assert.equal(f.requests.length, 0, 'Showing the preview makes no save request');
   f.state.saveChange();
-  assert.equal(f.requests[0].payload.body, rich);
+  const { body, slug, page_title, description, image } = f.requests[0].payload;
+  assert.deepEqual({ body, slug, page_title, description, image }, {
+    body: rich, slug: 'draft-slug', page_title: 'Draft page title', description: 'Draft meta description', image: '/article/draft-cover.jpg',
+  });
 });
 
 test("standalone Product FAQ remains mounted across tabs with independent active state and pending-draft protection", async () => {
@@ -1558,7 +1596,9 @@ test("Product AddFull retains its original inline FAQ disclosure and active-pane
 test("Product SEO exposes an explicit lazy Search Console report and avoids disconnected or hidden audits", async () => {
   const f = fixture({ articleType: 'product', productSectionTabs: true, workspaceSection: 'seo', workspace_ready: true });
   let document = new JSDOM(await render(f)).window.document;
-  assert.match(document.querySelector('.s-article-product__search').textContent, /global.article.search_console.connect_message/);
+  const report = document.querySelector('details.s-article-product__search');
+  assert.equal(report.open, false);
+  assert.match(report.textContent, /global.article.search_console.connect_message/);
   assert.doesNotMatch(await render(f), /data-search-console-workspace/);
   f.state.showGoogleSearch(); f.flush();
   assert.equal(f.state.show_google_tank, false);
@@ -1666,19 +1706,70 @@ test("Product scheduled metadata is compact while its tooltip retains exact loca
   assert.equal(f.state.schedule_at, scheduled);
 });
 
-test("Product AI Write explains its editable draft and never saves generated content automatically", async () => {
-  const f = fixture({ articleType: 'product', workspace_ready: true, render_state: 'editing' });
-  const document = new JSDOM(await render(f)).window.document;
-  assert.match(document.querySelector('.s-article-product__ai').textContent, /add_product.description_modern.ai_write_hint/);
-  f.state.autoGenerate();
-  assert.equal(f.requests.length, 1);
-  assert.match(f.requests[0].url, /POST_AI_ARTICLE_AUTO_GENERATE\/7\/12/);
-  assert.equal(f.state.auto_generate_busy, true);
-  f.requests[0].resolve({ data: { title: 'Editable generated title', body: '<p>Editable generated body</p>' } });
+test("Product AI Write waits for a reuse or fresh choice and leaves the generated draft editable and unsaved", async t => {
+  const node = (type, text = "") => ({ type, text, props: {}, style: {}, children: [], parent: null });
+  const renderer = Vue.createRenderer({
+    createElement: node, createText: text => node("text", text), createComment: text => node("comment", text),
+    insert(child, parent, anchor = null) {
+      if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1);
+      parent.children.splice(anchor ? parent.children.indexOf(anchor) : parent.children.length, 0, child); child.parent = parent;
+    },
+    remove(child) { if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1); child.parent = null; },
+    setText(child, text) { child.text = text; }, setElementText(child, text) { child.text = text; child.children = []; },
+    patchProp(child, key, previous, next) { child.props[key] = next; }, parentNode: child => child.parent,
+    nextSibling: child => child.parent?.children[child.parent.children.indexOf(child) + 1] || null,
+  });
+  const nodes = current => [current, ...current.children.flatMap(nodes)];
+  for (const [choice, force] of [["reuse", false], ["fresh", true]]) {
+    const f = fixture({ articleType: "product", workspace_ready: true, render_state: "editing" });
+    f.component.directives.ctrl = {};
+    const app = renderApp(f, {}, null, renderer.createApp, { SArticleEditor: {
+      methods: f.state.$refs.editorContainer, render: () => Vue.h("div"),
+    } });
+    const container = node("root"), viewer = app.mount(container).$refs.viewer;
+    t.after(() => app.unmount());
+    const action = nodes(container).find(item => item.type === "button" && item.props.class?.includes("s-article-product__ai"));
+    const menuChoice = name => nodes(container).find(item => item.props.title === `add_product.description_modern.ai_write_${name}`);
+    assert.match(nodes(action).map(item => item.text).join(" "), /add_product.description_modern.ai_write_hint/);
+    assert.equal(menuChoice(choice), undefined);
+    action.props.onClick(); await Vue.nextTick();
+    assert.equal(action.props["aria-expanded"], true);
+    assert.equal(f.requests.length, 0, "Opening the menu does not start generation");
+    for (const name of ["reuse", "fresh"]) {
+      assert.equal(menuChoice(name).props.subtitle, `add_product.description_modern.ai_write_${name}_hint`);
+    }
+    menuChoice(choice).props.onClick();
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.requests[0].url, "/POST_AI_ARTICLE_AUTO_GENERATE/7/12");
+    assert.deepEqual(plain(f.requests[0].payload), { title: "Purified title", body: "<p>Purified body</p>", ...(force ? { force } : {}) });
+    assert.equal(viewer.auto_generate_busy, true);
+    f.requests[0].resolve({ data: { title: "Editable generated title", body: "<p>Editable generated body</p>" } });
+    await settle();
+    assert.equal(viewer.article.body, "<p>Editable generated body</p>");
+    assert.equal(viewer.state, "changed");
+    assert.equal(f.requests.length, 1, "Generation does not post an article save");
+  }
+});
+
+test("a delayed fresh AI draft retry preserves force and stays scoped to the original article", async () => {
+  const retries = [];
+  const f = fixture({ articleType: "product", workspace_ready: true, render_state: "editing" }, { delay: callback => retries.push(callback) });
+  f.state.autoGenerate({ force: true });
+  f.requests[0].resolve({ data: { retry: true } });
   await settle();
-  assert.equal(f.state.article.body, '<p>Editable generated body</p>');
-  assert.equal(f.state.state, 'changed');
-  assert.equal(f.requests.length, 1, 'Generation does not post an article save');
+  assert.equal(retries.length, 1);
+  retries.shift()();
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests[1].url, f.requests[0].url);
+  assert.deepEqual(plain(f.requests[1].payload), plain(f.requests[0].payload));
+
+  f.requests[1].resolve({ data: { retry: true } });
+  await settle();
+  assert.equal(retries.length, 1);
+  f.state.article = pack(32).article;
+  retries.shift()();
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.state.article.body, "<p>Saved body</p>");
 });
 
 test("new Product descriptions retain discoverable disabled AI Write with focusable Save-first help", async () => {
@@ -1724,8 +1815,8 @@ test("vendor AI Write requires opt-in and edit permission, and generates editabl
 
   f.state.article.id = 12;
   f.state.forceLanguage = 'fa';
-  f.state.autoGenerate(true);
-  assert.deepEqual(plain(f.requests[1].payload), { title: 'Purified title', body: '<p>Purified body</p>', article_id: 12, language: 'fa' });
+  f.state.autoGenerate({ retry: true, force: true });
+  assert.deepEqual(plain(f.requests[1].payload), { title: 'Purified title', body: '<p>Purified body</p>', article_id: 12, language: 'fa', force: true });
   f.requests[1].reject({ response: { status: 402 } });
   await settle();
   assert.equal(f.requests.length, 2);

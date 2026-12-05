@@ -350,46 +350,33 @@ test("every active and actionable row remains visible while only the three most 
   assert.equal(JSON.stringify(f.props.existingFiles), before);
 });
 
-test("the empty queue has localized inert artwork and no invented upload measurements", async (t) => {
+test("the empty queue shows one localized picker and its limits without reserving queue space", async (t) => {
   for (const locale of ["en", "fa"]) {
     const f = await fixture(t, [], {}, locale);
-    const empty = f.find((value) =>
-      String(value.props.class || "").includes(
-        "b-product-file-uploader__empty",
-      ),
-    );
-    assert.ok(empty);
-    assert.ok(
-      text(empty).includes(
-        translate(locale, "product_file.modern.uploader.queue_empty"),
-      ),
-    );
-    assert.ok(
-      text(empty).includes(
-        translate(locale, "product_file.modern.uploader.queue_empty_hint"),
-      ),
-    );
-    const stage = all(
-      empty,
-      (value) => value.props["aria-hidden"] === "true",
-    )[0];
-    assert.ok(stage);
-    assert.equal(
-      all(stage, (value) => ["button", "input", "a"].includes(value.type))
-        .length,
-      0,
-    );
-    assert.ok(
-      all(stage, (value) =>
-        String(value.props.class || "").includes(
-          "sd-modern-illustration__icon",
-        ),
-      ).length >= 2,
+    const heading = f.find((value) => value.type === "h2");
+    const selectFiles = translate(locale, "product_file.modern.select_files");
+    const picker = f.all(
+      (value) => value.type === "button" && text(value) === selectFiles,
     );
     assert.equal(
-      all(empty, (value) => value.props.role === "progressbar").length,
-      0,
+      text(heading),
+      translate(locale, "product_file.modern.upload_title"),
     );
+    assert.equal(picker.length, 1);
+    let opened = 0;
+    f.state.$refs.picker.click = () => opened++;
+    picker[0].props.onClick();
+    assert.equal(opened, 1);
+    assert.ok(
+      text(f.root).includes(
+        translate(locale, "product_file.modern.upload_limit", {
+          size: numeral(f.props.maxFileBytes).format("0.[0] ib"),
+          count: 20,
+        }),
+      ),
+    );
+    assert.equal(f.all((value) => value.type === "ul").length, 0);
+    assert.equal(f.all((value) => value.props.role === "progressbar").length, 0);
     assert.deepEqual(f.calls, []);
   }
 });

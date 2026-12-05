@@ -165,7 +165,20 @@
             </div>
             <v-spacer />
             <span v-if="product_workspace && product_ai_allowed" class="s-article-product__ai-action d-inline-flex" :tabindex="!product_ai_target_ready ? 0 : undefined">
-              <v-btn class="s-article-workspace__command-button s-article-product__ai" variant="text" :disabled="!product_ai_target_ready || !workspace_can_write || !active || workspace_busy" :loading="auto_generate_busy" @click="autoGenerate()"><b-product-edit-info-icon name="Sparkles" :size="16" /><span>{{ $t('add_product.description_modern.ai_write') }}</span><v-tooltip v-if="product_ai_target_ready" activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('add_product.description_modern.ai_write_hint') }} <span v-if="IS_VENDOR_PANEL" class="sd-modern-tooltip__details">{{ $t('vendor_ai_credits.scope') }}</span></v-tooltip></v-btn>
+              <v-menu location="bottom end" width="310" max-width="calc(100vw - 24px)" :disabled="product_ai_disabled">
+                <template #activator="{ props }">
+                  <v-btn v-bind="props" class="s-article-workspace__command-button s-article-product__ai" variant="text" :aria-label="$t('add_product.description_modern.ai_write')" :disabled="product_ai_disabled" :loading="auto_generate_busy">
+                    <b-product-edit-info-icon name="Sparkles" :size="16" />
+                    <span>{{ $t('add_product.description_modern.ai_write') }}</span>
+                    <v-icon size="14" aria-hidden="true">expand_more</v-icon>
+                    <v-tooltip v-if="product_ai_target_ready" activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('add_product.description_modern.ai_write_hint') }} <span v-if="IS_VENDOR_PANEL" class="sd-modern-tooltip__details">{{ $t('vendor_ai_credits.scope') }}</span></v-tooltip>
+                  </v-btn>
+                </template>
+                <v-list class="s-article-product__ai-menu text-start" density="compact" role="menu" :aria-label="$t('add_product.description_modern.ai_write')">
+                  <v-list-item role="menuitem" prepend-icon="history" :title="$t('add_product.description_modern.ai_write_reuse')" :subtitle="$t('add_product.description_modern.ai_write_reuse_hint')" @click="autoGenerate()" />
+                  <v-list-item role="menuitem" prepend-icon="auto_awesome" :title="$t('add_product.description_modern.ai_write_fresh')" :subtitle="$t('add_product.description_modern.ai_write_fresh_hint')" @click="autoGenerate({ force: true })" />
+                </v-list>
+              </v-menu>
               <v-tooltip v-if="!product_ai_target_ready && !IS_VENDOR_PANEL" activator="parent" location="top" content-class="sd-modern-tooltip text-start" open-on-click>{{ $t('global.article.workspace.save_first') }}</v-tooltip>
             </span>
             <v-btn v-if="!product_workspace" class="sd-modern-icon-button s-article-workspace__command-button" icon variant="text" :aria-label="$t('global.article.workspace.details')" :aria-expanded="workspace_details" :disabled="workspace_busy" @click="workspace_details = !workspace_details">
@@ -521,7 +534,7 @@
               "
               :loading="auto_generate_busy"
               :title="IS_VENDOR_PANEL ? $t('vendor_ai_credits.scope') : $t('add_product.description_modern.ai_write_hint')"
-              @click="autoGenerate(!IS_VENDOR_PANEL)"
+              @click="autoGenerate({ retry: !IS_VENDOR_PANEL })"
             >
             </u-button-ai-small>
           </v-slide-y-transition>
@@ -1226,20 +1239,27 @@
         </div>
       </div>
       <template v-if="product_workspace && article">
-        <details v-show="!productSectionTabs || workspaceSection === 'seo'" class="s-article-product__disclosure s-article-product__seo sd-modern-widget" :open="product_panels.seo" @toggle="onProductPanelToggle('seo', $event)">
-          <summary><b-product-edit-info-icon name="Search" :size="18" /><span class="s-article-product__summary-copy"><span class="s-article-product__summary-title">{{ $t('add_product.description_modern.search_sharing') }}</span><span class="s-article-product__digest">{{ product_seo_digest }}</span></span><b-product-edit-info-icon name="ChevronDown" :size="16" class="s-article-product__chevron" /></summary>
-          <div class="s-article-product__disclosure-body"><s-article-seo-editor :article="article" :images="images_in_article" workspace product-workspace :disabled="!workspace_can_write || workspace_busy || !active || !in_edit_mode" @change="onChangeNote" @open-menu="$refs.editorContainer?.findAllImages()" /><v-btn v-if="!article.image && !images_in_article.length" class="sd-modern-button s-article-product__image-action" variant="outlined" prepend-icon="add_photo_alternate" :disabled="!workspace_can_write || workspace_busy || !active || !in_edit_mode" @click="$refs.editorContainer?.showProductInsert()">{{ $t('add_product.description_modern.add_image') }}</v-btn></div>
-        </details>
+        <component :is="productSectionTabs ? 'section' : 'details'" v-show="!productSectionTabs || workspaceSection === 'seo'" class="s-article-product__seo" :class="productSectionTabs ? 's-article-product__seo--tab' : 's-article-product__disclosure sd-modern-widget'" :open="productSectionTabs ? undefined : product_panels.seo" @toggle="onProductPanelToggle('seo', $event)">
+          <summary v-if="!productSectionTabs"><b-product-edit-info-icon name="Search" :size="18" /><span class="s-article-product__summary-copy"><span class="s-article-product__summary-title">{{ $t('add_product.description_modern.search_sharing') }}</span><span class="s-article-product__digest">{{ product_seo_digest }}</span></span><b-product-edit-info-icon name="ChevronDown" :size="16" class="s-article-product__chevron" /></summary>
+          <div :class="{ 's-article-product__disclosure-body': !productSectionTabs }">
+            <s-article-seo-editor :article="article" :images="images_in_article" workspace product-workspace :product-preview="productSectionTabs ? productSeoPreview : null" :disabled="!workspace_can_write || workspace_busy || !active || !in_edit_mode" @change="onChangeNote" @open-menu="$refs.editorContainer?.findAllImages()">
+              <template #image-action>
+                <v-btn v-if="!article.image && !images_in_article.length" class="sd-modern-button s-article-product__image-action" variant="outlined" prepend-icon="add_photo_alternate" :disabled="!workspace_can_write || workspace_busy || !active || !in_edit_mode" @click="openProductImage">{{ $t('add_product.description_modern.add_image') }}</v-btn>
+              </template>
+            </s-article-seo-editor>
+          </div>
+        </component>
         <component :is="productSectionTabs ? 'section' : 'details'" v-show="!productSectionTabs || workspaceSection === 'faq'" :class="productSectionTabs ? 's-article-product__faq' : 's-article-product__disclosure sd-modern-widget'" :aria-label="productSectionTabs ? $t('global.article.workspace.faq_title') : undefined" :open="productSectionTabs ? undefined : product_panels.faq" @toggle="onProductPanelToggle('faq', $event)">
           <summary v-if="!productSectionTabs"><b-product-edit-info-icon name="MessagesSquare" :size="18" /><span class="s-article-product__summary-copy"><span class="s-article-product__summary-title">{{ $t('global.article.workspace.faq_title') }}</span><span class="s-article-product__digest">{{ product_faq_digest }}</span></span><b-product-edit-info-icon name="ChevronDown" :size="16" class="s-article-product__chevron" /></summary>
           <div :class="{ 's-article-product__disclosure-body': !productSectionTabs }"><s-article-workspace-faqs v-model="article.faqs" :active="active && (productSectionTabs ? workspaceSection === 'faq' : product_panels.faq)" :edit-mode="workspace_can_write && in_edit_mode" :disabled="workspace_busy" @update:model-value="onChangeNote" @pending-change="workspace_faq_pending = $event" /></div>
         </component>
-        <details v-show="!productSectionTabs || workspaceSection === 'seo'" class="s-article-product__disclosure sd-modern-widget" :open="product_panels.schema" @toggle="onProductPanelToggle('schema', $event)">
+        <details v-show="!productSectionTabs || workspaceSection === 'seo'" class="s-article-product__disclosure sd-modern-widget" :class="{ 's-article-product__disclosure--compact': productSectionTabs }" :open="product_panels.schema" @toggle="onProductPanelToggle('schema', $event)">
           <summary><b-product-edit-info-icon name="Braces" :size="18" /><span class="s-article-product__summary-copy"><span class="s-article-product__summary-title">{{ $t('add_product.description_modern.structured_data') }}</span><span class="s-article-product__digest">{{ product_schema_digest }}</span></span><b-product-edit-info-icon name="ChevronDown" :size="16" class="s-article-product__chevron" /></summary>
           <div class="s-article-product__disclosure-body"><s-article-structured-data v-model="article.structures" workspace :active="active && product_panels.schema && (!productSectionTabs || workspaceSection === 'seo')" :edit-mode="workspace_can_write && in_edit_mode && !workspace_busy" @update:model-value="onChangeNote" @pending-change="workspace_schema_pending = $event" /></div>
         </details>
-        <section v-if="productSectionTabs && canEdit && !IS_VENDOR_PANEL" v-show="workspaceSection === 'seo'" class="s-article-product__search sd-modern-widget">
-          <div class="s-article-workspace__search-title"><img src="../assets/trademark/google.svg" alt="" width="18" height="18" /><div><h2>{{ $t('global.article.search_console.title') }}</h2><p>{{ $t('global.article.search_console.subtitle') }}</p></div></div>
+        <details v-if="productSectionTabs && canEdit && !IS_VENDOR_PANEL" v-show="workspaceSection === 'seo'" class="s-article-product__search s-article-product__disclosure s-article-product__disclosure--compact sd-modern-widget">
+          <summary><img src="../assets/trademark/google.svg" alt="" width="18" height="18" /><span class="s-article-product__summary-copy"><span class="s-article-product__summary-title">{{ $t('global.article.search_console.title') }}</span><span class="s-article-product__digest">{{ $t('global.article.search_console.subtitle') }}</span></span><b-product-edit-info-icon name="ChevronDown" :size="16" class="s-article-product__chevron" /></summary>
+          <div class="s-article-product__disclosure-body">
           <template v-if="!$shop?.search_console && !$shop?.search_console_sample">
             <p class="sd-modern-help">{{ $t('global.article.search_console.connect_message') }}</p>
             <v-btn class="sd-modern-button sd-modern-button--compact" variant="text" color="primary" prepend-icon="cable" :to="{ name: 'BPageShopSettingSeo', params: { shop_id } }">{{ $t('global.article.search_console.connect') }}</v-btn>
@@ -1247,7 +1267,8 @@
           <p v-else-if="!article.id" class="sd-modern-help">{{ $t('global.article.workspace.save_first') }}</p>
           <v-btn v-else-if="!show_google_tank" class="sd-modern-button sd-modern-button--compact" variant="outlined" :disabled="!active || workspace_busy" @click="showGoogleSearch()">{{ $t('add_product.description_modern.view_search_report') }}</v-btn>
           <s-article-search-console v-if="show_google_tank && workspaceSection === 'seo' && active && article.id && ($shop?.search_console || $shop?.search_console_sample)" :key="'seo' + article.id" :article="article" :shop="$shop" workspace />
-        </section>
+          </div>
+        </details>
       </template>
       <div v-if="workspace && !product_workspace && ['edit', 'seo', 'faq'].includes(workspaceSection)" class="s-article-workspace__save-state" :class="{ 's-article-workspace__save-state--wide': workspaceSection !== 'edit' }" role="status">{{ $t(workspace_has_changes ? 'global.article.workspace.unsaved' : 'global.article.workspace.saved') }}</div>
 
@@ -1485,7 +1506,7 @@ export default {
     SArticleWorkspaceComments,
   },
   inject: { $shop: { default: null } },
-  emits: ["request-auto-translate", "update-article", "delete", "get-data", "workspace-preview", "workspace-edit", "workspace-dirty", "workspace-busy", "help-reader-state"],
+  emits: ["request-auto-translate", "update-article", "delete", "get-data", "workspace-preview", "workspace-edit", "workspace-dirty", "workspace-busy", "workspace-add-image", "help-reader-state"],
   props: {
     workspace: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
@@ -1512,6 +1533,7 @@ export default {
       required: false,
       type: Number,
     },
+    productTitle: { type: String, default: '' },
 
     tags: {
       required: false,
@@ -1815,8 +1837,10 @@ export default {
       };
     },
     product_workspace() { return this.workspace && this.articleType === Article.Types.Product.code; },
+    productSeoPreview() { return { title: this.productTitle, productId: this.productId, shop: this.$shop }; },
     product_ai_allowed() { return !this.IS_VENDOR_PANEL || this.$shop?.vendor_ai_enabled === true; },
     product_ai_target_ready() { return this.IS_VENDOR_PANEL ? !!this.productId : !!this.article?.id; },
+    product_ai_disabled() { return !this.product_ai_target_ready || !this.workspace_can_write || !this.active || this.workspace_busy; },
     hasUnsavedChanges() { return this.workspace_has_changes; },
     workspaceBusy() { return this.workspace_busy; },
     saveBlocked() { return this.workspace && (!this.active || (this.product_workspace && !this.workspace_ready) || !this.showContent || !this.workspace_can_write || this.workspace_busy || this.workspace_pending_changes || !!this.workspace_setting || this.workspace_schedule || this.workspace_tools || this.dialog_timeline); },
@@ -2305,6 +2329,11 @@ export default {
     onProductPanelToggle(key, event) {
       this.product_panels[key] = !!event.target.open;
       if (key === 'seo' && this.product_panels.seo) this.$nextTick(() => this.$refs.editorContainer?.findAllImages());
+    },
+    openProductImage() {
+      if (!this.workspace_can_write || this.workspace_busy || !this.active || !this.in_edit_mode) return;
+      if (this.productSectionTabs && this.workspaceSection === 'seo') this.$emit('workspace-add-image');
+      else this.$refs.editorContainer?.showProductInsert();
     },
     toggleProductPreview() {
       if (!this.product_workspace || !this.active || this.workspace_busy || this.workspace_pending_changes) return;
@@ -3064,12 +3093,15 @@ export default {
 
     // ┣━━━━━━━━━━━━━━━━━━━━━━━━━━ AI / Auto generate article  ━━━━━━━━━━━━━━━━━━━━━━━━━━┫
 
-    autoGenerate(retry = false) {
+    autoGenerate({ retry = false, force = false } = {}) {
       if (!this.product_ai_allowed || this.auto_generate_busy) return;
       if (this.workspace && (!this.active || !this.workspace_can_write || this.workspace_busy)) return;
       const vendorId = this.IS_VENDOR_PANEL ? this.$route.params.vendor_id : null;
       if (vendorId && (this.articleType !== Article.Types.Product.code || !this.canEdit || !this.product_ai_target_ready)) return;
       const generation = this._workspaceGeneration, sourceArticle = this.article;
+      const retryGeneration = () => {
+        if (generation === this._workspaceGeneration && sourceArticle === this.article) this.autoGenerate({ force });
+      };
 
       if (!this.product_ai_target_ready) {
         return NotificationService.showErrorAlert(null, "Save article first.");
@@ -3091,18 +3123,14 @@ export default {
         .post(url, {
           title,
           body,
+          ...(force ? { force: true } : {}),
           ...(vendorId && sourceArticle.id ? { article_id: sourceArticle.id } : {}),
           ...(vendorId && language ? { language } : {}),
         })
         .then(({ data }) => {
           if (this.workspace && (generation !== this._workspaceGeneration || sourceArticle !== this.article || !this.workspace_can_write)) return;
           if (!vendorId && data.retry /*Retry after ms*/) {
-            delay(
-              () => {
-                this.autoGenerate(false);
-              },
-              data.retry_ms ? data.retry_ms : 2 * 60000,
-            );
+            delay(retryGeneration, data.retry_ms || 2 * 60000);
             return;
           }
 
@@ -3124,9 +3152,7 @@ export default {
           if (this.workspace && (generation !== this._workspaceGeneration || sourceArticle !== this.article || !this.workspace_can_write)) return;
           if (retry && !vendorId && ![402, 403, 429].includes(error?.response?.status)) {
             // Retry after 2 minutes
-            delay(() => {
-              this.autoGenerate(false);
-            }, 2 * 60000);
+            delay(retryGeneration, 2 * 60000);
           } else {
             NotificationService.showLaravelError(error);
           }
@@ -3291,7 +3317,13 @@ export default {
   .s-article-product__disclosure[open] .s-article-product__digest { display: none; }
   .s-article-product__disclosure[open] .s-article-product__chevron { transform: rotate(180deg); }
   .s-article-product__disclosure-body { box-sizing: border-box; min-width: 0; padding: 0 23px 23px; }
+  .s-article-product__seo--tab { margin-block-end: 14px; }
+  .s-article-product__disclosure--compact { margin-block-end: 10px; border-radius: 12px; }
+  .s-article-product__disclosure--compact > summary { min-height: 61px; padding: 11px 14px; gap: 10px; border-radius: 12px; }
+  .s-article-product__disclosure--compact .s-article-product__summary-copy { gap: 0; }
+  .s-article-product__disclosure--compact .s-article-product__summary-title { font-size: 13px; font-weight: 640; line-height: 19px; }
   .s-article-product__image-action { margin-top: 14px; }
+  .s-article-product__seo--tab .s-article-product__image-action { min-height: 38px; margin-block-start: auto; border-color: var(--sd-modern-border); font-size: 13px; }
   .s-article-product__disclosure-body :deep(.s--article-seo-editor--workspace), .s-article-product__disclosure-body :deep(.s-article-workspace-faqs__list), .s-article-product__disclosure-body :deep(.s-article-structures-refined) { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
   .s-article-product__disclosure-body :deep(.s--article-seo-editor__heading > h2), .s-article-product__disclosure-body :deep(.s-article-workspace-faqs__section-heading h2), .s-article-product__disclosure-body :deep(.s-article-structures-refined__heading h2) { display: none; }
 }
@@ -3311,6 +3343,7 @@ export default {
     .s-article-product__ai-action { grid-column: 1 / -1; justify-content: flex-end; }
     .s-article-workspace__command-button { height: auto; min-height: 44px; justify-content: start; white-space: normal; padding-inline: 9px; }
     .s-article-workspace__command-button :deep(.v-btn__content) { min-width: 0; max-width: 100%; white-space: normal; text-align: start; }
+    .s-article-product__seo--tab .s-article-product__image-action { min-height: 44px; }
     .s-article-product__actions .sd-modern-button, .s-article-workspace__schedule-control .sd-modern-button { min-height: 44px; }
   }
 }
@@ -3325,6 +3358,11 @@ export default {
 }
 .s-article-workspace__menu { font-family: inherit; min-width: 230px; }
 .s-article-workspace__menu :deep(.v-list-item-title) { font-size: 13px; font-weight: 400; line-height: 20px; }
+.s-article-product__ai-menu {
+  :deep(.v-list-item) { min-height: 44px; padding-block: 8px; }
+  :deep(.v-list-item-title) { font-size: 13px; font-weight: 550; line-height: 19px; white-space: normal; }
+  :deep(.v-list-item-subtitle) { display: block; color: var(--sd-modern-muted); font-size: 12px; line-height: 17px; white-space: normal; }
+}
 .s-article-workspace__setting { width: 290px; max-width: calc(100vw - 32px); padding: 18px; border: 1px solid rgba(var(--v-theme-on-surface), 0.1); border-radius: 12px; }
 .s-article-workspace__setting h2 { margin: 0 0 14px; font-family: inherit; font-size: 14px !important; font-weight: 500; line-height: 22px; }
 .s-article-workspace__setting-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }

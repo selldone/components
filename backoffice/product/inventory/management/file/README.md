@@ -1,13 +1,17 @@
 # Product file inventory
 
 `BProductInventoryManagementFile` keeps the protected shop/vendor endpoints and
-subscription-content ownership. The approved Refined
-layout is opt-in through `modern`; the Backoffice product Inventory route enables
-it for FILE products. Full/Studio editors, vendor inventory and membership content
-retain their existing presentation.
+subscription-content ownership. The approved Files first
+layout is opt-in through `modern`. Backoffice enables it for FILE products in
+both the standalone Files tab and Edit Product → Files for sale. Both entry
+points read and update the same product files. In Edit, the file manager stays
+mounted when switching sections, so the active upload queue and file controls
+retain their state. The creation wizard, Studio, vendor inventory and membership
+content retain their existing presentation.
 
-The Refined view shows upload and shop-wide storage in adjacent widgets, then a
-full-width file list. Each row retains the canonical file icon, name, creation and
+The Files first view shows a compact upload strip above the file list. Shop storage
+and this product's format breakdown sit in two separate widgets at the list's
+logical end on desktop and below it on narrow screens. Each row retains the canonical file icon, name, creation and
 last-download dates, download count, size, paid/sample access and native download
 and confirmed deletion. Rename keeps the original extension. Drag ordering and
 the keyboard-accessible Move up/down menu persist the same ordered file IDs.
@@ -23,7 +27,7 @@ stay private in memory and are released on completion, dismissal or scope dispos
 Each of the last five attempts retains at most 120 weighted samples spanning the
 whole attempt, with no full-file reads, image decoding or binary persistence.
 
-Column and mobile sorting by filename, access, downloads or size changes only the
+Column and toolbar sorting by filename, access, downloads or size changes only the
 local view; Manual order restores saved ordering and enables drag/keyboard reordering.
 
 The existing authorization response controls method, URL, headers, form fields,
@@ -58,33 +62,29 @@ Subscription content continues to use `content.files` and `content_id`, without
 paid/sample controls or guest-checkout guidance. No storage/API contract changes
 are introduced by this presentation.
 
-The storage widget also shows this product's completed file bytes, grouped by
+The product file widget shows this product's completed file bytes, grouped by
 case-insensitive filename extension. Files without an extension remain in Unknown
 format. Up to six format groups keep their own identity regardless of size;
-larger mixtures show the five largest and Other formats through the existing
-leader-line donut. All displayed portions have callouts. The 140px chart has no
-visible repeated heading or filename legend, but retains an accessible scope
-caption and exact totals. Hover, keyboard focus and tap reveal at most five file
-names/sizes per portion plus the remaining count, inside the shared bounded
+larger mixtures show the five largest and Other formats. Labeled horizontal bars
+show each format's share of stored bytes and its exact formatted size. Hover,
+keyboard focus and tap reveal at most five file names/sizes per format plus the remaining count, inside the shared bounded
 tooltip. These totals use the same `size * 1000` byte convention as the file rows;
 they do not use the shop-wide capacity as their denominator. Invalid, zero-sized
 and uploading entries are excluded without changing the source file list.
 
-Reference geometry: 1040px shared content width, 24px widget insets, 20px widget
-corners, 23/32px page title, 15/24px section titles, 13/22px file names, 11/18px
-date text, 56px minimum desktop rows, and 8px between operational actions. At
-950px the list uses labeled rows; at 700px upload/storage stack; at 440px and on
-coarse pointers the file details and 44px actions share wrapping rows beneath the
-identity instead of occupying a separate row each. Desktop dates stay on one
-ellipsized line with exact timestamp titles; mobile dates can wrap for readability.
+Reference geometry: 1040px shared content width, 14px gaps, 18px widget corners,
+23/31px page title, 15/22px section titles, 13/22px file names, 11/15px dates,
+and 8px between operational actions. The storage rail moves under the list at
+865px of available content width, and its cards stack at 415px. The list
+reflows into labeled rows below 590px of inner width. Touch controls retain
+44px targets. Dates can wrap and retain exact timestamp titles.
 Logical placement supports RTL; the application owns the font and appearance conversion.
 Uploader actions remain inline in cards up to 600px wide, with an accessible icon
 Retry replacing its wider text button. Expanded attempt histories use a full-width
 64px vector plot and separate, unscaled HTML axis labels.
-Adjacent desktop widgets stretch to equal height; an empty queue fills the upload
-widget with a compact illustration and guidance. Completed-page changes reserve
-three row slots and queue height changes animate from their current rendered size.
-Reduced-motion preferences disable the illustration and queue transitions.
+The uploader shows its drop target and actual limits while the queue is empty.
+Completed-page changes reserve three row slots, and queue height changes animate
+from their current rendered size. Reduced-motion preferences disable transitions.
 
 Verification: `node --test @selldone/components-vue/backoffice/product/inventory/management/file/BProductInventoryManagementFile.test.mjs`
 and `node --test @selldone/components-vue/backoffice/product/inventory/management/file/BProductFileStorageChart.test.mjs`,

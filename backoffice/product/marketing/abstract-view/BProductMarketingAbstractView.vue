@@ -18,21 +18,14 @@
     class="b-product-analytics b-product-expectations-modern sd-modern-widget text-start"
   >
     <header class="sd-modern-header">
-      <div class="sd-modern-title">
-        <span class="sd-modern-icon sd-modern-icon--plain"
-          ><v-icon size="18" aria-hidden="true"
-            >notifications_active</v-icon
-          ></span
-        >
-        <div>
-          <h2 class="sd-modern-title-text">
-            {{ $t("b_product_dashboard.analytics.expectations_title") }}
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t("b_product_dashboard.analytics.expectations_subtitle") }}
-          </p>
-        </div>
-      </div>
+      <b-product-overview-title icon="bell-ring">
+        <h2 class="sd-modern-title-text">
+          {{ $t("b_product_dashboard.analytics.expectations_title") }}
+        </h2>
+        <p class="sd-modern-subtitle">
+          {{ $t("b_product_dashboard.analytics.expectations_subtitle") }}
+        </p>
+      </b-product-overview-title>
     </header>
     <div
       v-for="item in expectationLists"
@@ -141,11 +134,12 @@
 </template>
 
 <script lang="ts">
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 
 export default {
   name: "BProductMarketingAbstractView",
-  components: { SWidgetBox },
+  components: { BProductOverviewTitle, SWidgetBox },
   props: {
     modern: Boolean,
     product: {

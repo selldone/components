@@ -16,30 +16,36 @@
   <div :class="{ 'b-product-pricing-refined': modern }">
     <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Refined (Backoffice Pricings tab) ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
     <template v-if="modern">
-      <header class="sd-modern-header b-product-pricing-refined__header">
-        <div>
-          <h1>{{ t("title") }}</h1>
-          <p class="sd-modern-subtitle">{{ t("subtitle") }}</p>
-        </div>
-        <div class="sd-modern-actions">
-          <v-btn
-            class="sd-modern-button"
-            color="primary"
-            variant="flat"
-            prepend-icon="add"
-            @click="showEdit()"
-            >{{ t("add_plan") }}</v-btn
-          >
-          <u-smart-menu
-            modern
-            icon="more_vert"
-            :title="t('more_tools')"
-            :with-trashed="withTrashed"
-            has-with-trashed
-            @update:withTrashed="(val) => $emit('update:withTrashed', val)"
-          />
-        </div>
-      </header>
+      <component
+        :is="pageHeader || 'header'"
+        :class="pageHeader ? undefined : 'sd-modern-header b-product-pricing-refined__header'"
+        v-bind="pageHeader ? { title: t('title'), subtitle: t('subtitle'), icon: 'sell' } : undefined"
+      >
+        <template #[pageHeader?'actions':'default']>
+          <div v-if="!pageHeader">
+            <h1>{{ t("title") }}</h1>
+            <p class="sd-modern-subtitle">{{ t("subtitle") }}</p>
+          </div>
+          <div class="sd-modern-actions">
+            <v-btn
+              class="sd-modern-button"
+              color="primary"
+              variant="flat"
+              prepend-icon="add"
+              @click="showEdit()"
+              >{{ t("add_plan") }}</v-btn
+            >
+            <u-smart-menu
+              modern
+              icon="more_vert"
+              :title="t('more_tools')"
+              :with-trashed="withTrashed"
+              has-with-trashed
+              @update:withTrashed="(val) => $emit('update:withTrashed', val)"
+            />
+          </div>
+        </template>
+      </component>
 
       <section
         class="sd-modern-widget b-product-pricing-refined__overview"
@@ -265,6 +271,7 @@ export default {
     USmartMenu,
   },
   props: {
+    pageHeader: Object,
     shop: {
       required: true,
       type: Object,

@@ -42,7 +42,7 @@
         <div class="b-products-window__import-filter-heading"><h2>{{ $t('add_product.spec_import.filters') }}</h2><v-btn class="sd-modern-button sd-modern-button--inline" variant="text" color="primary" @click="resetImportFilters">{{ $t('add_product.spec_import.clear_filters') }}</v-btn></div>
         <div class="b-products-window__import-availability"><label><input v-model="only_available" type="checkbox" @change="product_page = 1" /><span>{{ $t('add_product.spec_import.available') }}</span></label><v-btn class="sd-modern-info-button sd-modern-icon-button" icon variant="text" :aria-label="$t('add_product.spec_import.available')"><b-product-edit-info-icon name="Info" :size="15" /><v-tooltip activator="parent" location="top" :open-on-click="true" content-class="sd-modern-tooltip text-start">{{ $t('add_product.spec_import.availability_help') }}</v-tooltip></v-btn></div>
         <div class="b-products-window__import-filter-columns">
-          <fieldset><legend>{{ $t('global.commons.product_type') }}</legend><div><label v-for="type in ProductType" :key="type.code"><input v-model="filters" type="checkbox" :value="type.code" @change="onFilterChange" /><img :src="type.image" width="16" height="16" alt="" /><span>{{ $t(type.name) }}</span></label></div></fieldset>
+          <fieldset v-if="!requiredProductType"><legend>{{ $t('global.commons.product_type') }}</legend><div><label v-for="type in ProductType" :key="type.code"><input v-model="filters" type="checkbox" :value="type.code" @change="onFilterChange" /><img :src="type.image" width="16" height="16" alt="" /><span>{{ $t(type.name) }}</span></label></div></fieldset>
           <fieldset><legend>{{ $t('global.commons.status') }}</legend><div><label v-for="status in ProductStatus" :key="status.code"><input v-model="filters" type="checkbox" :value="status.code" @change="onFilterChange" /><span>{{ $t(status.name) }}</span></label></div></fieldset>
         </div>
         <b-vendor-input v-if="IS_MARKETPLACE && !IS_VENDOR_PANEL" v-model="vendor_filter" :shop="shop" class="b-products-window__import-vendor" :label="$t('global.commons.vendor')" clearable flat hide-details variant="plain" @change="product_page = 1; fetchData()" />
@@ -148,6 +148,7 @@
 
         <b-inventory-filter
           v-model="filters"
+          :hide-product-types="!!requiredProductType"
           :shop="shop"
           class="min-width-200"
           :class="{ 'b-products-window__inventory-filter': modern }"
@@ -2546,6 +2547,7 @@ export default {
       // Disable selecting these types PHYSICAL, Virtual ,...
       type: Array,
     },
+    requiredProductType: String,
 
     withProductTranslations: { type: Boolean, default: false },
     withCategoryTranslations: { type: Boolean, default: false },
@@ -2697,7 +2699,7 @@ export default {
         context?.vendorId === this.vendor?.id && context?.dir === this.current_dir_id &&
         this.product_page === 1 &&
         !this.search && !this.filters.length && !this.only_available &&
-        !this.vendor_filter && !this.showDeletes && !this.route_types.length &&
+        !this.vendor_filter && !this.showDeletes && !this.requiredProductType && !this.route_types.length &&
         !this.inDragState
       );
     },
@@ -2728,7 +2730,7 @@ export default {
       ];
     },
     route_types() {
-      if (this.isSpecImport) return [];
+      if (this.isSpecImport || this.requiredProductType) return [];
       if (this.$route.name !== "BPageShopProductsList") return [];
       const selected = [this.$route.query.types].flat();
       return Object.values(ProductType)
@@ -2964,6 +2966,15 @@ export default {
       this.fetchData();
     },
     only_available() {
+      this.fetchData();
+    },
+
+    requiredProductType(type) {
+      if (type) this.filters = this.filters.filter((filter) => !ProductType[filter]);
+      else this.applyRouteTypes();
+      this.products = [];
+      this.products_count = 0;
+      this.product_page = 1;
       this.fetchData();
     },
 
@@ -3398,10 +3409,11 @@ export default {
       const with_folders = this.product_page === 1;
       // Type links open the complete catalog without changing the folder used by add/move actions.
       const typed_catalog = this.route_types.length > 0 && !this.current_dir_id;
+      const requiredType = this.requiredProductType;
 
       const params = {
         statuses: this.filters?.filter((x) => !!ProductStatus[x]),
-        types: this.filters?.filter((x) => !!ProductType[x]),
+        types: requiredType ? [requiredType] : this.filters?.filter((x) => !!ProductType[x]),
 
         offset,
         limit, // Just for update query!
@@ -3435,7 +3447,8 @@ export default {
       const context = { shopId: this.shop.id, vendorId: this.vendor?.id, dir: this.current_dir_id };
       // Only the current read may establish an empty location or release its loading state.
       const isCurrentRequest = () => this.LAST_QUERY_PARAMS === params &&
-        context.shopId === this.shop?.id && context.vendorId === this.vendor?.id;
+        context.shopId === this.shop?.id && context.vendorId === this.vendor?.id &&
+        requiredType === this.requiredProductType;
       // Import searches cancel older reads; only the latest browse request owns the view.
       const importRequestId = this.isSpecImport ? ++this.importRequestId : null;
 
@@ -3456,7 +3469,7 @@ export default {
         if (importRequestId !== null && importRequestId !== this.importRequestId) return;
         this.products_count = total;
 
-        this.products = products;
+        this.products = requiredType ? (products || []).filter((product) => product.type === requiredType) : products;
 
         if (with_folders) {
           this.folders = folders;

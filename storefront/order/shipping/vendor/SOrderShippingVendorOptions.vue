@@ -15,7 +15,7 @@
 <template>
   <s-cart-shipping-options
     :basket="basket"
-    :transportations="vendorShippingOption.transportations"
+    :transportations="transportations"
     v-model:transportation="transportation"
     :item-ids="vendorShippingOption.item_ids"
     :deliveryInfo="vendor_delivery_info"
@@ -27,7 +27,7 @@
     :warehouse="vendorShippingOption.warehouse"
     :selectedPickup="selected_pickup"
     @pickupSelected="selectPickup"
-    pickup-item-bg-color="#f4ffed"
+    @select-address="$emit('select-address')"
   ></s-cart-shipping-options>
 </template>
 
@@ -42,7 +42,7 @@ export default {
   },
   inject: ["$shop"],
 
-  emits: ["set-basket-config"],
+  emits: ["set-basket-config", "select-address"],
   props: {
     basket: {
       required: true,
@@ -69,11 +69,12 @@ export default {
   },
 
   computed: {
+    transportations() {
+      return Object.values(this.vendorShippingOption.transportations || {});
+    },
     selected_pickup() {
-      return this.deliveryInfo.type === ShopTransportations.Pickup.code &&
-        this.transportation?.pickups
-        ? this.transportation.pickups[0]
-        : null;
+      if (this.vendor_delivery_info.type !== ShopTransportations.Pickup.code) return null;
+      return this.transportations.find((item) => item.type === ShopTransportations.Pickup.code)?.pickups?.[0];
     },
   },
 
@@ -87,34 +88,26 @@ export default {
         !this.deliveryInfo.vendor_shippings ||
         !Array.isArray(this.deliveryInfo.vendor_shippings)
       )
-        this.deliveryInfo.vendor_shippings = [];
+        this.deliveryInfo.vendor_shippings = Object.values(this.deliveryInfo.vendor_shippings || {});
 
       this.vendor_delivery_info = this.deliveryInfo.vendor_shippings?.find(
         (x) => x.vendor_id === this.vendorShippingOption.vendor_id,
       );
 
       if (!this.vendor_delivery_info) {
-        this.vendor_delivery_info = {};
+        this.vendor_delivery_info = { vendor_id: this.vendorShippingOption.vendor_id };
         this.deliveryInfo.vendor_shippings.push(this.vendor_delivery_info);
       }
     },
     setBasketConfig() {
+      if (!this.transportation) return;
       this.vendor_delivery_info.type = this.transportation.type;
-      console.log(
-        "Vendor Shipping Update",
-        this.vendor_delivery_info,
-        "vendor_shippings",
-        this.deliveryInfo.vendor_shippings,
-      );
       this.$emit("set-basket-config");
     },
 
     // ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Pickup ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅
-    selectPickup({ pickup, transportation }) {
+    selectPickup({ transportation }) {
       this.transportation = transportation;
-
-      this.deliveryInfo.type = this.transportation?.type;
-
       this.setBasketConfig();
     },
   },

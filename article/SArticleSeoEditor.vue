@@ -16,7 +16,7 @@
   <div
     :class="[
       workspace ? 'sd-modern-widget s--article-seo-editor--workspace' : 's--shadow-no-padding p-3',
-      { 'pointer-pointer': !workspace && !opened },
+      { 'pointer-pointer': !workspace && !opened, 's--article-seo-editor--product-preview': productPreview },
     ]"
     :style="workspace ? undefined : '--background:#fff'"
     class="s--article-seo-editor text-start"
@@ -62,79 +62,121 @@
       <v-expand-transition>
         <div v-if="workspace || opened" class="description-input" :class="{ 'pt-3': !workspace }">
           <form id="article-edit-form" @submit="workspace && $event.preventDefault()">
-            <header v-if="workspace" class="s--article-seo-editor__heading">
-              <h2>{{ $t('global.article.workspace.search_details') }}</h2>
-              <p>{{ $t('global.article.workspace.search_details_hint') }}</p>
-            </header>
-            <v-text-field
-              v-model="slug"
-              :class="workspace ? 'sd-modern-underlined-field s--article-seo-editor__slug' : 'm-3 english-field'"
-              :disabled="disabled"
-              counter="128"
-              :persistent-counter="workspace"
-              :label="workspace ? $t('global.article.workspace.url_slug') : 'URL'"
-              :messages="workspace ? $t(productWorkspace ? 'add_product.description_modern.description_slug_hint' : 'global.article.workspace.url_hint') : 'Use a clear and short URL, You can change it without worrying about the link being broken.'"
-              :prepend-inner-icon="workspace ? undefined : 'link'"
-              :persistent-placeholder="workspace"
-              variant="underlined"
-              @update:model-value="workspace && onChange()"
-              @change="!workspace && onChange()"
-            >
-              <template v-if="!workspace" v-slot:append-inner>
-                <u-progress-score
-                  :value="$SEO.GetPageURLScore(slug)"
-                ></u-progress-score>
-              </template>
-            </v-text-field>
+            <div class="s--article-seo-editor__fields">
+              <header v-if="productPreview" class="s--article-seo-editor__section-heading">
+                <v-icon size="16" aria-hidden="true">tune</v-icon>
+                <div>
+                  <h2>{{ $t('add_product.description_modern.search_sharing') }}</h2>
+                  <p>{{ $t('add_product.description_modern.seo_fields_hint') }}</p>
+                </div>
+              </header>
+              <header v-else-if="workspace" class="s--article-seo-editor__heading">
+                <h2>{{ $t('global.article.workspace.search_details') }}</h2>
+                <p>{{ $t('global.article.workspace.search_details_hint') }}</p>
+              </header>
+              <label v-if="productPreview" class="s--article-seo-editor__field-label" :for="`${fieldId}-slug`">{{ $t('global.article.workspace.url_slug') }}</label>
+              <v-text-field
+                :id="productPreview ? `${fieldId}-slug` : undefined"
+                v-model="slug"
+                :class="productPreview ? 's--article-seo-editor__field s--article-seo-editor__slug' : workspace ? 'sd-modern-underlined-field s--article-seo-editor__slug' : 'm-3 english-field'"
+                :disabled="disabled"
+                counter="128"
+                :persistent-counter="workspace"
+                :label="productPreview ? undefined : workspace ? $t('global.article.workspace.url_slug') : 'URL'"
+                :messages="workspace ? $t(productWorkspace ? 'add_product.description_modern.description_slug_hint' : 'global.article.workspace.url_hint') : 'Use a clear and short URL, You can change it without worrying about the link being broken.'"
+                :prepend-inner-icon="workspace ? undefined : 'link'"
+                :persistent-placeholder="workspace"
+                :variant="productPreview ? 'outlined' : 'underlined'"
+                :density="productPreview ? 'compact' : undefined"
+                @update:model-value="workspace && onChange()"
+                @change="!workspace && onChange()"
+              >
+                <template v-if="!workspace" v-slot:append-inner>
+                  <u-progress-score
+                    :value="$SEO.GetPageURLScore(slug)"
+                  ></u-progress-score>
+                </template>
+              </v-text-field>
 
-            <v-text-field
-              v-model="page_title"
-              :class="workspace ? 'sd-modern-underlined-field' : 'm-3 english-field'"
-              :disabled="disabled"
-              counter="128"
-              :persistent-counter="workspace"
-              :label="workspace ? $t('global.article.workspace.page_title') : 'Page title'"
-              :messages="workspace ? $t(productWorkspace ? 'add_product.description_modern.product_page_title_hint' : 'global.article.workspace.page_title_hint') : 'Leave it empty to set the page title the same as the article title.'"
-              :prepend-inner-icon="workspace ? undefined : 'arrow_right'"
-              :placeholder="workspace && !productWorkspace ? article.title : undefined"
-              :persistent-placeholder="workspace"
-              variant="underlined"
-              @update:model-value="workspace && onChange()"
-              @change="!workspace && onChange()"
-            >
-              <template v-if="!workspace" v-slot:append-inner>
-                <u-progress-score
-                  :value="$SEO.GetPageTitleScore(page_title)"
-                ></u-progress-score>
-              </template>
-            </v-text-field>
+              <label v-if="productPreview" class="s--article-seo-editor__field-label" :for="`${fieldId}-title`">{{ $t('global.article.workspace.page_title') }}</label>
+              <v-text-field
+                :id="productPreview ? `${fieldId}-title` : undefined"
+                v-model="page_title"
+                :class="productPreview ? 's--article-seo-editor__field' : workspace ? 'sd-modern-underlined-field' : 'm-3 english-field'"
+                :disabled="disabled"
+                counter="128"
+                :persistent-counter="workspace"
+                :label="productPreview ? undefined : workspace ? $t('global.article.workspace.page_title') : 'Page title'"
+                :messages="workspace ? $t(productWorkspace ? 'add_product.description_modern.product_page_title_hint' : 'global.article.workspace.page_title_hint') : 'Leave it empty to set the page title the same as the article title.'"
+                :prepend-inner-icon="workspace ? undefined : 'arrow_right'"
+                :placeholder="workspace && !productWorkspace ? article.title : undefined"
+                :persistent-placeholder="workspace"
+                :variant="productPreview ? 'outlined' : 'underlined'"
+                :density="productPreview ? 'compact' : undefined"
+                @update:model-value="workspace && onChange()"
+                @change="!workspace && onChange()"
+              >
+                <template v-if="!workspace" v-slot:append-inner>
+                  <u-progress-score
+                    :value="$SEO.GetPageTitleScore(page_title)"
+                  ></u-progress-score>
+                </template>
+              </v-text-field>
 
-            <v-textarea
-              v-model="description"
-              :label="$t(workspace ? 'global.article.workspace.meta_description' : 'global.article.edit_window.digest')"
-              :disabled="disabled"
-              :messages="workspace ? $t('global.article.workspace.meta_description_hint') : undefined"
-              :rows="3"
-              auto-grow
-              :persistent-placeholder="workspace"
-              :class="workspace ? 'sd-modern-underlined-field s--article-seo-editor__description' : 'm-3'"
-              counter="256"
-              :persistent-counter="workspace"
-              variant="underlined"
-              @update:model-value="workspace && onChange()"
-              @change="!workspace && onChange()"
-            >
-              <template v-if="!workspace" v-slot:append-inner>
-                <u-progress-score
-                  :value="$SEO.GetPageDescription(description)"
-                ></u-progress-score>
-              </template>
-            </v-textarea>
+              <label v-if="productPreview" class="s--article-seo-editor__field-label" :for="`${fieldId}-description`">{{ $t('global.article.workspace.meta_description') }}</label>
+              <v-textarea
+                :id="productPreview ? `${fieldId}-description` : undefined"
+                v-model="description"
+                :label="productPreview ? undefined : $t(workspace ? 'global.article.workspace.meta_description' : 'global.article.edit_window.digest')"
+                :disabled="disabled"
+                :messages="workspace ? $t('global.article.workspace.meta_description_hint') : undefined"
+                :rows="3"
+                auto-grow
+                :persistent-placeholder="workspace"
+                :class="productPreview ? 's--article-seo-editor__field s--article-seo-editor__description' : workspace ? 'sd-modern-underlined-field s--article-seo-editor__description' : 'm-3'"
+                counter="256"
+                :persistent-counter="workspace"
+                :variant="productPreview ? 'outlined' : 'underlined'"
+                :density="productPreview ? 'compact' : undefined"
+                @update:model-value="workspace && onChange()"
+                @change="!workspace && onChange()"
+              >
+                <template v-if="!workspace" v-slot:append-inner>
+                  <u-progress-score
+                    :value="$SEO.GetPageDescription(description)"
+                  ></u-progress-score>
+                </template>
+              </v-textarea>
+            </div>
+
+            <section v-if="productPreview" class="s--article-seo-editor__search-preview">
+              <header class="s--article-seo-editor__section-heading">
+                <v-icon size="16" aria-hidden="true">manage_search</v-icon>
+                <div>
+                  <h2>{{ $t('add_product.description_modern.google_search_preview') }}</h2>
+                  <p>{{ $t('add_product.description_modern.google_search_preview_hint') }}</p>
+                </div>
+              </header>
+              <div class="s--article-seo-editor__result">
+                <div class="s--article-seo-editor__result-site">
+                  <span class="s--article-seo-editor__result-icon"><v-icon size="16" aria-hidden="true">public</v-icon></span>
+                  <div>
+                    <strong dir="auto">{{ productPreview.shop?.title || productPreview.shop?.name }}</strong>
+                    <bdi v-if="productPreviewUrl" class="s--article-seo-editor__result-url" dir="ltr">{{ productPreviewUrl }}</bdi>
+                  </div>
+                </div>
+                <div class="s--article-seo-editor__result-title" dir="auto">{{ page_title?.trim() || productPreview.title || $t('global.article.workspace.new_title') }}</div>
+                <p v-if="description?.trim()" class="s--article-seo-editor__result-description" dir="auto">{{ description }}</p>
+              </div>
+            </section>
 
             <section v-if="workspace" class="s--article-seo-editor__image-section">
-              <div class="s--article-seo-editor__heading">
-                <h3>{{ $t('global.article.workspace.sharing_image') }}</h3>
-                <p>{{ $t('global.article.workspace.sharing_image_hint') }}</p>
+              <div :class="productPreview ? 's--article-seo-editor__section-heading' : 's--article-seo-editor__heading'">
+                <v-icon v-if="productPreview" size="16" aria-hidden="true">collections</v-icon>
+                <div>
+                  <h3>{{ $t('global.article.workspace.sharing_image') }}</h3>
+                  <p>{{ $t('global.article.workspace.sharing_image_hint') }}</p>
+                </div>
               </div>
               <u-fade-scroll
                 v-if="hasImage"
@@ -163,10 +205,13 @@
                 </div>
               </u-fade-scroll>
               <div v-else class="s--article-seo-editor__empty" role="status">
-                <v-icon size="24" aria-hidden="true">image_not_supported</v-icon>
-                <h4>{{ $t('global.article.workspace.no_article_images') }}</h4>
-                <p>{{ $t('global.article.workspace.no_article_images_hint') }}</p>
+                <span class="s--article-seo-editor__empty-icon"><v-icon :size="productPreview ? 16 : 24" aria-hidden="true">image_not_supported</v-icon></span>
+                <div>
+                  <h4>{{ $t('global.article.workspace.no_article_images') }}</h4>
+                  <p>{{ $t('global.article.workspace.no_article_images_hint') }}</p>
+                </div>
               </div>
+              <slot name="image-action" />
             </section>
             <u-fade-scroll
               v-if="!workspace && hasImage"
@@ -227,6 +272,8 @@
 <script lang="ts">
 import UProgressScore from "../ui/progress/score/UProgressScore.vue";
 import UFadeScroll from "@selldone/components-vue/ui/fade-scroll/UFadeScroll.vue";
+import { ShopURLs } from "@selldone/core-js/helper";
+import { useId } from "vue";
 
 export default {
   name: "ArticleEdit",
@@ -247,8 +294,10 @@ export default {
     },
     workspace: { type: Boolean, default: false },
     productWorkspace: { type: Boolean, default: false },
+    productPreview: { type: Object, default: null },
     disabled: { type: Boolean, default: false },
   },
+  setup() { return { fieldId: useId() }; },
 
   data: function () {
     return {
@@ -263,6 +312,13 @@ export default {
     };
   },
   computed: {
+    productPreviewUrl() {
+      const { shop, productId } = this.productPreview || {};
+      if (!shop || !productId) return '';
+      const slug = this.slug?.trim();
+      return ShopURLs.GetProductLink(shop, productId, slug ? encodeURIComponent(slug.toWellFormed()) : null)
+        .replace(/^https?:\/\//i, '');
+    },
     displayImages() {
       if (!this.workspace) return this.images;
       const images = [...new Set(this.images.filter(Boolean))];
@@ -507,7 +563,7 @@ export default {
     padding: 30px 12px;
     text-align: center;
 
-    > .v-icon { margin-block-end: 10px; color: var(--sd-modern-muted); }
+    &-icon { display: inline-flex; margin-block-end: 10px; color: var(--sd-modern-muted); }
     h4 { margin: 0; font-size: 12px; font-weight: 500; line-height: 20px; }
     p { margin: 7px 0 0; font-size: 11px; line-height: 18px; color: var(--sd-modern-muted); }
   }
@@ -515,6 +571,119 @@ export default {
   @media (max-width: 580px) { padding: 18px; }
   @media (max-width: 580px), (pointer: coarse) {
     .sd-modern-underlined-field :deep(.v-field__input) { font-size: 16px !important; }
+  }
+}
+
+.s--article-seo-editor--product-preview.s--article-seo-editor--workspace {
+  container: article-seo / inline-size;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: start;
+
+  form {
+    display: grid;
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+    grid-template-areas: 'fields preview' 'fields image';
+    grid-template-rows: auto 1fr;
+    gap: 16px;
+  }
+
+  .s--article-seo-editor__fields { grid-area: fields; }
+  .s--article-seo-editor__search-preview { grid-area: preview; min-inline-size: 0; }
+  .s--article-seo-editor__image-section { grid-area: image; display: flex; flex-direction: column; align-items: flex-start; margin: 0; }
+
+  .s--article-seo-editor__fields,
+  .s--article-seo-editor__image-section,
+  .s--article-seo-editor__result {
+    min-inline-size: 0;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    background: rgb(var(--v-theme-surface));
+  }
+
+  .s--article-seo-editor__fields,
+  .s--article-seo-editor__image-section { padding: clamp(14px, 2cqi, 19px); }
+
+  .s--article-seo-editor__section-heading {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+
+    > .v-icon { margin-block-start: 2px; color: var(--sd-modern-muted); flex-shrink: 0; }
+    h2, h3 { margin: 0; font: inherit; font-size: 15px !important; font-weight: 650 !important; line-height: 20px; letter-spacing: -.13px; }
+    p { margin: 4px 0 0; color: var(--sd-modern-muted); font: inherit; font-size: 13px; line-height: 19px; }
+  }
+
+  .s--article-seo-editor__fields > header { margin-block-end: 17px; }
+  .s--article-seo-editor__search-preview > header { padding: 2px 1px 9px; }
+
+  .s--article-seo-editor__field-label { display: block; margin-block-end: 5px; font-size: 13px; font-weight: 640; line-height: 19px; }
+  .s--article-seo-editor__field {
+    min-inline-size: 0;
+    margin-block-end: 17px;
+
+    :deep(.v-field) {
+      --v-input-control-height: 40px;
+      --v-field-padding-start: 10px;
+      --v-field-padding-end: 10px;
+      border-radius: 7px;
+    }
+    :deep(.v-field__input) { font: inherit; font-size: 14px; line-height: 20px; letter-spacing: 0; }
+    :deep(.v-input__details) { padding-inline: 0; gap: 4px 8px; align-items: baseline; }
+    :deep(.v-messages), :deep(.v-counter) { min-inline-size: 0; font-size: 12px; line-height: 17px; color: var(--sd-modern-muted); }
+    :deep(.v-messages) { overflow-wrap: anywhere; }
+    :deep(.v-counter) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  }
+  .s--article-seo-editor__description { margin-block-end: 0; }
+
+  .s--article-seo-editor__result { padding: 14px; overflow-wrap: anywhere; }
+  .s--article-seo-editor__result-site { display: grid; grid-template-columns: 30px minmax(0, 1fr); align-items: center; gap: 8px; }
+  .s--article-seo-editor__result-icon {
+    display: grid;
+    place-items: center;
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 50%;
+    background: var(--sd-modern-inset);
+    color: var(--sd-modern-muted);
+  }
+  .s--article-seo-editor__result-site strong { display: block; font-size: 12px; font-weight: 620; line-height: 17px; }
+  .s--article-seo-editor__result-url { display: block; color: var(--sd-modern-muted); font-size: 11px; line-height: 16px; }
+  .s--article-seo-editor__result-title { margin-block: 9px 3px; color: rgb(var(--v-theme-primary)); font-size: 18px; font-weight: 540; line-height: 22px; }
+  .s--article-seo-editor__result-description { margin: 0; color: var(--sd-modern-muted); font: inherit; font-size: 13px; line-height: 20px; }
+
+  .s--article-seo-editor__empty {
+    display: grid;
+    grid-template-columns: 43px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    margin-block: 13px 10px;
+    padding: 0;
+    text-align: start;
+
+    .s--article-seo-editor__empty-icon {
+      display: grid;
+      place-items: center;
+      align-self: stretch;
+      min-block-size: 40px;
+      margin: 0;
+      border-radius: 7px;
+      background: var(--sd-modern-inset);
+    }
+    h4 { font-size: 13px; font-weight: 640; line-height: 18px; }
+    p { margin: 2px 0 0; font-size: 12px; line-height: 17px; }
+  }
+
+  @container article-seo (max-width: 650px) {
+    form { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'fields' 'preview' 'image'; gap: 15px; }
+    .s--article-seo-editor__field :deep(.v-field) { --v-input-control-height: 44px; }
+    .s--article-seo-editor__field :deep(.v-field__input) { font-size: 16px; }
+  }
+  @media (pointer: coarse) {
+    .s--article-seo-editor__field :deep(.v-field) { --v-input-control-height: 44px; }
+    .s--article-seo-editor__field :deep(.v-field__input) { font-size: 16px; }
   }
 }
 </style>

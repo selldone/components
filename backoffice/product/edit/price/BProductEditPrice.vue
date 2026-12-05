@@ -124,9 +124,12 @@
                 v-model="currency"
                 :active-currencies="shop.currencies"
                 :disabled="workspaceBusy"
+                :dark="$vuetify.theme?.current?.dark"
+                :dense="$vuetify.display.smAndUp"
                 :label="$t('add_product.pricing.currency_input')"
                 :messages="$t('add_product.pricing.workspace.currency_help')"
-                class="sd-modern-underlined-field"
+                class="b-product-edit-price__workspace-field"
+                variant="outlined"
                 return-object
                 @update:model-value="setValue('currency', currency.code)"
               />
@@ -134,9 +137,13 @@
                 v-model="price"
                 :currency="currencyObject"
                 :disabled="workspaceBusy"
+                :dark="$vuetify.theme?.current?.dark"
+                :dense="$vuetify.display.smAndUp"
                 :label="$t('add_product.pricing.workspace.base_price')"
                 :messages="$t('add_product.pricing.workspace.base_help')"
-                class="sd-modern-underlined-field"
+                class="b-product-edit-price__workspace-field"
+                variant="outlined"
+                update-on-input
                 required
                 @update:model-value="setValue('price', price)"
               />
@@ -173,6 +180,7 @@
               :amount="calculatePrice"
               :currency="currency"
               class="b-product-edit-price__workspace-total"
+              aria-live="polite"
             />
             <p
               v-if="price_label"
@@ -192,6 +200,10 @@
               <div v-if="discount">
                 <dt>{{ $t("add_product.pricing.discount_input") }}</dt>
                 <dd>− <u-price :amount="discount" :currency="currency" /></dd>
+              </div>
+              <div v-if="showCurrentUnitPrice && discount > 0" class="b-product-edit-price__workspace-current-price">
+                <dt>{{ $t("add_product.pricing.workspace.current_unit_price") }}</dt>
+                <dd aria-live="polite"><u-price :amount="currentUnitPrice" :currency="currency" /></dd>
               </div>
             </dl>
             <p
@@ -234,7 +246,7 @@
       </section>
 
       <details
-        class="sd-modern-widget sd-modern-disclosure b-product-edit-price__workspace-disclosure"
+        class="sd-modern-widget sd-modern-disclosure b-product-edit-price__workspace-disclosure b-product-edit-price__workspace-discount-card"
         @toggle="scheduleHelp = false"
       >
         <summary class="sd-modern-disclosure__summary b-product-edit-price__digest-summary">
@@ -283,32 +295,58 @@
               v-model="discount"
               :currency="currencyObject"
               :disabled="workspaceBusy"
+              :dark="$vuetify.theme?.current?.dark"
+              :dense="$vuetify.display.smAndUp"
               :label="$t('add_product.pricing.workspace.discount_amount')"
-              class="sd-modern-underlined-field"
+              class="b-product-edit-price__workspace-field"
+              variant="outlined"
+              hide-details
+              update-on-input
               @update:model-value="setValue('discount', discount)"
             />
-            <p>
-              <strong>{{ discount_percent }}%</strong
-              ><span>{{
-                $t("add_product.pricing.workspace.equivalent_discount")
-              }}</span>
-            </p>
+            <div v-if="Number.isFinite(Number(discount_percent))" class="b-product-edit-price__workspace-discount-share">
+              <p>
+                <strong>{{ formatSummaryNumber(discount_percent) }}%</strong>
+                <span>{{ $t("add_product.pricing.workspace.equivalent_discount") }}</span>
+              </p>
+              <v-progress-linear
+                :model-value="Math.max(0, Math.min(100, Number(discount_percent)))"
+                :height="4"
+                color="primary"
+                rounded
+                aria-hidden="true"
+              />
+            </div>
           </div>
           <div v-if="discount" class="b-product-edit-price__workspace-schedule">
-            <u-smart-toggle
-              v-model="has_discount_period"
-              :disabled="workspaceBusy"
-              accessible
-              false-gray
-              :true-title="$t('add_product.pricing.workspace.limit_period')"
-              :false-title="$t('add_product.pricing.workspace.limit_period')"
-              :true-description="
-                $t('add_product.pricing.workspace.period_help')
-              "
-              :false-description="
-                $t('add_product.pricing.workspace.period_help')
-              "
-            />
+            <div class="b-product-edit-price__workspace-schedule-heading">
+              <u-smart-toggle
+                v-model="has_discount_period"
+                :disabled="workspaceBusy"
+                accessible
+                false-gray
+                :true-title="$t('add_product.pricing.workspace.schedule_discount')"
+                :false-title="$t('add_product.pricing.workspace.schedule_discount')"
+                :true-description="$t('add_product.pricing.workspace.period_help')"
+                :false-description="$t('add_product.pricing.workspace.period_help')"
+              />
+              <p class="b-product-edit-price__workspace-schedule-state" role="status">
+                <span
+                  class="sd-modern-status__dot"
+                  :class="{
+                    'sd-modern-status__dot--error': discountPeriodStatus === 'invalid',
+                    'sd-modern-status__dot--success': discountPeriodStatus === 'active' || !has_discount_period,
+                    'sd-modern-status__dot--warning': discountPeriodStatus === 'scheduled' || discountPeriodStatus === 'ended',
+                  }"
+                  aria-hidden="true"
+                />
+                {{
+                  $t(!has_discount_period
+                    ? "add_product.pricing.workspace.period_anytime"
+                    : "add_product.pricing.workspace.period_" + discountPeriodStatus)
+                }}
+              </p>
+            </div>
             <div v-if="has_discount_period">
               <div
                 class="b-product-edit-price__workspace-grid b-product-edit-price__workspace-dates"
@@ -317,28 +355,38 @@
                   ref="workspaceStartDate"
                   v-model="dis_start"
                   :disabled="workspaceBusy"
+                  :dense="$vuetify.display.smAndUp"
                   :label="$t('add_product.pricing.start_input')"
                   :max="dis_end"
-                  class="sd-modern-underlined-field"
+                  class="b-product-edit-price__workspace-field"
+                  variant="outlined"
                   clearable
+                  hide-details
                   return-utc
                   @update:model-value="setValue('dis_start', dis_start)"
                 /><u-date-input
                   ref="workspaceEndDate"
                   v-model="dis_end"
                   :disabled="workspaceBusy || !dis_start"
+                  :dense="$vuetify.display.smAndUp"
                   :label="$t('add_product.pricing.end_input')"
                   :min="dis_start"
-                  class="sd-modern-underlined-field"
+                  class="b-product-edit-price__workspace-field"
+                  variant="outlined"
                   clearable
+                  hide-details
                   return-utc
                   @update:model-value="setValue('dis_end', dis_end)"
                 />
               </div>
-              <u-time-progress-bar
-                :created-time="created_at"
-                :end-time="dis_end"
-                :start-time="dis_start"
+              <v-progress-linear
+                v-if="summarySchedule?.percent != null"
+                :model-value="summarySchedule.percent"
+                :height="4"
+                :color="summarySchedule.state === 'active' ? 'primary' : undefined"
+                :aria-label="scheduleDigestLabel"
+                class="b-product-edit-price__schedule-track"
+                rounded
               />
               <p class="b-product-edit-price__workspace-date-help">
                 {{ $t("add_product.pricing.workspace.local_dates") }}
@@ -348,7 +396,8 @@
                 class="sd-modern-notice b-product-edit-price__workspace-error"
                 role="alert"
               >
-                {{ $t("add_product.pricing.workspace.invalid_dates") }}
+                <b-product-edit-info-icon name="CircleAlert" :size="16" class="sd-modern-notice__icon" />
+                <span class="sd-modern-notice__content">{{ $t("add_product.pricing.workspace.invalid_dates") }}</span>
               </p>
             </div>
           </div>
@@ -359,7 +408,7 @@
       </details>
 
       <details
-        class="sd-modern-widget sd-modern-disclosure b-product-edit-price__workspace-disclosure"
+        class="sd-modern-widget sd-modern-disclosure b-product-edit-price__workspace-disclosure b-product-edit-price__workspace-details-card"
       >
         <summary class="sd-modern-disclosure__summary b-product-edit-price__digest-summary">
           <b-product-edit-info-icon name="Settings2" /><span
@@ -392,10 +441,14 @@
               v-model="commission"
               :currency="currencyObject"
               :disabled="workspaceBusy"
+              :dark="$vuetify.theme?.current?.dark"
+              :dense="$vuetify.display.smAndUp"
               :label="$t('add_product.pricing.commission_input')"
               :messages="$t('add_product.pricing.workspace.commission_help')"
-              class="sd-modern-underlined-field"
+              class="b-product-edit-price__workspace-field"
+              variant="outlined"
               clearable
+              update-on-input
               @update:model-value="setValue('commission', commission)"
               @click:clear="
                 commission = 0;
@@ -406,12 +459,13 @@
               :disabled="workspaceBusy"
               :label="$t('add_product.pricing.price_label_input')"
               :messages="$t('add_product.pricing.workspace.label_help')"
-              class="sd-modern-underlined-field"
+              class="b-product-edit-price__workspace-field"
               clearable
               counter="32"
               maxlength="32"
-              placeholder="($1.5/Fl Oz)"
-              variant="underlined"
+              :placeholder="$t('add_product.pricing.workspace.price_label_example')"
+              :density="$vuetify.display.smAndUp ? 'compact' : undefined"
+              variant="outlined"
               @update:model-value="setValue('price_label', price_label)"
               @click:clear="
                 price_label = null;
@@ -419,15 +473,6 @@
               "
             />
           </div>
-          <v-btn
-            class="sd-modern-button sd-modern-button--inline"
-            variant="text"
-            color="primary"
-            :to="{ name: 'BPageShopFinanceTax' }"
-            ><template #prepend
-              ><b-product-edit-info-icon name="Gavel" :size="16" /></template
-            >{{ $t("shop_tax.tax_setting") }}</v-btn
-          >
         </div>
       </details>
 
@@ -472,28 +517,6 @@
               ></v-btn
             >
           </div>
-          <div class="b-product-edit-price__workspace-tier-toolbar">
-            <p>
-              {{
-                $t(
-                  extra_pricings_to_show?.length >= 10
-                    ? "add_product.pricing.workspace.tier_limit"
-                    : "add_product.pricing.workspace.tier_scope",
-                )
-              }}
-            </p>
-            <v-btn
-              class="sd-modern-button"
-              variant="outlined"
-              :disabled="
-                workspaceBusy || (extra_pricings_to_show?.length || 0) >= 10
-              "
-              @click="showAddExtraPrice"
-              ><template #prepend
-                ><b-product-edit-info-icon name="Plus" :size="16" /></template
-              >{{ $t("add_product.pricing.workspace.add_tier") }}</v-btn
-            >
-          </div>
           <p
             v-if="currency?.code !== savedPriceCurrency"
             class="sd-modern-notice b-product-edit-price__workspace-error"
@@ -504,84 +527,42 @@
               })
             }}
           </p>
-          <template v-if="extra_pricings_to_show?.length"
-            ><extra-pricing-levels
-              :extra-pricings="extra_pricings_to_show"
+          <b-product-extra-pricing-list
+            :tiers="extra_pricings_to_show"
+            :base-pricing="tierBasePricing"
+            :product="workspaceTierProduct"
+            :shop="shop"
+            :vendor="vendor"
+            :vendor-product="vendorProduct"
+            :disabled="workspaceBusy || show_add_extra_price"
+            @activity="tierActivity = $event"
+            @add="showAddExtraPrice"
+            @select="showEditExtraPricing"
+            @on-delete="onDeleteTier"
+          >
+            <b-product-extra-pricing-add
+              v-if="selected_extra_price"
+              ref="tierEditor"
+              v-model="show_add_extra_price"
+              :all-extra-pricings="extra_pricings_to_show"
+              :base-pricing="tierBasePricing"
+              :extra-pricing="selected_extra_price"
               :product="workspaceTierProduct"
+              :shop="shop"
+              :variant="tierVariant"
+              :vendor="vendor"
+              :vendor-product="vendorProduct"
+              :disabled="workspaceBusy"
               modern
-              workspace /><v-table
-              class="sd-modern-table b-product-edit-price__workspace-tiers"
-              density="compact"
-              ><thead>
-                <tr>
-                  <th>
-                    {{ $t("add_product.pricing.workspace.minimum_quantity") }}
-                  </th>
-                  <th>
-                    {{ $t("add_product.pricing.workspace.after_discount") }}
-                  </th>
-                  <th>{{ $t("add_product.pricing.discount_input") }}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                <b-product-extra-pricing-row
-                  v-for="extra in extra_pricings_to_show"
-                  :key="extra.id"
-                  :extra-pricing="extra"
-                  :all-extra-pricings="extra_pricings_to_show"
-                  :product="workspaceTierProduct"
-                  :shop="shop"
-                  :disabled="workspaceBusy"
-                  modern
-                  workspace
-                  light
-                  @activity="tierActivity = $event"
-                  @select="showEditExtraPricing(extra)"
-                  @onDelete="
-                    (id) => {
-                      DeleteItemByID(product.extra_pricings, id);
-                      forceupdate();
-                    }
-                  "
-                /></tbody></v-table
-          ></template>
-          <div v-else class="b-product-edit-price__workspace-empty">
-            <b-product-edit-info-icon name="Layers" :size="25" />
-            <h3>{{ $t("add_product.pricing.workspace.empty_tiers") }}</h3>
-            <p>{{ $t("add_product.pricing.workspace.empty_tiers_help") }}</p>
-          </div>
+              workspace
+              @activity="tierActivity = $event"
+              @on-add="onSaveTier"
+              @on-edit="onSaveTier"
+            />
+          </b-product-extra-pricing-list>
           </template>
         </div>
       </details>
-      <b-product-extra-pricing-add
-        v-if="selected_extra_price && (!variantFormMode || variant?.id)"
-        ref="tierEditor"
-        v-model="show_add_extra_price"
-        :all-extra-pricings="extra_pricings_to_show"
-        :extra-pricing="selected_extra_price"
-        :product="workspaceTierProduct"
-        :shop="shop"
-        :variant="variant"
-        :vendor="vendor"
-        :vendor-product="vendorProduct"
-        :disabled="workspaceBusy"
-        modern
-        workspace
-        @activity="tierActivity = $event"
-        @onAdd="
-          (value) => {
-            AddOrUpdateItemByID(product.extra_pricings, value);
-            forceupdate();
-          }
-        "
-        @onEdit="
-          (value) => {
-            AddOrUpdateItemByID(product.extra_pricings, value);
-            forceupdate();
-          }
-        "
-      />
       <footer v-if="!variantFormMode" class="b-product-edit-price__workspace-footer">
         <div>
           <p role="status" aria-live="polite">
@@ -1245,139 +1226,51 @@
 
       <!-- ▀▀▀▀▀▀▀▀▀ 🌸 Add/Edit extra pricing 🌸 ▀▀▀▀▀▀▀▀▀ -->
       <section
-        v-if="(isPhysical || isVirtual) && !isMarketplace"
-        :class="{ 'sd-modern-widget b-product-edit-price__quantity': modern }"
+        v-if="(isPhysical || isVirtual) && !isMarketplace && product"
+        class="sd-modern-widget b-product-edit-price__quantity text-start"
       >
-        <div v-if="modern" class="b-product-edit-price__quantity-heading">
+        <div class="b-product-edit-price__quantity-heading">
           <div>
             <h2>
-              <v-icon size="20">layers</v-icon
-              >{{ $t("add_product.pricing.modern.quantity_pricing") }}
+              <b-product-edit-info-icon name="Layers" :size="20" />
+              {{ $t("add_product.pricing.workspace.quantity_title") }}
             </h2>
             <p>{{ $t("add_product.pricing.modern.quantity_help") }}</p>
           </div>
-          <v-btn
-            class="sd-modern-button sd-modern-button--inline"
-            variant="text"
-            color="primary"
-            @click="showAddExtraPrice"
-          >
-            <v-icon start>add</v-icon
-            >{{ $t("add_product.pricing.modern.add_tier") }}
-          </v-btn>
         </div>
-        <div v-else class="widget-buttons">
-          <v-btn
-            :class="{
-              'sd-modern-button b-product-edit-price__extra-action': modern,
-            }"
-            color="primary"
-            size="x-large"
-            variant="text"
-            @click="showAddExtraPrice"
-          >
-            <div>
-              <b class="d-block">
-                <v-icon start>add</v-icon>
-                {{ $t("add_product.pricing.extra_pricings.title") }}</b
-              >
-              <div class="x-small">
-                {{ $t("add_product.pricing.extra_pricings.subtitle") }}
-              </div>
-            </div>
-          </v-btn>
-        </div>
-        <p
-          v-if="modern && !extra_pricings_to_show?.length"
-          class="b-product-edit-price__quantity-empty"
-        >
-          {{ $t("add_product.pricing.modern.no_quantity_prices") }}
-        </p>
-        <!-- ▀▀▀▀▀▀▀▀▀ 🌸 Add extra pricing 🌸 ▀▀▀▀▀▀▀▀▀ -->
-        <extra-pricing-levels
-          v-if="extra_pricings_to_show?.length"
-          :extra-pricings="extra_pricings_to_show"
-          :modern="modern"
-          :product="product ? product : customObject"
-          class="max-w-250 mx-auto"
-        ></extra-pricing-levels>
-        <!-- ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ -->
-
-        <v-table
-          v-if="extra_pricings_to_show?.length"
-          class="max-widget-width mx-auto bg-transparent"
-          :class="{ 'sd-modern-table b-product-edit-price__tiers': modern }"
-          density="compact"
-        >
-          <template v-slot:default>
-            <thead>
-              <tr>
-                <th>
-                  {{
-                    modern
-                      ? $t("add_product.pricing.modern.minimum_quantity")
-                      : "Min Qty"
-                  }}
-                </th>
-                <th>
-                  {{ $t("global.commons.price") }}
-                  <small class="d-block">{{
-                    modern
-                      ? $t("add_product.pricing.modern.after_discount")
-                      : "After discount"
-                  }}</small>
-                </th>
-                <th>
-                  {{ $t("global.commons.discount") }}
-                </th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <b-product-extra-pricing-row
-                v-for="(extra_price, i) in extra_pricings_to_show"
-                :key="extra_price.id"
-                :all-extra-pricings="extra_pricings_to_show"
-                :color="getColor(i)"
-                :extra-pricing="extra_price"
-                :modern="modern"
-                :product="product"
-                :shop="shop"
-                light
-                @onDelete="
-                  (id) => {
-                    DeleteItemByID(product.extra_pricings, id);
-                    forceupdate();
-                  }
-                "
-                @select="showEditExtraPricing(extra_price)"
-              ></b-product-extra-pricing-row>
-            </tbody>
-          </template>
-        </v-table>
-
-        <!-- Extra pricing add/edit dialog -->
-        <b-product-extra-pricing-add
-          v-if="selected_extra_price"
-          v-model="show_add_extra_price"
-          :all-extra-pricings="extra_pricings_to_show"
-          :extra-pricing="selected_extra_price"
-          :modern="modern"
-          :product="product"
+        <b-product-extra-pricing-list
+          :tiers="extra_pricings_to_show"
+          :base-pricing="tierBasePricing"
+          :product="workspaceTierProduct"
           :shop="shop"
-          :transparent="transparent"
-          :variant="variant"
           :vendor="vendor"
           :vendor-product="vendorProduct"
-          light
-          @onAdd="
-            (val) => {
-              AddOrUpdateItemByID(product.extra_pricings, val);
-              forceupdate();
-            }
-          "
-          @onEdit="(val) => AddOrUpdateItemByID(product.extra_pricings, val)"
-        ></b-product-extra-pricing-add>
+          :disabled="workspaceBusy || busy_update || show_add_extra_price"
+          @activity="tierActivity = $event"
+          @add="showAddExtraPrice"
+          @select="showEditExtraPricing"
+          @on-delete="onDeleteTier"
+        >
+          <b-product-extra-pricing-add
+            v-if="selected_extra_price"
+            ref="tierEditor"
+            v-model="show_add_extra_price"
+            :all-extra-pricings="extra_pricings_to_show"
+            :base-pricing="tierBasePricing"
+            :extra-pricing="selected_extra_price"
+            :product="workspaceTierProduct"
+            :shop="shop"
+            :variant="tierVariant"
+            :vendor="vendor"
+            :vendor-product="vendorProduct"
+            :disabled="workspaceBusy || busy_update"
+            modern
+            workspace
+            @activity="tierActivity = $event"
+            @on-add="onSaveTier"
+            @on-edit="onSaveTier"
+          />
+        </b-product-extra-pricing-list>
       </section>
 
       <!-- ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ -->
@@ -1489,9 +1382,7 @@ import { PricingTypes } from "@selldone/core-js/enums/product/PricingTypes";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import BProductExtraPricingAdd from "../../../product/extra-pricings/add/BProductExtraPricingAdd.vue";
 import UCurrencyIcon from "../../../../ui/currency/icon/UCurrencyIcon.vue";
-import ExtraPricingLevels from "../../../extra-pricing/ExtraPricingLevels.vue";
-import BProductExtraPricingRow from "../../../product/extra-pricings/row/BProductExtraPricingRow.vue";
-import { standardDesignColor } from "@selldone/core-js/helper/color/ColorGenerator";
+import BProductExtraPricingList from "../../../product/extra-pricings/BProductExtraPricingList.vue";
 import { PriceHelper } from "@selldone/core-js/helper/price/PriceHelper";
 import SWidgetButtons from "../../../../ui/widget/buttons/SWidgetButtons.vue";
 import UTextValueDashed from "../../../../ui/text/value-dashed/UTextValueDashed.vue";
@@ -1511,15 +1402,14 @@ export default {
     USmartToggle,
     UTextValueDashed,
     SWidgetButtons,
-    BProductExtraPricingRow,
-    ExtraPricingLevels,
+    BProductExtraPricingList,
     BProductExtraPricingAdd,
     UTimeProgressBar,
     UDateInput,
     UCurrencyInput,
     UPriceInput,
   },
-  emits: ["update:instance", "next"],
+  emits: ["update:instance", "next", "tier-activity"],
   props: {
     modern: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
@@ -1643,6 +1533,9 @@ export default {
     workspaceBusy() {
       return !!this.busy || this.tierActivity || !!this.$refs.tierEditor?.busy;
     },
+    tierEditorActive() {
+      return this.show_add_extra_price || this.tierActivity;
+    },
     hasUnsavedChanges() {
       return (
         this.workspaceMode && this.savedSnapshot !== this.captureSnapshot()
@@ -1658,12 +1551,8 @@ export default {
     },
     saveBlocked() {
       return (
-        this.workspaceMode &&
-        (!this.active ||
-          this.workspaceBusy ||
-          this.show_add_extra_price ||
-          this.calculatePrice < 0 ||
-          this.invalidWorkspaceDates)
+        this.workspaceBusy || this.busy_update || this.show_add_extra_price ||
+        (this.workspaceMode && (!this.active || this.calculatePrice < 0 || this.invalidWorkspaceDates))
       );
     },
     savedPriceCurrency() {
@@ -1672,7 +1561,18 @@ export default {
         : this.CURRENT_ITEM.currency;
     },
     workspaceTierProduct() {
-      return { ...this.product, currency: this.savedPriceCurrency };
+      return { ...this.product, currency: this.tierBasePricing?.currency || this.product?.currency };
+    },
+    tierBasePricing() {
+      if (this.vendorProduct) return this.vendorProduct;
+      if (this.workspaceMode)
+        return this.savedSnapshot ? JSON.parse(this.savedSnapshot) : this.CURRENT_ITEM;
+      if (this.instanceVariantId && this.instanceVariantPricing)
+        return this.variant || this.instanceObject || this.product;
+      return this.instanceOriginalProduct || this.product;
+    },
+    tierVariant() {
+      return this.variant?.id ? this.variant : this.instanceVariantId ? { id: this.instanceVariantId } : null;
     },
     discountPeriodStatus() {
       return this.summarySchedule?.state || 'unset';
@@ -1794,34 +1694,45 @@ export default {
       return this.currency;
     },
 
+    previewAmounts() {
+      // Older drafts can carry numeric strings. Give the price helper numeric workspace amounts.
+      const amount = value => this.workspaceMode ? Number(value ?? 0) : value;
+      return {
+        price: amount(this.price),
+        currency: this.currency?.code,
+        commission: amount(this.commission),
+        discount: amount(this.discount),
+      };
+    },
     calculatePrice() {
-      try {
-        return PriceHelper.priceProductByCurrency(
-          this.shop,
-          {
-            price: this.price,
-            currency: this.currency?.code,
-            commission: this.commission,
-            discount: this.discount,
-          },
-          null,
-          this.currency?.code,
-        );
-      } catch (e) {
-        console.error("Price", e);
-        return "🚨";
-      }
+      return this.previewPriceForDiscount(this.previewAmounts.discount);
+    },
+    currentUnitPrice() {
+      if (!this.workspaceMode || this.isMarketplace || this.isSubscription ||
+          (!this.variantFormMode && this.pricing !== PricingTypes.FIX.code)) return null;
+
+      const amounts = [this.price, this.commission ?? 0, this.discount ?? 0];
+      if (!this.currency?.code || String(this.price ?? "").trim() === "" ||
+          amounts.some(value => !Number.isFinite(Number(value)) || Number(value) < 0)) return null;
+      if (this.invalidWorkspaceDates || this.discountPeriodStatus === "invalid") return null;
+
+      const configured = this.calculatePrice;
+      if (typeof configured !== "number" || !Number.isFinite(configured) || configured < 0) return null;
+      if (this.discountPeriodStatus !== "scheduled" && this.discountPeriodStatus !== "ended") return configured;
+
+      const withoutDiscount = this.previewPriceForDiscount(0);
+      return typeof withoutDiscount === "number" && Number.isFinite(withoutDiscount) && withoutDiscount >= 0
+        ? withoutDiscount
+        : null;
+    },
+    showCurrentUnitPrice() {
+      return this.currentUnitPrice !== null;
     },
     discount_percent() {
       try {
         return PriceHelper.discountProductPercent(
           this.shop,
-          {
-            price: this.price,
-            currency: this.currency?.code,
-            commission: this.commission,
-            discount: this.discount,
-          },
+          this.previewAmounts,
           null,
         );
       } catch (e) {
@@ -1874,6 +1785,9 @@ export default {
   },
 
   watch: {
+    tierEditorActive(value) {
+      this.$emit("tier-activity", value);
+    },
     summaryClockEnabled(enabled) {
       clearInterval(this.summaryTimer);
       this.summaryTimer = null;
@@ -1897,9 +1811,15 @@ export default {
       if (!val) this.setSameAsProduct();
     },
 
-    discount(value) { if (!(value > 0)) this.scheduleHelp = false; },
+    discount(value) {
+      if (!(value > 0)) this.scheduleHelp = false;
+      this.refreshSummaryTime();
+    },
+    dis_start: "refreshSummaryTime",
+    dis_end: "refreshSummaryTime",
     has_discount_period(value) {
       if (!value) this.scheduleHelp = false;
+      this.refreshSummaryTime();
       if (this.workspaceMode && this.workspaceBusy) return;
       if (!value) {
         this.dis_start = null;
@@ -1915,6 +1835,7 @@ export default {
     this.summaryMounted = true;
   },
   beforeUnmount() {
+    if (this.tierEditorActive) this.$emit("tier-activity", false);
     this.summaryMounted = false;
     clearInterval(this.summaryTimer);
     this.summaryTimer = null;
@@ -1967,6 +1888,22 @@ export default {
   },
 
   methods: {
+    previewPriceForDiscount(discount) {
+      try {
+        return PriceHelper.priceProductByCurrency(
+          this.shop,
+          { ...this.previewAmounts, discount },
+          null,
+          this.currency?.code,
+        );
+      } catch (e) {
+        console.error("Price", e);
+        return "🚨";
+      }
+    },
+    refreshSummaryTime() {
+      if (this.workspaceMode) this.summaryNow = Date.now();
+    },
     dismissScheduleHelp(event) {
       if (!this.scheduleHelp) return;
       event.preventDefault();
@@ -2073,7 +2010,7 @@ export default {
      * Important: Do not change the method name! It's used externally.
      */
     setProductPrice() {
-      if (!this.instanceMode) return;
+      if (!this.instanceMode || this.saveBlocked) return;
 
       this.busy_update = true;
 
@@ -2152,14 +2089,13 @@ export default {
     showAddExtraPrice() {
       if (this.variantFormMode && !this.variant?.id) return;
       if (
-        this.workspaceMode &&
-        (this.workspaceBusy || (this.extra_pricings_to_show?.length || 0) >= 10)
+        this.workspaceBusy || this.busy_update || this.show_add_extra_price ||
+        (this.extra_pricings_to_show?.length || 0) >= 10
       )
         return;
       const max_minimum_quantity = this.extra_pricings_to_show?.maxByKey("min");
       this.selected_extra_price = {
         min: (max_minimum_quantity?.min ? max_minimum_quantity.min : 1) * 10,
-
         price: this.CURRENT_ITEM.price,
         commission: this.CURRENT_ITEM.commission,
         discount: this.CURRENT_ITEM.discount,
@@ -2170,17 +2106,24 @@ export default {
     },
     showEditExtraPricing(extra_price) {
       if (this.variantFormMode && !this.variant?.id) return;
-      if (this.workspaceMode && this.workspaceBusy) return;
+      if (this.workspaceBusy || this.busy_update || this.show_add_extra_price) return;
       this.selected_extra_price = extra_price;
       this.show_add_extra_price = true;
     },
 
+    onSaveTier(tier) {
+      this.product.extra_pricings ??= [];
+      this.AddOrUpdateItemByID(this.product.extra_pricings, tier);
+      this.forceupdate();
+    },
+
+    onDeleteTier(id) {
+      this.DeleteItemByID(this.product.extra_pricings, id);
+      this.forceupdate();
+    },
+
     forceupdate() {
       this.random = Math.random();
-    },
-    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    getColor(i) {
-      return standardDesignColor[i % standardDesignColor.length];
     },
   },
 };
@@ -2439,34 +2382,6 @@ export default {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
-  .b-product-edit-price__quantity {
-    margin-block-start: 20px;
-  }
-  .b-product-edit-price__quantity-heading {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 16px;
-  }
-  .b-product-edit-price__quantity-heading h2 {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .b-product-edit-price__quantity-heading p {
-    margin-block-start: 4px;
-  }
-  .b-product-edit-price__quantity-heading .v-btn {
-    flex-shrink: 0;
-  }
-  .b-product-edit-price__quantity-empty {
-    padding-block: 24px 8px;
-  }
-  .b-product-edit-price__tiers {
-    width: 100%;
-    max-width: 100%;
-    margin-block-start: 16px;
-  }
 
   @media (max-width: 600px) {
     .sd-modern-widget {
@@ -2485,26 +2400,29 @@ export default {
       grid-template-columns: minmax(0, 1fr);
       gap: 12px;
     }
-    .b-product-edit-price__tiers :deep(thead) {
-      display: none;
-    }
-    .b-product-edit-price__tiers :deep(table),
-    .b-product-edit-price__tiers :deep(tbody) {
-      display: block;
-      width: 100%;
-    }
-    .b-product-edit-price__quantity-heading {
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .b-product-edit-price__quantity-heading .v-btn {
-      margin-inline-start: auto;
-    }
   }
   @media (max-width: 799px), (pointer: coarse) {
     .b-product-edit-price__scope-options .selection-box {
       min-height: 44px;
     }
+  }
+}
+.b-product-edit-price__quantity {
+  margin-block-start: 20px;
+}
+.b-product-edit-price__quantity-heading {
+  margin-block-end: 14px;
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 16px;
+  }
+  p {
+    margin: 4px 0 0;
+    color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), .68));
+    font-size: 13px;
   }
 }
 .b-product-edit-price--modern.b-product-edit-price--workspace {
@@ -2522,7 +2440,7 @@ export default {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    margin-block-end: 24px;
+    margin-block-end: 18px;
   }
   .b-product-edit-price__workspace-heading > svg {
     color: var(--sd-modern-muted);
@@ -2547,8 +2465,9 @@ export default {
   }
   .b-product-edit-price__workspace-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 207px;
-    gap: 27px;
+    grid-template-columns: minmax(0, 1.4fr) minmax(208px, 1fr);
+    align-items: start;
+    gap: 18px;
   }
   .b-product-edit-price__workspace-fields {
     min-width: 0;
@@ -2556,16 +2475,30 @@ export default {
   .b-product-edit-price__workspace-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 22px;
+    gap: 14px;
   }
   .b-product-edit-price__workspace-grid > * {
     min-width: 0;
+  }
+  .b-product-edit-price__workspace-field {
+    :deep(.v-field) {
+      border-radius: 8px;
+    }
+    :deep(.v-field__input),
+    :deep(.v-text-field__suffix) {
+      font-size: 14px;
+    }
+    :deep(.v-messages),
+    :deep(.v-counter) {
+      font-size: 12px;
+      line-height: 18px;
+    }
   }
   .b-product-edit-price__workspace-note {
     display: flex;
     align-items: flex-start;
     gap: 7px;
-    margin: 22px 0 0;
+    margin: 14px 0 0;
     color: var(--sd-modern-muted);
     font-size: 12px;
     line-height: 19px;
@@ -2575,8 +2508,10 @@ export default {
   }
   .b-product-edit-price__workspace-receipt {
     min-width: 0;
-    border-inline-start: 1px solid var(--sd-modern-border);
-    padding-inline-start: 23px;
+    padding: 13px 15px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 10px;
+    background: var(--sd-modern-inset);
   }
   .b-product-edit-price__workspace-receipt-label {
     margin: 0;
@@ -2605,8 +2540,8 @@ export default {
   }
   .b-product-edit-price__workspace-lines {
     display: grid;
-    gap: 8px;
-    margin: 19px 0 0;
+    gap: 6px;
+    margin: 12px 0 0;
     div {
       display: flex;
       flex-wrap: wrap;
@@ -2625,12 +2560,22 @@ export default {
       font-variant-numeric: tabular-nums;
       overflow-wrap: anywhere;
     }
+    .b-product-edit-price__workspace-current-price {
+      padding-block-start: 8px;
+      margin-block-start: 2px;
+      border-block-start: 1px solid var(--sd-modern-border);
+
+      dt, dd {
+        color: inherit;
+        font-weight: 600;
+      }
+    }
   }
   .b-product-edit-price__workspace-period-state {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 19px 0 0;
+    margin: 10px 0 0;
     font-size: 11px;
     line-height: 18px;
   }
@@ -2681,7 +2626,7 @@ export default {
   .b-product-edit-price__workspace-summary > .b-product-edit-price__digest-title { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
   .b-product-edit-price__discount-badge {
     display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 3px;
-    color: rgb(var(--v-theme-on-error)); background: rgb(var(--v-theme-error));
+    color: rgb(var(--v-theme-on-surface)); background: var(--sd-modern-inset);
     font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap;
   }
   .b-product-edit-price__schedule-digest {
@@ -2738,17 +2683,29 @@ export default {
       margin: 0;
     }
   }
+  .b-product-edit-price__workspace-discount-card,
+  .b-product-edit-price__workspace-details-card {
+    .b-product-edit-price__workspace-subtitle {
+      margin-block-end: 14px;
+    }
+  }
   .b-product-edit-price__workspace-discount {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(120px, 0.7fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     align-items: center;
-    gap: 25px;
-    > p {
+    gap: 16px;
+  }
+  .b-product-edit-price__workspace-discount-share {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+
+    p {
       display: flex;
-      align-items: center;
-      gap: 8px;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 3px 8px;
       margin: 0;
-      padding-block-start: 10px;
     }
     strong {
       font-size: 17px;
@@ -2762,11 +2719,27 @@ export default {
     }
   }
   .b-product-edit-price__workspace-schedule {
-    margin-block-start: 23px;
+    margin-block-start: 16px;
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+  .b-product-edit-price__workspace-schedule-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .b-product-edit-price__workspace-schedule-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
   }
   .b-product-edit-price__workspace-dates {
-    margin-block: 18px 16px;
-    gap: 18px;
+    margin-block: 12px;
   }
   .b-product-edit-price__workspace-date-help {
     margin: 8px 0 0;
@@ -2786,58 +2759,11 @@ export default {
       margin-block-start: 2px;
     }
   }
-  .b-product-edit-price__workspace-tier-toolbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 14px;
-    margin-block-end: 20px;
-    p {
-      margin: 0;
-      color: var(--sd-modern-muted);
-      font-size: 12px;
-      line-height: 19px;
-    }
-    .v-btn {
-      flex-shrink: 0;
-    }
-  }
   .b-product-edit-price__workspace-count {
     font-size: 11px;
     line-height: 18px;
     white-space: nowrap;
     color: var(--sd-modern-muted);
-  }
-  .b-product-edit-price__workspace-tiers {
-    margin-block-start: 20px;
-    background: transparent;
-    :deep(table) {
-      table-layout: fixed;
-      width: 100%;
-    }
-    :deep(th:last-child) {
-      width: 92px;
-    }
-  }
-  .b-product-edit-price__workspace-empty {
-    text-align: center;
-    padding: 25px 8px;
-    > svg {
-      color: var(--sd-modern-muted);
-      margin-block-end: 10px;
-    }
-    h3 {
-      margin: 0;
-      font-size: 14px;
-      font-weight: 500;
-      line-height: 21px;
-    }
-    p {
-      margin: 6px 0 0;
-      font-size: 12px;
-      line-height: 19px;
-      color: var(--sd-modern-muted);
-    }
   }
   .b-product-edit-price__workspace-footer {
     display: flex;
@@ -2929,29 +2855,13 @@ export default {
     font-weight: 500;
     line-height: 20px;
   }
-  :deep(
-    .sd-modern-underlined-field
-      .v-field.v-field--variant-underlined
-      .v-field__input
-  ),
-  :deep(.sd-modern-underlined-field .v-field__input > input),
-  :deep(.sd-modern-underlined-field .v-select__selection-text) {
-    font-family: inherit;
-    font-size: 14px !important;
-    line-height: 22px;
-  }
-  :deep(.sd-modern-underlined-field .v-messages),
-  :deep(.sd-modern-underlined-field .v-messages__message) {
-    font-size: 12px;
-    line-height: 19px;
-  }
   &:dir(rtl) .b-product-edit-price__workspace-direction {
     transform: scaleX(-1);
   }
   @media (max-width: 880px) and (min-width: 721px) {
     .b-product-edit-price__workspace-layout {
-      grid-template-columns: minmax(0, 1fr) 180px;
-      gap: 20px;
+      grid-template-columns: minmax(0, 1fr) minmax(185px, .75fr);
+      gap: 16px;
     }
     .b-product-edit-price__workspace-fields
       .b-product-edit-price__workspace-grid {
@@ -2985,22 +2895,17 @@ export default {
     }
     .b-product-edit-price__workspace-layout {
       grid-template-columns: minmax(0, 1fr);
-      gap: 24px;
+      gap: 14px;
     }
     .b-product-edit-price__workspace-grid,
-    .b-product-edit-price__workspace-discount,
     .b-product-edit-price__workspace-method {
       grid-template-columns: minmax(0, 1fr);
-      gap: 20px;
+      gap: 14px;
     }
     .b-product-edit-price__workspace-receipt {
-      border-inline-start: 0;
-      border-block-start: 1px solid var(--sd-modern-border);
-      padding-inline-start: 0;
-      padding-block-start: 20px;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(90px, 0.7fr);
-      gap: 0 20px;
+      grid-template-columns: minmax(0, 1fr) minmax(112px, 1fr);
+      gap: 0 14px;
     }
     .b-product-edit-price__workspace-receipt-label,
     .b-product-edit-price__workspace-total,
@@ -3018,24 +2923,6 @@ export default {
     .b-product-edit-price__workspace-receipt-help {
       grid-column: 1 / -1;
     }
-    .b-product-edit-price__workspace-discount > p {
-      padding: 0;
-    }
-    .b-product-edit-price__workspace-tier-toolbar {
-      flex-wrap: wrap;
-      align-items: flex-start;
-      .v-btn {
-        margin-inline-start: auto;
-      }
-    }
-    .b-product-edit-price__workspace-tiers :deep(thead) {
-      display: none;
-    }
-    .b-product-edit-price__workspace-tiers :deep(table),
-    .b-product-edit-price__workspace-tiers :deep(tbody) {
-      display: block;
-      width: 100%;
-    }
     .b-product-edit-price__workspace-footer {
       flex-wrap: wrap;
       > div:first-child {
@@ -3047,14 +2934,11 @@ export default {
       flex-wrap: wrap;
       justify-content: flex-end;
     }
-    :deep(
-      .sd-modern-underlined-field
-        .v-field.v-field--variant-underlined
-        .v-field__input
-    ),
-    :deep(.sd-modern-underlined-field .v-field__input > input),
-    :deep(.sd-modern-underlined-field .v-select__selection-text) {
-      font-size: 16px !important;
+    .b-product-edit-price__workspace-field {
+      :deep(.v-field__input),
+      :deep(.v-text-field__suffix) {
+        font-size: 16px;
+      }
     }
   }
   @media (max-width: 360px) {
@@ -3073,6 +2957,10 @@ export default {
     }
     .b-product-edit-price__workspace-receipt {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .b-product-edit-price__workspace-discount {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
     }
     .b-product-edit-price__workspace-lines {
       grid-column: 1;

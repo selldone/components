@@ -558,6 +558,13 @@ function pricingEnvironment() {
   const Currency = { USD: { code: "USD" }, EUR: { code: "EUR" } },
     writes = [],
     notices = [];
+  const coreSource = (path) =>
+    readFileSync(new URL("../../../../core-js/" + path, import.meta.url), "utf8");
+  const calendar = evaluate(coreSource("enums/language/Calendar.ts"));
+  const dates = evaluate(coreSource("helper/date/DateConverter.ts"), (name) => {
+    assert.match(name, /Calendar$/);
+    return calendar;
+  });
   const Page = evaluate(
     pricing.script.content,
     (name) => {
@@ -569,6 +576,7 @@ function pricingEnvironment() {
       if (name.includes("ProductType")) return { ProductType };
       if (name.includes("ColorGenerator")) return { standardDesignColor: [] };
       if (name.includes("PriceHelper")) return { PriceHelper: {} };
+      if (name.includes("DateConverter")) return dates;
       if (name.includes("NotificationService"))
         return {
           default: {
@@ -647,6 +655,33 @@ test("product pagination and variant rows preserve distinct identities and prici
   assert.equal(items[1].disabled, true);
   assert.equal(items[2].quantity, 0);
   assert.equal(f.state.itemsPerPage, 10);
+});
+
+test("Inventory and POS price cells preview only the saved tiers for the row’s pricing scope", async () => {
+  const tiers = [
+    { id: 1, min: 10, price: 4 },
+    { id: 2, min: 25, price: 3, variant_id: 102 },
+    { id: 3, min: 50, price: 2, variant_id: 101 },
+    { id: 4, min: 75, price: 1, product_vendor_id: 9 },
+    { id: 5, min: 100, price: 1, vendor_id: 8, variant_id: 102 },
+  ];
+  for (const onlyDropshipping of [false, true]) {
+    const f = environment({ onlyDropshipping });
+    const original = product({ extra_pricings: tiers });
+    const { document } = await f.render([original]);
+    const previews = f.calls.filter((call) => call.name === "ExtraPricingLevels");
+
+    assert.deepEqual(previews.map((call) =>
+      call.attrs["extra-pricings"].map((tier) => tier.id),
+    ), [[1], [2]]);
+    assert.deepEqual(previews.map((call) => call.attrs["inventory-quantity"]), [24, 27]);
+    assert.ok(previews.every((call) => Vue.toRaw(call.attrs.product) === original));
+    for (const preview of document.querySelectorAll('[data-leaf="ExtraPricingLevels"]')) {
+      assert.equal(preview.closest("button"), null);
+      assert.ok(preview.closest('[data-column="price"]').querySelector("button"));
+    }
+    assert.deepEqual(f.writes, []);
+  }
 });
 
 test("supplier inventory keeps the existing bounded full-variant server query", () => {
@@ -897,6 +932,30 @@ test("pending supplier pricing prevents dismissal and keeps the native save spin
   assert.equal(save.attrs.disabled, true);
   assert.equal(save.attrs.loading, true);
   assert.ok(save.attrs.onClick);
+});
+
+test("the open tier editor guards the Inventory and POS selling-price actions without starting a price write", async () => {
+  for (const onlyDropshipping of [false, true]) {
+    const f = environment({ onlyDropshipping });
+    const original = product();
+    const item = f.flatten([original])[0];
+    const { instance } = await f.render([original], {
+      instanceProduct: original, selected_item: item, item_clone: { ...item },
+      show_price_dialog: true, show_price_dialog_pre: true, editing_price_tier: true,
+    });
+    const dialog = f.calls.find((call) => call.name === "v-dialog");
+    const save = f.calls.filter((call) =>
+      call.name === "v-btn" && call.text.includes("global.actions.save"),
+    ).at(-1);
+    assert.equal(dialog.attrs.persistent, true);
+    assert.equal(save.attrs.disabled, true);
+    assert.equal(save.attrs.loading, false);
+    await instance.savePrice();
+    assert.deepEqual(f.writes, []);
+    f.calls.find((call) => call.name === "BProductEditPrice").attrs.onTierActivity(false);
+    assert.equal(instance.editing_price_tier, false);
+    assert.equal(instance.show_price_dialog, true);
+  }
 });
 
 test("approved wholesale layout has six columns, full copyable identifiers and separate native actions", async () => {

@@ -728,6 +728,15 @@ test('nonempty rows render with their real DateMixin, a scoped custom uploader a
   assert.equal(typeof f.state.getLocalTimeString, 'function');
   assert.ok(f.state.getLocalTimeString(f.state.files[0].created_at));
   const uploader = f.all(node => node.type === 'BProductFileUploader')[0];
+  const layout = f.all(node => String(node.props.class || '').split(' ').includes('b-product-files__layout'))[0];
+  const panels = layout.children.filter(node => node.type !== 'comment');
+  assert.deepEqual(panels.map(node => node.props.class), [
+    'sd-modern-widget b-product-files__upload',
+    'sd-modern-widget b-product-files__library',
+    'b-product-files__rail',
+    'b-product-files__guest',
+  ]);
+  assert.equal(panels[2].children.filter(node => node.type === 'section').length, 2);
   assert.equal(f.all(node => node.type === 'FilePond').length, 0);
   assert.equal(uploader.props['max-file-bytes'], 2000 * 1024 * 1024);
   assert.equal(uploader.props['available-bytes'], 300000 * 1024 * 1024 - f.state.shop.capacity);
@@ -872,7 +881,7 @@ test('the rendered draggable event persists its reordered model rather than the 
   f.requests[0].resolve({}); await settle();
 });
 
-test('desktop headers and mobile controls share local sorting, accessible direction and an explicit manual reset', async t => {
+test('column headings and toolbar share local sorting, accessible direction and a manual order option', async t => {
   const f = await rendered(t);
   const classes = name => f.all(node => String(node.props.class || '').split(' ').includes(name));
   const text = node => walk(node, () => true).map(node => node.text).join(' ');
@@ -880,6 +889,11 @@ test('desktop headers and mobile controls share local sorting, accessible direct
   const header = key => headings().find(node => text(node).includes(key));
   const drag = () => f.all(node => node.type === 'draggable')[0];
   const rowNames = () => classes('b-product-files__name').map(node => text(node).trim());
+  const toolbar = classes('b-product-files__list-title')[0];
+  const select = walk(toolbar, node => node.type === 'select')[0];
+  const directionButton = label => walk(toolbar, node => node.type === 'VBtn' && node.props['aria-label'] === label)[0];
+  assert.equal(select.props['aria-label'], 'product_file.modern.sort_by');
+  assert.ok(walk(select, node => node.type === 'option' && node.props.value === '').some(node => text(node).includes('product_file.modern.manual_order')));
   assert.equal(headings().length, 4);
   assert.ok(headings().every(node => node.props['aria-sort'] === 'none'));
   assert.equal(drag().props.disabled, false);
@@ -889,7 +903,7 @@ test('desktop headers and mobile controls share local sorting, accessible direct
   assert.equal(header('global.commons.size').props['aria-sort'], 'ascending');
   assert.equal(drag().props.disabled, true);
   assert.ok(classes('b-product-files__drag').every(node => node.props.disabled));
-  const direction = classes('b-product-files__sort-direction')[0];
+  const direction = directionButton('product_file.modern.descending');
   assert.equal(direction.type, 'VBtn');
   assert.ok(Object.hasOwn(direction.props, 'icon'));
   assert.ok(direction.props.class.includes('sd-modern-icon-button'));
@@ -897,27 +911,25 @@ test('desktop headers and mobile controls share local sorting, accessible direct
   const directionTooltip = f.all(node => node.type === 'VTooltip' && node.props.text === 'product_file.modern.descending')[0];
   assert.equal(directionTooltip.props.location, 'top');
   assert.equal(directionTooltip.props['content-class'], 'sd-modern-tooltip');
-  assert.ok(classes('b-product-files__sort-reset')[0].props.class.includes('sd-modern-button--inline'));
-  const select = classes('b-product-files__mobile-sort')[0].children.find(node => node.type === 'select');
   select.props.onChange({ target: { value: 'downloads' } });
   await settle();
   assert.equal(f.state.file_sort_key, 'downloads');
   assert.deepEqual(rowNames(), ['workbook.pdf', 'lesson-01.mp3']);
-  classes('b-product-files__sort-direction')[0].props.onClick();
+  directionButton('product_file.modern.descending').props.onClick();
   await settle();
   assert.equal(header('global.commons.downloads').props['aria-sort'], 'descending');
-  assert.equal(classes('b-product-files__sort-direction')[0].props['aria-label'], 'product_file.modern.ascending');
+  assert.ok(directionButton('product_file.modern.ascending'));
   assert.deepEqual(rowNames(), ['lesson-01.mp3', 'workbook.pdf']);
   drag().props['onUpdate:modelValue']([f.state.files[1], f.state.files[0]]);
   await settle();
   assert.deepEqual(f.state.product.files.map(row => row.id), [1, 2]);
   assert.equal(f.requests.length, 0, 'view sorting and a stray drag event cannot persist backend order');
   assert.ok(f.all(node => node.text === 'product_file.modern.sorted_order_hint').length);
-  classes('b-product-files__sort-reset')[0].props.onClick();
+  select.props.onChange({ target: { value: '' } });
   await settle();
   assert.equal(drag().props.disabled, false);
   assert.ok(headings().every(node => node.props['aria-sort'] === 'none'));
-  assert.equal(classes('b-product-files__sort-reset').length, 0);
+  assert.equal(directionButton('product_file.modern.ascending'), undefined);
   assert.ok(f.all(node => node.text === 'product_file.drag_sort_msg').length);
   f.state.busy_fetch = true;
   await settle();

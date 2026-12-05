@@ -18,28 +18,29 @@
     :variant="modern ? 'outlined' : modelValue ? 'elevated' : 'outlined'"
     :class="modern ? ['b-inventory-option', { '-selected': modelValue }] : 'm-1 tnt'"
     :disabled="disabled"
+    :aria-label="modern ? $t(GetVariantNameByCode(variantCode, product)) : undefined"
     :aria-pressed="!!modelValue"
-    @click="
-      () => {
-        $emit('update:modelValue', !modelValue);
-      }
-    "
-    :min-height="modern ? 74 : 52"
+    :aria-describedby="modern && modelValue && items?.length ? `inventory-option-values-${$.uid}` : undefined"
+    @click="!disabled && $emit('update:modelValue', !modelValue)"
+    :min-height="modern ? 58 : 52"
     :style="{ order: GetVariantOrderIndexByCode(variantCode, product) }"
   >
-    <v-icon start :size="modern ? 20 : undefined">
+    <v-icon
+      :start="!modern"
+      :size="modern ? 16 : undefined"
+      :class="{ 'b-inventory-option__icon': modern }"
+      aria-hidden="true"
+    >
       {{ GetVariantIconByCode(variantCode, product) }}
     </v-icon>
-    <div class="text-start" :class="{ 'b-inventory-option__content': modern }">
-      <div :class="{ 'b-inventory-option__name': modern }">
+    <span class="text-start d-block" :class="{ 'b-inventory-option__content': modern }">
+      <span class="d-block" :class="{ 'b-inventory-option__name': modern }">
         {{ $t(GetVariantNameByCode(variantCode, product)) }}
-        <span v-if="modern && modelValue" class="b-inventory-option__dot" aria-hidden="true"></span>
-        <small v-else-if="modern">{{ $t('b_product_inventory.options_off') }}</small>
-      </div>
-      <div
-        v-if="items?.length"
-        class="mt-1 d-flex flex-wrap align-center lhn"
-        :class="{ 'b-inventory-option__values': modern }"
+      </span>
+      <span
+        v-if="items?.length && (!modern || modelValue)"
+        :id="modern ? `inventory-option-values-${$.uid}` : undefined"
+        :class="modern ? 'b-inventory-option__values' : 'mt-1 d-flex flex-wrap align-center lhn'"
         :style="modern ? undefined : 'font-size: 8px; max-width: 140px'"
       >
         <!-- color -->
@@ -48,14 +49,15 @@
             v-for="it in items.limit(max)"
             :color="it"
             :key="it"
-            :size="modern ? 18 : 10"
+            :size="modern ? 14 : 10"
+            :class="{ 'b-inventory-option__swatch': modern }"
             border-less
-            style="margin-inline-end: 2px; border: solid 1px #fff"
             :style="{
               order: GetVariantValueIndexCode(variantCode, product, it),
+              marginInlineEnd: modern ? undefined : '2px',
+              border: modern ? undefined : 'solid 1px #fff',
             }"
           ></u-color-circle>
-          <v-icon v-if="items.length > max" size="10">more_horiz</v-icon>
         </template>
 
         <!-- Others -->
@@ -63,21 +65,26 @@
           <span
             v-for="(it, index) in items.limit(max)"
             :key="it"
-            style="margin-inline-end: 3px"
+            :class="{ 'b-inventory-option__value': modern }"
             :style="{
               order: GetVariantValueIndexCode(variantCode, product, it),
+              marginInlineEnd: modern ? undefined : '3px',
             }"
           >
             <u-variant-asset-image
-              :size="modern ? 20 : 10"
+              :size="modern ? 16 : 10"
               :value="it"
             ></u-variant-asset-image>
             <span>{{ it.removeVariantAsset() }}</span><span v-if="index !== items.length - 1 && !modern">,</span>
           </span>
-          <v-icon v-if="items.length > max" size="10">more_horiz</v-icon>
         </template>
-      </div>
-    </div>
+        <v-icon v-if="items.length > max" :class="{ 'b-inventory-option__overflow': modern }" :size="modern ? 12 : 10">more_horiz</v-icon>
+      </span>
+    </span>
+    <span v-if="modern" class="b-inventory-option__state" aria-hidden="true">
+      {{ $t(modelValue ? 'b_product_inventory.options_on' : 'b_product_inventory.options_off') }}
+      <span class="b-inventory-option__switch"></span>
+    </span>
   </v-btn>
 </template>
 
@@ -144,31 +151,97 @@ export default defineComponent({
 
 <style scoped lang="scss">
 .b-inventory-option {
-  min-width: 0;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--sd-modern-border, rgba(127, 127, 127, .2));
-  border-radius: 10px;
-  color: var(--sd-modern-text, currentColor);
-  background: var(--sd-modern-surface, rgb(var(--v-theme-surface)));
+  --b-option-muted: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), .66));
+  --b-option-surface: rgb(var(--v-theme-surface));
+  --b-option-accent: rgb(var(--v-theme-primary));
+  --b-option-border: var(--sd-modern-border, rgba(var(--v-theme-on-surface), .12));
+  min-inline-size: 0;
+  inline-size: 100%;
+  block-size: auto;
+  padding: 7px 9px;
+  border: 1px solid var(--b-option-border);
+  border-radius: 9px;
+  color: rgb(var(--v-theme-on-surface));
+  background: var(--b-option-surface);
   text-transform: none;
   letter-spacing: normal;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
 
   &.-selected {
-    background: var(--sd-modern-surface-subtle, rgba(127, 127, 127, .04));
-    border-color: var(--sd-modern-border-strong, rgba(127, 127, 127, .35));
+    background: color-mix(in srgb, var(--b-option-accent) 6%, var(--b-option-surface));
+    border-color: color-mix(in srgb, var(--b-option-accent) 25%, var(--b-option-border));
   }
 
-  :deep(.v-btn__content) { width: 100%; justify-content: flex-start; min-width: 0; }
+  &:focus-visible { outline: 2px solid var(--b-option-accent); outline-offset: 2px; }
 
-  &__content { min-width: 0; flex: 1; }
-  &__name { display: flex; align-items: center; gap: 6px; line-height: 18px; }
-  &__name small { margin-inline-start: auto; font-size: 10px; opacity: .6; }
-  &__dot { width: 5px; height: 5px; border-radius: 50%; background: #0061ef; margin-inline-start: auto; }
-  &__values { gap: 3px; max-height: 24px; overflow: hidden; font-size: 10px; opacity: .85; }
-  &__values > span { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
-  &__values > span > span { max-width: 52px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  :deep(.v-btn__content) {
+    inline-size: 100%;
+    min-inline-size: 0;
+    justify-content: flex-start;
+    gap: 7px;
+    white-space: normal;
+  }
+
+  &__icon { flex: 0 0 24px; color: var(--b-option-muted); }
+  &__content { min-inline-size: 0; flex: 1; }
+  &__name { font-weight: 570; line-height: 18px; overflow-wrap: anywhere; }
+  &__values {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-block-start: 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--b-option-muted);
+  }
+
+  &__value {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-inline-size: 100%;
+    padding-inline: 5px;
+    border-radius: 4px;
+    background: var(--b-option-surface);
+    overflow-wrap: anywhere;
+  }
+  &__value > span { min-inline-size: 0; }
+  &__swatch { flex: none; border: 1px solid var(--b-option-surface); }
+  &__overflow { flex: none; order: 1000; }
+
+  &__state { display: inline-flex; align-items: center; gap: 7px; flex: none; color: var(--b-option-muted); font-size: 12px; }
+  &__switch {
+    position: relative;
+    flex: none;
+    inline-size: 30px;
+    block-size: 18px;
+    border: 1px solid var(--b-option-muted);
+    border-radius: 20px;
+    background: var(--sd-modern-inset, rgba(var(--v-theme-on-surface), .025));
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block-start: 2px;
+      inset-inline-start: 2px;
+      inline-size: 12px;
+      block-size: 12px;
+      border-radius: 50%;
+      background: var(--b-option-muted);
+    }
+  }
+
+  &.-selected &__switch {
+    border-color: var(--b-option-accent);
+    background: var(--b-option-accent);
+
+    &::before {
+      inset-inline-start: auto;
+      inset-inline-end: 2px;
+      background: rgb(var(--v-theme-on-primary));
+    }
+  }
 }
 </style>

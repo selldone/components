@@ -151,8 +151,17 @@
 
       <!-- ========================================= ADDRESS ========================================= -->
 
-      <v-col class=" " cols="12" md="4" sm="6">
-        <p class="font-weight-bold">
+      <v-col cols="12" md="4" sm="6">
+        <s-order-parcel-summary
+          v-if="store_parcel"
+          :items="store_items"
+          :cost="store_parcel.cost"
+          :currency="basket.currency"
+          :delivery-info="delivery_info"
+          :eta="store_parcel.eta"
+          class="mb-3"
+        />
+        <p v-if="show_store_destination" class="font-weight-bold">
           <template v-if="is_pickup">
             {{ $t("global.commons.pickup") }} ·
             {{ $t("global.commons.address") }}
@@ -162,52 +171,55 @@
           </template>
         </p>
 
-        <p v-if="receiver_info.name" class="mb-1">
+        <p v-if="is_pickup && parcel_address.title" class="mb-1">{{ parcel_address.title }}</p>
+        <p v-if="parcel_address.name" class="mb-1">
           <small>{{ $t("order_page.delivery.name") }} : </small
-          >{{ receiver_info.name }}
+          >{{ parcel_address.name }}
         </p>
 
-        <p v-if="receiver_info.phone" class="mb-1">
+        <p v-if="parcel_address.phone" class="mb-1">
           <small>{{ $t("order_page.delivery.tel") }} : </small
-          >{{ receiver_info.phone }}
+          >{{ parcel_address.phone }}
         </p>
-        <p v-if="receiver_info.email" class="mb-1">
+        <p v-if="parcel_address.email" class="mb-1">
           <small>{{ $t("order_page.delivery.email") }} : </small
-          >{{ receiver_info.email }}
+          >{{ parcel_address.email }}
         </p>
-        <p v-if="receiver_info.country" class="mb-1">
+        <p v-if="parcel_address.country" class="mb-1">
           <small>{{ $t("order_page.delivery.country") }} : </small>
-          <flag :iso="receiver_info.country" :squared="false" />
-          {{ getCountryName(receiver_info.country) }}
+          <flag :iso="parcel_address.country" :squared="false" />
+          {{ getCountryName(parcel_address.country) }}
         </p>
-        <p v-if="receiver_info.state" class="mb-1">
-          <small>{{ $t("order_page.delivery.state") }} : </small
-          >{{ receiver_info.state }}
-          <span class="mx-2"
+        <p v-if="parcel_address.state || parcel_address.city" class="mb-1">
+          <template v-if="parcel_address.state">
+            <small>{{ $t("order_page.delivery.state") }} : </small>{{ parcel_address.state }}
+          </template>
+          <span v-if="parcel_address.city" class="mx-2"
             ><small>{{ $t("order_page.delivery.city") }} : </small
-            >{{ receiver_info.city }}</span
+            >{{ parcel_address.city }}</span
           >
         </p>
-        <p v-if="receiver_info.address" class="mb-1">
+        <p v-if="parcel_address.address" class="mb-1">
           <small>{{ $t("order_page.delivery.address") }} : </small
-          >{{ receiver_info.address }}
+          >{{ parcel_address.address }}
         </p>
-        <p v-if="receiver_info.no" class="mb-1">
+        <p v-else-if="is_pickup" class="mb-1">{{ $t("global.commons.not_available") }}</p>
+        <p v-if="parcel_address.no" class="mb-1">
           <small>{{ $t("order_page.delivery.building_no") }} : </small
-          >{{ receiver_info.no }}
-          <span class="mx-2"
+          >{{ parcel_address.no }}
+          <span v-if="parcel_address.unit" class="mx-2"
             ><small>{{ $t("order_page.delivery.unit_no") }} : </small
-            >{{ receiver_info.unit }}</span
+            >{{ parcel_address.unit }}</span
           >
         </p>
-        <p v-if="receiver_info.postal" class="mb-1">
+        <p v-if="parcel_address.postal" class="mb-1">
           <small>{{ $t("order_page.delivery.postal_code") }} : </small
-          >{{ receiver_info.postal }}
+          >{{ parcel_address.postal }}
         </p>
 
-        <p v-if="receiver_info.postal" class="mb-1">
+        <p v-if="parcel_address.message" class="mb-1">
           <small>{{ $t("order_page.delivery.description") }} : </small
-          >{{ receiver_info.message }}
+          >{{ parcel_address.message }}
         </p>
 
         <template v-if="!has_vendor_orders /*Separate fulfillment*/">
@@ -226,12 +238,12 @@
             </v-btn>
           </div>
 
-          <p v-else-if="is_pickup" class="mb-1">
+          <p v-else-if="is_pickup && parcel_address.location" class="mb-1">
             <small>
               <v-icon class="me-1" size="small">pin_drop</v-icon>
               {{ $t("global.commons.pickup") }}:
             </small>
-            <u-map-geo-button :location="receiver_info.location" class="ma-1">
+            <u-map-geo-button :location="parcel_address.location" class="ma-1">
             </u-map-geo-button>
           </p>
         </template>
@@ -294,19 +306,9 @@
       <!-- ========================================= MAP ========================================= -->
 
       <v-col class="" cols="12" md="4" sm="12">
-        <!--   <u-map-view
-             v-if="receiver_info.location"
-             v-model="receiver_info"
-             :center="center"
-             :class="{ blurred: busy_edit_receiver }"
-             :marker-position="receiver_info.location"
-             :zoom="15"
-             class="blur-animate rounded-28px overflow-hidden"
-             show-user-location
-             style="width: 100%; height: 350px"
-           />-->
         <u-map-image
-          :location="receiver_info.location"
+          v-if="parcel_address.location"
+          :location="parcel_address.location"
           aspect-ratio="1"
           class="overflow-hidden rounded-18px border"
           size="100%"
@@ -436,12 +438,14 @@ import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UMapImage from "@selldone/components-vue/ui/map/image/UMapImage.vue";
 import UTextValueBox from "@selldone/components-vue/ui/text/value-box/UTextValueBox.vue";
+import SOrderParcelSummary from "../shipping/SOrderParcelSummary.vue";
 
 export default {
   name: "SShopCustomerDeliveryInfoWidget",
   mixins: [TemplateMixin, DateMixin],
 
   components: {
+    SOrderParcelSummary,
     UTextValueBox,
     UMapImage,
     UMapView,
@@ -545,8 +549,76 @@ export default {
         : {} /*Fix bug when seller disable ask for shipping address*/;
     },
 
-    receiver_contact() {
+    saved_parcels() {
+      const parcels = this.delivery_info?.parcels;
+      return this.isPhysical && Array.isArray(parcels) ? parcels : null;
+    },
+
+    has_external_parcel() {
+      const delivery = this.delivery_info;
+      return (
+        this.saved_parcels?.some((parcel) => parcel && parcel.source !== "store") ||
+        this.has_vendor_orders ||
+        delivery?.vendor_shippings?.length > 0 ||
+        delivery?.connect_shippings?.length > 0 ||
+        delivery?.vendor_delivery > 0 ||
+        delivery?.connect_delivery > 0 ||
+        delivery?.outbound_delivery > 0
+      );
+    },
+
+    store_parcel() {
+      if (!this.isPhysical || !this.delivery_info) return null;
+      if (this.saved_parcels) {
+        return this.saved_parcels.find((parcel) => parcel?.source === "store");
+      }
+
+      const delivery = this.delivery_info;
+      const items = Array.isArray(this.basket.items) ? this.basket.items : [];
+      if (!(delivery.inbound_delivery > 0)) return null;
+      if (!this.has_external_parcel && delivery.inbound_delivery === items.length) {
+        return { item_ids: items.map((item) => item.id), cost: this.basket.delivery_price };
+      }
+
+      // Older mixed bills have vendor orders and line counts, but no separate merchant quote.
+      if (
+        !this.has_vendor_orders || delivery.connect_shippings?.length ||
+        delivery.connect_delivery > 0 || delivery.outbound_delivery > 0 ||
+        delivery.inbound_delivery + delivery.vendor_delivery !== items.length
+      ) return null;
+      const vendorIds = new Set(this.vendor_orders.map((order) => order.vendor_id));
+      const storeItems = items.filter((item) => item.vendor_id == null);
+      return storeItems.length === delivery.inbound_delivery &&
+        items.every((item) => item.vendor_id == null || vendorIds.has(item.vendor_id))
+        ? { item_ids: storeItems.map((item) => item.id), cost: null }
+        : null;
+    },
+
+    store_items() {
+      const ids = this.store_parcel?.item_ids;
+      if (!Array.isArray(ids) || !Array.isArray(this.basket.items)) return [];
+      return this.basket.items.filter((item) => ids.includes(item.id));
+    },
+
+    show_store_destination() {
+      if (this.saved_parcels) return Boolean(this.store_parcel);
+      return !this.isPhysical || this.delivery_info?.inbound_delivery !== 0 || !this.has_external_parcel;
+    },
+
+    parcel_address() {
+      if (!this.show_store_destination) return {};
       if (!this.is_pickup) return this.receiver_info;
+      if (this.store_parcel?.pickup) return this.store_parcel.pickup;
+      const address = this.delivery_info.pickup_address;
+      // Pickup-only legacy orders saved their pickup point as the receiver.
+      if (!this.has_external_parcel && (!address || address === this.receiver_info.address)) {
+        return this.receiver_info;
+      }
+      return address ? { address } : {};
+    },
+
+    receiver_contact() {
+      if (this.delivery_info?.type !== ShopTransportations.Pickup.code) return this.receiver_info;
       const customer = this.basket.customer || {};
       const user = this.basket.user || {};
       const buyer = this.basket.buyer || {};
@@ -560,8 +632,8 @@ export default {
 
     is_pickup() {
       return (
-        this.delivery_info &&
-        this.delivery_info.type === ShopTransportations.Pickup.code
+        this.show_store_destination &&
+        this.delivery_info?.type === ShopTransportations.Pickup.code
       );
     },
 
@@ -570,7 +642,7 @@ export default {
     },
 
     has_vendor_orders() {
-      return this.vendor_orders && this.vendor_orders.length > 0;
+      return Array.isArray(this.vendor_orders) && this.vendor_orders.length > 0;
     },
 
     delivery_info() {

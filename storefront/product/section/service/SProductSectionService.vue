@@ -19,7 +19,10 @@
     <s-product-service-form
       :basket="basket"
       :product="$product"
+      live-capacity
+      modern
       @update:preferences="(val) => $emit('update:preferences', val)"
+      @capacity-limit="$emit('capacity-limit', $event)"
     ></s-product-service-form>
   </div>
 </template>
@@ -33,7 +36,7 @@ export default {
   components: {
     SProductServiceForm,
   },
-  emits: ["update:preferences"],
+  emits: ["update:preferences", "capacity-limit"],
   inject: ["$shop", "$product"],
   props: {
     preferences: {},

@@ -392,6 +392,30 @@ test("search/filter/deleted/pagination/selection and held or moving items retain
   assert.equal(f.state.showCatalogEmpty, false, "Type-route views are filtered results");
 });
 
+test("a required picker type applies to folder browsing, special searches and pagination", async () => {
+  const f = fixture();
+  Object.assign(f.state, {
+    requiredProductType: "FILE", selectMode: true, dialogMode: true,
+    current_dir_id: 7, filters: ["Open", "VIRTUAL"],
+  });
+  const eligible = { id: 8, type: "FILE" };
+  const other = { id: 9, type: "VIRTUAL" };
+  for (const [search, page] of [[null, 1], ["p-9", 1], ["guide", 2]]) {
+    Object.assign(f.state, { search, product_page: page });
+    f.state.fetchData(true);
+    const request = f.requests.at(-1);
+    assert.deepEqual(plain(request.params.types), ["FILE"]);
+    assert.deepEqual(plain(request.params.statuses), ["Open"]);
+    assert.equal(request.params.dir, 7);
+    assert.equal(request.params.search, search);
+    assert.equal(request.offset, (page - 1) * request.limit);
+    request.resolve(response({ products: [other, eligible], total: 1 }));
+    await setImmediate();
+    assert.deepEqual(plain(f.state.products), [eligible]);
+    assert.equal(f.state.busy_fetch, false);
+  }
+});
+
 test("older success/cache/failure/finally callbacks cannot overwrite a newer location or stop its loading", async () => {
   for (const settleOld of ["resolve", "reject"]) {
     const f = fixture();

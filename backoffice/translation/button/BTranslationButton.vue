@@ -15,15 +15,18 @@
 <template>
   <div v-if="languages?.length" class="sd-modern-input-action-host">
     <v-btn
-      :aria-label="`${$t('translation_button.header')} | ${label || getName(translationKey)}`"
-      class="position-relative sd-modern-input-action"
-      icon
-      size="var(--append-inner-button-size)"
+      :aria-label="`${buttonText || $t('translation_button.header')} | ${label || getName(translationKey)}`"
+      class="position-relative"
+      :class="buttonText ? 'sd-modern-button sd-modern-button--inline' : 'sd-modern-input-action'"
+      :icon="!buttonText"
+      :size="buttonText ? undefined : 'var(--append-inner-button-size)'"
+      :prepend-icon="buttonText ? 'translate' : undefined"
       variant="text"
       type="button"
       @click="showTranslations()"
     >
-      <v-icon>translate</v-icon>
+      <template v-if="buttonText">{{ buttonText }}</template>
+      <v-icon v-else>translate</v-icon>
       <v-tooltip activator="parent" content-class="sd-modern-tooltip text-start" location="top">
         {{ $t('translation_button.header') }} | {{ label || getName(translationKey) }}
       </v-tooltip>
@@ -179,6 +182,7 @@ export default {
   emits: ["update:translations"],
   props: {
     shop: { required: true, type: Object },
+    buttonText: String,
     label: {},
     defaultValue: {},
     translations: {

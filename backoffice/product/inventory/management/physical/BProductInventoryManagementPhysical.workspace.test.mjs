@@ -23,7 +23,8 @@ function readComponent(file, context = {}) {
     exports, ProductType: productTypes, BusinessModel: { MARKETPLACE: { code: 'MARKETPLACE' } },
     BProductInventoryManagementSubscription: {}, BProductInventoryManagementService: {}, BProductInventoryManagementFile: {},
     BProductInventoryManagementPhysical: {}, BProductInventoryManagementVirtual: {}, BPropertySetProductDialog: {}, BProductAddOns: {},
-    BProductVariantsOptionButton: {}, BProductVariantsBulkAdd: {}, USmartMenu: {}, UNumberInput: {}, BProductVariantAdd: {}, BProductVariantItem: {},
+    BProductInventoryMode: {}, BProductInventoryActivity: {}, BProductStockHistory: {},
+    BProductVariantsOptionButton: {}, BProductVariantsBulkAdd: {}, USmartMenu: {}, UNumberInput: {}, BProductVariantAdd: {}, BProductVariantItem: {}, BProductEditInfoIcon: {},
     ProductVariants: {}, GetVariantIconByCode: key => key,
     GetVariantNameByCode: (key, product) => product.property_set?.variants?.find(item => item.code === key)?.name || 'axis.' + key,
     ...context,
@@ -153,6 +154,46 @@ for (const vendor of [false, true]) test(`stock saves independently through the 
   assert.equal(state.product.quantity, 21);
   assert.equal(state.old_quantity, 21);
   assert.equal(state.workspaceBusy, false);
+});
+
+test('Edit stock steps by one, keeps the saved quantity on failure, and uses the confirmed quantity on retry', async () => {
+  const { state, requests, notices } = fixture({
+    $route: { name: 'BPageProductEdit', params: {}, query: {}, matched: [] },
+    product: { id: 9, shop_id: 3, type: 'PHYSICAL', unit_float: true, quantity: '0.375' },
+  });
+  assert.equal(state.stock_editor, true);
+  state.setDefaultQuantity();
+  assert.equal(requests.length, 0);
+
+  state.stepStock(-1);
+  assert.equal(state.quantity, 0);
+  state.quantity = 0.375;
+  assert.equal(state.quantity_changed, false);
+  state.stepStock(1);
+  assert.equal(state.quantity, 1.375);
+  state.setDefaultQuantity();
+  state.setDefaultQuantity();
+  state.stepStock(1);
+  assert.equal(state.quantity, 1.375);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].payload, [3, 9, 1.375]);
+
+  requests[0].reject(new Error('Fixture failure'));
+  await setImmediate();
+  assert.equal(state.workspaceBusy, false);
+  assert.equal(state.stock_saved, false);
+  assert.equal(state.quantity, 1.375);
+  assert.equal(state.old_quantity, '0.375');
+  assert.equal(notices.at(-1).name, 'showLaravelError');
+
+  state.setDefaultQuantity();
+  requests[1].resolve({ quantity: 1.37 });
+  await setImmediate();
+  assert.equal(state.stock_saved, true);
+  assert.equal(state.quantity, 1.37);
+  assert.equal(state.old_quantity, 1.37);
+  assert.equal(state.product.quantity, 1.37);
+  assert.equal(state.quantity_changed, false);
 });
 
 test('failed variant saves retain their open dialog and draft while clearing the request guard', async () => {

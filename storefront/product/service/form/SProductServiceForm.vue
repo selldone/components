@@ -13,11 +13,15 @@
   -->
 
 <template>
-  <div v-if="show" class="text-start position-relative pt-2" :class="{ 's-product-service-form--modern': modern }">
+  <div v-if="show" class="text-start position-relative pt-2" :class="{ 's-product-service-form--modern': modern || cartView, 'service-cart-form': cartView }">
     <u-loading-progress v-if="busy"></u-loading-progress>
     <!-- ----------------------- Tasks ----------------------- -->
 
-    <div v-if="has_tasks" class="tasks mb-2">
+    <details v-if="cartView && has_tasks" class="service-cart-tasks" :open="!has_reserve && !has_booking">
+      <summary>{{ $t('global.service.cart.included_work') }}</summary>
+      <ul><li v-for="(task, i) in taskList" :key="i">{{ task.title }}</li></ul>
+    </details>
+    <div v-else-if="has_tasks" class="tasks mb-2">
       <p class="font-weight-bold mb-0">
         <v-icon :color="modern ? undefined : 'black'">playlist_add_check</v-icon>
         {{ $t("global.service.task.title") }}
@@ -25,33 +29,38 @@
       <p class="text-subtitle-2 mb-1">
         {{ $t("global.service.task.message") }}
       </p>
-      <p v-for="(task, i) in outputs.tasks" :key="i" class="-item">
+      <p v-for="(task, i) in taskList" :key="i" class="-item">
         {{ task.title }}
       </p>
     </div>
 
     <!-- ----------------------- Appointment ----------------------- -->
-    <div v-if="has_reserve" class="mb-2">
-      <p class="font-weight-bold mb-0">
+    <div v-if="has_reserve" class="mb-2" :class="{ 'service-cart-panel': cartView }">
+      <p v-if="!cartView" class="font-weight-bold mb-0">
         <v-icon :color="modern ? undefined : 'black'">date_range</v-icon>
         {{ $t("global.service.appointment.title") }}
       </p>
-      <p class="text-subtitle-2 mb-1">
-        {{ $t("global.service.appointment.message") }}
+      <p v-if="!cartView" class="text-subtitle-2 mb-1">
+        {{ $t(appointmentTimezone ? "global.service.availability.dated_request_intro" : "global.service.appointment.message") }}
       </p>
 
+      <p v-if="cartView && !appointmentTimezone" class="service-cart-title">{{ $t('global.service.cart.weekly_times') }}</p>
       <div v-if="appointmentTimezone" class="s-product-service-form__appointment">
         <div class="s-product-service-form__date-row">
+          <div v-if="cartView" class="service-cart-headline">
+            <strong>{{ $t('global.service.cart.appointment_time') }}</strong>
+            <span class="service-cart-zone"><v-icon size="14" aria-hidden="true">language</v-icon><bdi>{{ appointmentTimezone }}</bdi></span>
+          </div>
           <v-menu v-model="appointmentCalendar" :close-on-content-click="false">
             <template #activator="{ props }">
               <v-btn
                 v-bind="props"
-                variant="outlined"
+                :variant="cartView ? 'text' : 'outlined'"
                 :disabled="busy"
-                :aria-label="$t('service_design.refined.request_date')"
+                :aria-label="cartView ? $t('global.service.cart.change_date') + ' · ' + appointmentDateLabel : $t('global.service.availability.request_date')"
               >
                 <v-icon start size="18" aria-hidden="true">calendar_today</v-icon>
-                {{ appointmentDateLabel }}
+                {{ cartView ? $t('global.service.cart.change_date') : appointmentDateLabel }}
               </v-btn>
             </template>
             <v-card class="s-product-service-form__calendar text-start" :dir="getCurrentLanguage().dir">
@@ -67,33 +76,43 @@
               />
             </v-card>
           </v-menu>
-          <span class="s-product-service-form__timezone">{{
-            $t('service_design.refined.request_timezone', { timezone: appointmentTimezone })
+          <span v-if="!cartView" class="s-product-service-form__timezone">{{
+            $t('global.service.availability.request_timezone', { timezone: appointmentTimezone })
           }}</span>
         </div>
-        <div class="s-product-service-form__hours" role="group" :aria-label="$t('service_design.refined.request_time')">
-          <v-btn
-            v-for="hour in appointmentHours"
-            :key="hour"
-            variant="outlined"
-            :color="isAppointmentHourSelected(hour) ? 'primary' : undefined"
-            :aria-pressed="isAppointmentHourSelected(hour)"
-            :disabled="busy"
-            @click="selectAppointmentHour(hour)"
-          ><bdi>{{ String(hour % 24).padStart(2, '0') }}:00</bdi></v-btn>
+        <div :class="{ 'service-cart-schedule': cartView }">
+          <div v-if="cartView" class="service-cart-endpoint">
+            <strong>{{ displayDate(appointmentDate) }}</strong>
+            <span>{{ displayWeekday(appointmentDate) }}</span>
+          </div>
+          <div class="s-product-service-form__hours" role="group" :aria-label="$t('global.service.availability.request_time')">
+            <v-btn
+              v-for="hour in appointmentHours"
+              :key="hour"
+              variant="outlined"
+              :color="!cartView && isAppointmentHourSelected(hour) ? 'primary' : undefined"
+              :aria-pressed="isAppointmentHourSelected(hour)"
+              :disabled="busy || (hourlyCapacity && !(hourRemaining(hour) >= requestedCount))"
+              @click="selectAppointmentHour(hour)"
+            ><bdi>{{ String(hour % 24).padStart(2, '0') }}:00</bdi>
+              <v-icon v-if="cartView && isAppointmentHourSelected(hour)" size="15" aria-hidden="true">check</v-icon>
+              <small v-if="hourlyCapacity && hourRemaining(hour) != null" class="ms-1">{{ $t('global.service.capacity.left', { count: hourRemaining(hour) }) }}</small>
+            </v-btn>
+          </div>
         </div>
-        <p v-if="!appointmentHours.length" class="s-product-service-form__help" role="status">{{ $t('service_design.refined.request_no_times') }}</p>
-        <p class="s-product-service-form__help">{{ $t('service_design.refined.request_help') }}</p>
+        <p v-if="!appointmentHours.length" class="s-product-service-form__help" role="status">{{ $t('global.service.availability.request_no_times') }}</p>
+        <p v-if="!hourlyCapacity" class="s-product-service-form__help">{{ $t('global.service.availability.request_help') }}</p>
         <div v-if="appointmentRequestLabel" class="s-product-service-form__request">
-          <span>{{ $t('service_design.refined.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi></span>
-          <v-btn variant="text" :disabled="busy" @click="clearAppointmentRequest">{{ $t('service_design.refined.request_clear') }}</v-btn>
+          <span :class="{ 'd-sr-only': cartView && appointmentHours.includes(preferences.appointment?.hour) && isAppointmentHourSelected(preferences.appointment.hour) }">{{ $t('global.service.availability.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi></span>
+          <v-btn variant="text" :disabled="busy" @click="clearAppointmentRequest">{{ $t('global.service.availability.request_clear') }}</v-btn>
         </div>
       </div>
       <u-time-week-picker
         v-else
         v-model="preferences.days"
+        :inert="busy || undefined"
         :restrictions="outputs.days"
-        :modern="modern"
+        :modern="modern || cartView"
         class="my-2 max-width-field-large mx-auto"
         editable
         @change="onChange"
@@ -101,86 +120,167 @@
     </div>
 
     <!-- ----------------------- Booking ----------------------- -->
-    <div v-if="has_booking" class="mb-2">
-      <p class="font-weight-bold mb-0">
-        <v-icon :color="modern ? undefined : 'black'">book_online</v-icon>
-
-        {{ $t("global.service.booking.title") }}
-      </p>
-      <p class="text-subtitle-2 mb-1">
-        {{ $t("global.service.booking.message") }}
-      </p>
-
-      <div class="d-flex border-between text-center align-items-center my-2">
-        <div v-if="!modern" class="p-2">
-          <v-btn icon variant="text" @click="en_cal = !en_cal">
-            <flag
-              :iso="en_cal ? 'gb' : getCurrentLanguage().flag"
-              :squared="false"
-            />
+    <div v-if="has_booking" class="mb-2" :class="{ 'service-cart-panel': cartView }" @keydown.esc="cartView && bookingEditing && closeBookingEditor()">
+      <template v-if="cartView">
+        <div class="service-cart-bar">
+          <div class="service-cart-headline">
+            <strong>{{ savedRoom?.title || $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}</strong>
+            <span v-if="bookingDays > 0" class="service-cart-zone">· {{ $t(outputs.type === 'RENTAL' ? 'global.service.cart.days' : 'global.service.cart.nights', bookingDays) }}</span>
+            <span class="service-cart-zone"><v-icon size="14" aria-hidden="true">language</v-icon><bdi>{{ bookingTimezone }}</bdi></span>
+          </div>
+          <v-btn ref="rangeTrigger" variant="text" size="small" :disabled="busy" :aria-expanded="bookingEditing" @click="toggleBookingEditor">
+            <v-icon start size="16" aria-hidden="true">tune</v-icon>
+            {{ $t('global.service.cart.' + (!hasBookingDates ? 'choose_dates' : outputs.type === 'RENTAL' ? 'edit_rental' : 'edit_stay')) }}
           </v-btn>
         </div>
-        <div v-if="hasTime(outputs.checkin)" class="flex-grow-1 p-2">
-          <span class="text-muted text-uppercase text-subtitle-2">{{ bookingStartLabel }}</span
-          ><br />
-          <b dir="ltr"
-            >{{ bookingTimeLabel(outputs.checkin) }}</b
-          >
+        <div class="service-cart-route">
+          <div class="service-cart-endpoint">
+            <span>{{ $t('global.service.cart.' + (outputs.type === 'RENTAL' ? 'pickup' : 'checkin')) }}</span>
+            <strong>{{ displayDate(savedDates[0]) || '—' }}</strong>
+            <span>{{ displayWeekday(savedDates[0]) }}<template v-if="hasTime(outputs.checkin)"><span v-if="savedDates[0]"> · </span><bdi>{{ bookingTimeLabel(outputs.checkin) }}</bdi></template></span>
+          </div>
+          <div class="service-cart-route__line" aria-hidden="true"><v-icon size="17">{{ outputs.type === 'RENTAL' ? 'more_horiz' : 'bedtime' }}</v-icon></div>
+          <div class="service-cart-endpoint">
+            <span>{{ $t('global.service.cart.' + (outputs.type === 'RENTAL' ? 'return' : 'checkout')) }}</span>
+            <strong>{{ displayDate(savedDates[1]) || '—' }}</strong>
+            <span>{{ displayWeekday(savedDates[1]) }}<template v-if="hasTime(outputs.checkout)"><span v-if="savedDates[1]"> · </span><bdi>{{ bookingTimeLabel(outputs.checkout) }}</bdi></template></span>
+          </div>
         </div>
-        <div v-if="hasTime(outputs.checkout)" class="flex-grow-1 p-2">
-          <span class="text-muted text-uppercase text-subtitle-2"
-            >{{ bookingEndLabel }}</span
-          ><br />
-          <b dir="ltr"
-            >{{ bookingTimeLabel(outputs.checkout) }}</b
-          >
+      </template>
+      <p v-if="!cartView" class="font-weight-bold mb-0">
+        <v-icon :color="modern ? undefined : 'black'">book_online</v-icon>
+
+        {{ $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}
+      </p>
+      <p v-if="!cartView" class="text-subtitle-2 mb-1">
+        {{ $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_intro' : 'global.service.booking.message') }}
+      </p>
+
+      <div v-if="!cartView || bookingEditing" :class="{ 'service-cart-editor': cartView }">
+        <v-select
+          v-if="rooms.length"
+          :model-value="room?.id ?? null"
+          :items="rooms"
+          item-title="title" item-value="id"
+          :label="$t(outputs.type === 'RENTAL' ? 'global.service.capacity.rental_type' : 'global.service.capacity.room_type')"
+          :disabled="busy"
+          variant="underlined"
+          @update:model-value="selectRoom"
+        />
+        <div v-if="!cartView" class="d-flex border-between text-center align-items-center my-2">
+          <div v-if="!modern" class="p-2">
+            <v-btn icon variant="text" @click="en_cal = !en_cal">
+              <flag
+                :iso="en_cal ? 'gb' : getCurrentLanguage().flag"
+                :squared="false"
+              />
+            </v-btn>
+          </div>
+          <div v-if="hasTime(outputs.checkin)" class="flex-grow-1 p-2">
+            <span class="text-muted text-uppercase text-subtitle-2">{{ bookingStartLabel }}</span
+            ><br />
+            <b dir="ltr"
+              >{{ bookingTimeLabel(outputs.checkin) }}</b
+            >
+          </div>
+          <div v-if="hasTime(outputs.checkout)" class="flex-grow-1 p-2">
+            <span class="text-muted text-uppercase text-subtitle-2"
+              >{{ bookingEndLabel }}</span
+            ><br />
+            <b dir="ltr"
+              >{{ bookingTimeLabel(outputs.checkout) }}</b
+            >
+          </div>
         </div>
+        <p v-if="!cartView" class="s-product-service-form__help">{{ $t('global.service.availability.request_timezone', { timezone: bookingTimezone }) }}</p>
+        <u-service-date-availability
+          v-if="modern || cartView || rooms.length"
+          :model-value="outputs.disabled || []"
+          :selection="bookingSelection"
+          :min="appointmentToday"
+          :editable="false"
+          :disabled="busy"
+          :checkout-exclusive="!!rooms.length"
+          :highlight-range="cartView"
+          :allowed-dates="rooms.length ? nightAvailable : null"
+          selection-mode="range"
+          @visible-month="bookingMonth = $event"
+          @update:selection="cartView ? draftBookingDates($event) : selectBookingDates($event)"
+        />
+        <div v-if="cartView" class="s-product-service-form__request service-cart-editor__actions">
+          <span v-if="bookingSelection.length === 1" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
+          <span v-else-if="bookingSelection.length > 1" role="status">{{ displayDate(bookingSelection[0]) }} – {{ displayDate(bookingSelection.at(-1)) }}</span>
+          <v-btn v-if="savedDates.length && bookingSelection.length" variant="text" :disabled="busy" @click="draftBookingDates([]); bookingClearPending = true">{{ $t('global.service.availability.clear_booking_dates') }}</v-btn>
+          <v-btn variant="text" :disabled="busy" @click="closeBookingEditor">{{ $t('global.actions.cancel') }}</v-btn>
+          <v-btn variant="flat" color="on-surface" :disabled="busy || checkingStay || (!bookingClearPending && (bookingSelection.length < 2 || (!!rooms.length && !room)))" @click="applyBookingEditor">{{ $t('global.actions.apply') }}</v-btn>
+        </div>
+        <div v-else-if="(modern || rooms.length) && (bookingSelection.length || hasBookingDates)" class="s-product-service-form__request">
+          <span v-if="bookingSelection.length === 1" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
+          <v-btn v-if="bookingDraft" variant="text" :disabled="busy" @click="cancelBookingDates">{{ $t('global.actions.cancel') }}</v-btn>
+          <v-btn v-else variant="text" :disabled="busy" @click="clearBookingDates">{{ $t('global.service.availability.clear_booking_dates') }}</v-btn>
+        </div>
+        <u-date-range-picker
+          v-if="!cartView && !modern && !rooms.length && Array.isArray(preferences.dates)"
+          :end="legacyBookingValue(1)"
+          :start="legacyBookingValue(0)"
+          :allowed-dates="isAllowed"
+          :events="isDisabled"
+          :inert="busy || undefined"
+          :first-day-of-week="
+            !en_cal ? getCurrentLanguage().calendar.first_day_of_week : undefined
+          "
+          :locale="!en_cal ? getCurrentLanguage().full_locale : undefined"
+          :min="appointmentToday"
+          end-icon="logout"
+          :end-label="bookingEndLabel"
+          start-icon="login"
+          :start-label="bookingStartLabel"
+          @update:start="selectLegacyBookingDate(0, $event)"
+          @update:end="selectLegacyBookingDate(1, $event)"
+        ></u-date-range-picker>
       </div>
-      <u-service-date-availability
-        v-if="modern"
-        :model-value="outputs.disabled || []"
-        :selection="bookingSelection"
-        :min="appointmentToday"
-        :editable="false"
-        :disabled="busy"
-        selection-mode="range"
-        @update:selection="selectBookingDates"
-      />
-      <u-date-range-picker
-        v-else-if="Array.isArray(preferences.dates)"
-        v-model:end="preferences.dates[1]"
-        v-model:start="preferences.dates[0]"
-        :allowed-dates="isAllowed"
-        :events="isDisabled"
-        :first-day-of-week="
-          !en_cal ? getCurrentLanguage().calendar.first_day_of_week : undefined
-        "
-        :locale="!en_cal ? getCurrentLanguage().full_locale : undefined"
-        :min="new Date().toISOString()"
-        end-icon="logout"
-        :end-label="bookingEndLabel"
-        start-icon="login"
-        :start-label="bookingStartLabel"
-        @change="onChange"
-      ></u-date-range-picker>
+      <div v-if="bookingError" class="s-product-service-form__request">
+        <span role="alert">{{ $t('global.service.availability.' + bookingError) }}</span>
+        <v-btn v-if="bookingError === 'stay_check_failed' && !bookingEditing && !bookingDraft && bookingSelection.length === 2"
+               variant="text" :disabled="busy" @click="checkSavedStay">{{ $t('global.service.availability.retry_preferences') }}</v-btn>
+      </div>
     </div>
-    <p v-if="modern && has_subscription" class="s-product-service-form__help">
-      {{ $t('global.service.subscription.title') }}: {{ outputs.subscription ?? outputs.days }} {{ $t('global.commons.days') }}
+    <div v-if="rooms.length || hourlyCapacity" class="s-product-service-form__help" :class="{ 'service-cart-foot': cartView }" aria-live="polite">
+      <p><v-icon v-if="cartView" size="15" aria-hidden="true">{{ outputs.capacity.approval === 'automatic' ? 'check_circle_outline' : 'schedule' }}</v-icon> {{ $t('global.service.capacity.' + (outputs.capacity.approval === 'automatic' ? 'automatic' : 'manual')) }}</p>
+      <span v-if="capacityLoading || checkingStay">{{ $t('global.service.capacity.loading') }}</span>
+      <div v-else-if="capacityError">
+        {{ $t('global.service.capacity.load_error') }}
+        <v-btn variant="text" size="small" @click="loadCapacity">{{ $t('global.service.availability.retry_preferences') }}</v-btn>
+      </div>
+      <span v-else-if="stayAvailable !== null">{{ $t(outputs.type === 'RENTAL' ? 'global.service.capacity.rental_left' : 'global.service.capacity.stay_left', { count: stayAvailable }) }}</span>
+      <p v-if="capacityLimit !== null && capacityLimit < requestedCount">
+        {{ $t('global.service.availability.quantity_unavailable') }}
+      </p>
+    </div>
+    <div v-if="saveError" class="s-product-service-form__request">
+      <span role="alert">{{ $t('global.service.availability.preferences_unsaved') }}</span>
+      <v-btn variant="text" :disabled="busy || checkingStay" @click="bookingEditing ? applyBookingEditor() : saveBasketItemPreferences()">{{ $t('global.service.availability.retry_preferences') }}</v-btn>
+    </div>
+    <p v-if="(modern || cartView) && has_subscription" class="s-product-service-form__help" :class="{ 'service-cart-panel service-cart-value': cartView }">
+      <span>{{ $t(cartView ? 'global.service.cart.access_period' : 'global.service.subscription.title') }}</span>
+      <b>{{ outputs.subscription ?? outputs.days }} {{ $t('global.commons.days') }}</b>
     </p>
-    <p v-if="modern && has_charge" class="s-product-service-form__help">
-      {{ $t('global.service.charge.title') }}: {{ outputs.charge }} {{ $t('service_design.refined.units') }}
+    <p v-if="(modern || cartView) && has_charge" class="s-product-service-form__help" :class="{ 'service-cart-panel service-cart-value': cartView }">
+      <span>{{ $t(cartView ? 'global.service.cart.starting_balance' : 'global.service.charge.title') }}</span>
+      <b>{{ outputs.charge }} {{ $t('global.service.availability.units') }}</b>
     </p>
   </div>
 </template>
 
 <script lang="ts">
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
+import { isEqual } from "lodash-es";
 
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
 import UTimeWeekPicker from "../../../../ui/time/week-picker/UTimeWeekPicker.vue";
-import { throttle } from "lodash-es";
 import UDateRangePicker from "../../../../ui/date/range-picker/UDateRangePicker.vue";
 import UServiceDateAvailability from "../../../../ui/date/service-availability/UServiceDateAvailability.vue";
+import { serviceDateKey } from "../../../../ui/date/service-availability/service-calendar";
 import {
   formatAppointmentRequest, getAppointmentDate, getAppointmentHours,
   getServiceClock, getServiceTimezone,
@@ -189,9 +289,11 @@ import {
 export default {
   name: "SProductServiceForm",
   components: { UServiceDateAvailability, UDateRangePicker, UTimeWeekPicker },
-  emits: ["update:preferences"],
+  emits: ["update:preferences", "capacity-limit", "saving"],
   props: {
     modern: { type: Boolean, default: false },
+    cartView: Boolean,
+    liveCapacity: Boolean,
     product: {
       require: true,
       type: Object,
@@ -199,37 +301,88 @@ export default {
     basket: {
       //require: true,
     },
+    basketItemId: [Number, String],
   },
   data: function () {
     return {
-      ServiceTypes: ServiceTypes,
-
       en_cal: false,
 
       // ---------------------
       preferences: {},
 
       busy: false,
+      saveError: false,
+      preferenceRequest: 0,
       appointmentDate: null,
       appointmentCalendar: false,
+      savedHourLimit: null,
       appointmentNow: Date.now(),
       appointmentTimer: null,
+      bookingRoomId: null,
+      bookingEditing: false,
+      bookingClearPending: false,
       bookingSelection: [],
+      bookingError: "",
+      bookingMonth: null,
+      remaining: {},
+      capacityLoading: false,
+      capacityError: false,
+      capacityRequest: 0,
+      stayRequest: 0,
+      checkingStay: false,
+      stayAvailable: null,
     };
   },
 
   computed: {
+    rooms() { return this.has_booking ? this.outputs?.capacity?.rooms ?? [] : []; },
+    room() { return this.rooms.find(room => room.id === this.bookingRoomId); },
+    savedBooking() { return this.basket_item ? this.basket_item.preferences ?? {} : this.preferences; },
+    savedDates() { return Array.isArray(this.savedBooking.dates) ? this.savedBooking.dates.map(serviceDateKey) : []; },
+    savedRoom() { return this.rooms.find(room => room.id === this.savedBooking.room_type); },
+    bookingDays() {
+      const [start, end] = this.savedDates;
+      return start && end ? (Date.parse(end) - Date.parse(start)) / 86400000 : 0;
+    },
+    hourlyCapacity() { return this.has_reserve && this.outputs?.capacity?.hourly != null; },
+    requestedCount() { return Math.max(1, Number(this.basket_item?.count ?? this.product.limit_min) || 1); },
+    capacityWindow() {
+      if (this.room && this.bookingMonth && (!this.cartView || this.bookingEditing)) return { ...this.bookingMonth, room_type: this.room.id };
+      if (this.hourlyCapacity && this.appointmentDate) return { start: this.appointmentDate, end: this.appointmentDate };
+      return null;
+    },
     bookingStartLabel() {
-      return this.$t('service_design.refined.' + (this.outputs.type === 'RENTAL' ? 'pickup' : 'checkin'));
+      return this.$t('global.service.availability.' + (this.outputs.type === 'RENTAL' ? 'pickup' : 'checkin'));
     },
     bookingEndLabel() {
-      return this.$t('service_design.refined.' + (this.outputs.type === 'RENTAL' ? 'return' : 'checkout'));
+      return this.$t('global.service.availability.' + (this.outputs.type === 'RENTAL' ? 'return' : 'checkout'));
+    },
+    bookingTimezone() {
+      return this.has_booking ? getServiceTimezone(this.outputs) || "UTC" : null;
+    },
+    hasBookingDates() {
+      return Array.isArray(this.preferences.dates) && this.preferences.dates.some(Boolean);
+    },
+    bookingDraft() {
+      return this.rooms.length > 0 && this.hasBookingDates &&
+        (this.room?.id !== this.preferences.room_type ||
+          this.bookingSelection[0] !== serviceDateKey(this.preferences.dates[0]) ||
+          this.bookingSelection.at(-1) !== serviceDateKey(this.preferences.dates[1]));
+    },
+    capacityLimit() {
+      if (this.rooms.length) return this.stayAvailable;
+      if (!this.hourlyCapacity) return null;
+      const hour = this.preferences.appointment?.hour;
+      if (this.cartView && this.preferences.appointment?.date !== this.appointmentDate) return this.savedHourLimit;
+      if (!this.appointmentHours.includes(hour) || !this.isAppointmentHourSelected(hour)) return null;
+      const remaining = this.hourRemaining(hour);
+      return Number.isInteger(remaining) ? remaining : null;
     },
     appointmentTimezone() {
       return this.has_reserve ? getServiceTimezone(this.outputs) : null;
     },
     appointmentToday() {
-      const timezone = getServiceTimezone(this.outputs) || (this.has_booking ? 'UTC' : null);
+      const timezone = this.appointmentTimezone || this.bookingTimezone;
       return timezone
         ? getServiceClock(timezone, this.appointmentNow).date
         : null;
@@ -242,7 +395,7 @@ export default {
         ? new Intl.DateTimeFormat(this.getCurrentLanguage().full_locale, {
             timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
           }).format(new Date(`${this.appointmentDate}T12:00:00Z`))
-        : this.$t("service_design.refined.request_date");
+        : this.$t("global.service.availability.request_date");
     },
     appointmentRequestLabel() {
       return formatAppointmentRequest(this.preferences.appointment, this.getCurrentLanguage().full_locale);
@@ -254,7 +407,7 @@ export default {
       return (
         this.preferences &&
         (this.has_tasks || this.has_reserve || this.has_booking ||
-          (this.modern && (this.has_subscription || this.has_charge)))
+          ((this.modern || this.cartView) && (this.has_subscription || this.has_charge)))
       );
     },
 
@@ -263,20 +416,16 @@ export default {
     },
 
     type() {
-      return (
-        this.outputs &&
-        this.outputs.type &&
-        this.ServiceTypes[this.outputs.type]
-      );
+      const code = this.outputs?.type;
+      return typeof code === "string" && Object.hasOwn(ServiceTypes, code) ? ServiceTypes[code] : null;
     },
 
     has_tasks() {
-      return (
-        this.type &&
-        this.type.form.includes("tasks") &&
-        this.outputs.tasks &&
-        this.outputs.tasks.length
-      );
+      return this.type?.form.includes("tasks") && this.taskList.length > 0;
+    },
+    taskList() {
+      const tasks = this.outputs?.tasks;
+      return Array.isArray(tasks) ? tasks.filter((task) => typeof task?.title === "string" && task.title.trim()) : [];
     },
     has_reserve() {
       return this.type && this.type.form.includes("reserve");
@@ -290,53 +439,123 @@ export default {
     has_charge() {
       return this.type && this.type.form.includes("charge");
     },
+    blockedDateKeys() {
+      return Array.isArray(this.outputs?.disabled) ? this.outputs.disabled.map(serviceDateKey).filter(Boolean) : [];
+    },
 
     basket_item() {
-      return (
-        this.basket &&
-        this.basket.items.find((item) => item.product_id === this.product.id)
-      );
+      return this.basket?.items?.find((item) =>
+        item.product_id === this.product.id && (this.basketItemId == null || String(item.id) === String(this.basketItemId)));
+    },
+    preferenceScope() {
+      return this.basket_item ? `${this.product.id}:${this.basket.id}:${this.basket_item.id}` : String(this.product.id);
     },
   },
 
   watch: {
+    busy(value) { this.$emit("saving", value); },
+    capacityWindow() { this.loadCapacity(); },
+    capacityLimit: {
+      immediate: true,
+      handler(limit) { this.$emit("capacity-limit", limit); },
+    },
     appointmentTimezone() {
       this.appointmentNow = Date.now();
       this.appointmentDate = this.appointmentToday;
       this.appointmentCalendar = false;
+      this.savedHourLimit = null;
       // Preview choices belong to the selected timezone; saved cart requests retain their snapshot.
       if (!this.basket_item && this.preferences.appointment) {
         this.preferences.appointment = null;
-        this.$emit("update:preferences", this.preferences);
+        this.$emit("update:preferences", this.copyPreferences(this.preferences));
       }
       this.refreshAppointmentTimer();
     },
-    preferences() {
-      // Emit update preferences used in pre add to basket set preferences in the ProductInfo page.
-      this.$emit("update:preferences", this.preferences);
-      if (this.has_booking && !Array.isArray(this.preferences.dates)) {
-        this.preferences.dates = [];
-      }
+    bookingTimezone() {
+      this.appointmentNow = Date.now();
+      this.refreshAppointmentTimer();
+    },
+    preferenceScope() {
+      this.preferenceRequest++;
+      this.busy = false;
+      this.saveError = false;
+      this.bookingEditing = false;
+      this.refreshPreferences();
+      this.checkSavedStay();
+    },
+    "basket_item.preferences": {
+      // The cart drawer and the checkout can both display the same line.
+      flush: "sync",
+      handler(value, previous) {
+        if (!this.cartView || this.busy || !this.basket_item || isEqual(value, previous)) return;
+        this.bookingEditing = false;
+        this.saveError = false;
+        this.refreshPreferences();
+        this.checkSavedStay();
+      },
     },
   },
 
   created() {
     this.refreshPreferences();
-    this.appointmentDate = getAppointmentDate(this.preferences.appointment?.date) || this.appointmentToday;
-    this.bookingSelection = (this.preferences.dates || [])
-      .map((date) => getAppointmentDate(typeof date === "string" ? date.slice(0, 10) : date)).filter(Boolean);
   },
   mounted() {
     this.refreshAppointmentTimer();
+    this.checkSavedStay();
   },
   beforeUnmount() {
     clearInterval(this.appointmentTimer);
+    if (this.busy) this.$emit("saving", false);
+    this.preferenceRequest++;
+    this.capacityRequest++;
+    this.stayRequest++;
   },
 
   methods: {
+    async loadCapacity() {
+      const request = ++this.capacityRequest;
+      this.remaining = {};
+      this.capacityError = false;
+      this.capacityLoading = false;
+      if (!this.liveCapacity || !this.capacityWindow) return;
+      this.capacityLoading = true;
+      try {
+        const { data } = await axios.get(window.XAPI.GET_PRODUCT_SERVICE_CAPACITY(this.getShop().name, this.product.id), { params: this.capacityWindow });
+        if (request !== this.capacityRequest) return;
+        if (!data?.remaining || typeof data.remaining !== 'object') throw new Error('Invalid capacity response');
+        this.remaining = data.remaining;
+      } catch {
+        if (request === this.capacityRequest) this.capacityError = true;
+      } finally {
+        if (request === this.capacityRequest) this.capacityLoading = false;
+      }
+    },
+    selectRoom(id) {
+      if (this.busy || this.bookingRoomId === id || !this.rooms.some(room => room.id === id)) return;
+      if (!this.cartView && id === this.preferences.room_type) {
+        this.cancelBookingDates();
+        return;
+      }
+      this.stayRequest++;
+      this.checkingStay = false;
+      this.bookingRoomId = id;
+      this.bookingClearPending = false;
+      this.bookingSelection = [];
+      this.bookingError = "";
+      if (!this.cartView) this.stayAvailable = null;
+    },
+    nightAvailable(key) {
+      if (!this.room) return false;
+      const count = this.liveCapacity ? this.remaining[key] : this.room.overrides?.[key] ?? this.room.capacity;
+      return count >= this.requestedCount;
+    },
+    hourRemaining(hour) {
+      const key = this.appointmentDate + ':' + String(hour).padStart(2, '0');
+      return this.liveCapacity ? this.remaining[key] : this.outputs.capacity?.overrides?.[key] ?? this.outputs.capacity?.hourly;
+    },
     refreshAppointmentTimer() {
       clearInterval(this.appointmentTimer);
-      this.appointmentTimer = this.appointmentTimezone
+      this.appointmentTimer = this.appointmentTimezone || this.has_booking
         ? setInterval(() => { this.appointmentNow = Date.now(); }, 60000)
         : null;
     },
@@ -348,12 +567,156 @@ export default {
     bookingTimeLabel(value) {
       return `${String(value.HH).padStart(2, '0')}:${String(value.mm).padStart(2, '0')}`;
     },
-    selectBookingDates(dates) {
-      if (this.busy || !this.has_booking) return;
+    formatCivilDate(value, options) {
+      const key = serviceDateKey(value);
+      if (!key) return "";
+      const language = this.getCurrentLanguage();
+      return new Intl.DateTimeFormat(language.full_locale, {
+        calendar: language.calendar.calendar === "persian" ? "persian" : "gregory",
+        timeZone: "UTC", ...options,
+      }).format(new Date(`${key}T12:00:00Z`));
+    },
+    displayDate(value) {
+      return this.formatCivilDate(value, { month: "short", day: "numeric" });
+    },
+    displayWeekday(value) {
+      return this.formatCivilDate(value, { weekday: "long" });
+    },
+    toggleBookingEditor() {
+      if (this.bookingEditing) return this.closeBookingEditor();
+      this.bookingEditing = true;
+      this.bookingClearPending = false;
+      this.bookingRoomId = this.preferences.room_type ?? (this.rooms.length === 1 ? this.rooms[0].id : null);
+      this.bookingSelection = this.preferences.dates.map(serviceDateKey).filter(Boolean);
+    },
+    closeBookingEditor() {
+      if (this.busy) return;
+      this.bookingEditing = false;
+      if (this.saveError && this.basket_item) {
+        this.saveError = false;
+        this.refreshPreferences();
+        this.checkSavedStay();
+      } else this.cancelBookingDates();
+      this.$nextTick(() => this.$refs.rangeTrigger?.$el?.focus());
+    },
+    draftBookingDates(dates) {
+      this.stayRequest++;
+      this.checkingStay = false;
+      this.bookingClearPending = false;
+      this.bookingError = "";
       this.bookingSelection = dates;
-      this.preferences.dates = dates.length >= 2 ? [dates[0], dates[dates.length - 1]] : [];
-      this.$emit("update:preferences", this.preferences);
-      if (dates.length >= 2) this.onChange();
+    },
+    async applyBookingEditor() {
+      if (!this.bookingEditing || this.checkingStay || this.busy) return;
+      if (this.bookingClearPending) {
+        await this.clearBookingDates();
+        if (this.saveError) return;
+      } else if (this.bookingSelection.length < 2 || !await this.selectBookingDates(this.bookingSelection)) return;
+      if (this.bookingEditing) {
+        this.bookingEditing = false;
+        this.$nextTick(() => this.$refs.rangeTrigger?.$el?.focus());
+      }
+    },
+    async selectBookingDates(dates, checkingSaved = false) {
+      if (this.busy || !this.has_booking) return;
+      const request = ++this.stayRequest;
+      this.checkingStay = false;
+      if (!this.cartView) this.stayAvailable = null;
+      this.bookingError = "";
+      this.bookingSelection = dates;
+      if (dates.length < 2) return;
+      if (this.rooms.length) {
+        if (!this.room) return;
+        let available;
+        // Check the whole stay, including occupied nights between two different calendar pages.
+        if (this.liveCapacity) {
+          this.checkingStay = true;
+          try {
+            const { data } = await axios.get(window.XAPI.GET_PRODUCT_SERVICE_CAPACITY(this.getShop().name, this.product.id), {
+              params: { room_type: this.room.id, start: dates[0], end: dates.at(-1), stay: 1 },
+            });
+            if (request !== this.stayRequest) return;
+            if (!Number.isInteger(data.available)) throw new Error('Invalid capacity response');
+            available = data.available;
+          } catch {
+            if (request !== this.stayRequest) return;
+            this.bookingError = 'stay_check_failed';
+            if (!checkingSaved && !this.cartView) this.bookingSelection = [dates[0]];
+            return;
+          } finally {
+            if (request === this.stayRequest) this.checkingStay = false;
+          }
+        } else {
+          // A saved range may contain only its endpoints. Overrides apply to occupied nights.
+          const overrides = Object.entries(this.room.overrides ?? {}).filter(([day]) => day >= dates[0] && day < dates.at(-1));
+          const nights = (Date.parse(dates.at(-1)) - Date.parse(dates[0])) / 86400000;
+          available = Math.min(overrides.length < nights ? this.room.capacity : Infinity, ...overrides.map(([, count]) => Number(count)));
+        }
+        if (checkingSaved) {
+          this.stayAvailable = available;
+          return;
+        }
+        if (available < this.requestedCount) {
+          this.bookingError = 'stay_full';
+          this.bookingSelection = [dates[0]];
+          return;
+        }
+        this.stayAvailable = available;
+        this.preferences.room_type = this.room.id;
+      }
+      if (checkingSaved) return;
+      this.preferences.dates = [dates[0], dates.at(-1)];
+      const saved = this.onChange();
+      if (this.cartView) await saved;
+      return request === this.stayRequest && !this.saveError;
+    },
+    checkSavedStay() {
+      if ((this.liveCapacity || this.cartView) && this.room && !this.bookingDraft && this.bookingSelection.length === 2) {
+        return this.selectBookingDates(this.bookingSelection, true);
+      }
+    },
+    cancelBookingDates() {
+      this.stayRequest++;
+      this.bookingRoomId = this.preferences.room_type ?? null;
+      this.bookingSelection = this.preferences.dates.map(serviceDateKey).filter(Boolean);
+      this.bookingError = "";
+      this.checkingStay = false;
+      this.stayAvailable = null;
+      this.checkSavedStay();
+    },
+    clearBookingDates() {
+      if (this.busy || !this.has_booking) return;
+      this.stayRequest++;
+      this.checkingStay = false;
+      this.bookingError = "";
+      this.stayAvailable = null;
+      this.bookingSelection = [];
+      if (!this.hasBookingDates && !this.saveError) return;
+      this.preferences.dates = [];
+      return this.onChange();
+    },
+    legacyBookingValue(index) {
+      const date = serviceDateKey(this.preferences.dates[index]);
+      return date ? new Date(`${date}T12:00:00`) : null;
+    },
+    selectLegacyBookingDate(index, value) {
+      if (this.busy || !this.has_booking) return;
+      // The legacy picker emits an ISO instant for the shopper's local calendar day.
+      const date = value ? serviceDateKey(new Date(value)) : null;
+      const dates = this.preferences.dates.map(serviceDateKey);
+      dates[index] = date;
+      const [start, end] = dates;
+      if ((value && (!date || date < this.appointmentToday)) || (start && end && end <= start)) {
+        this.bookingError = "invalid_booking_dates";
+        return;
+      }
+      if (this.isDisabled(date) || (start && end && this.blockedDateKeys.some((key) => key >= start && key <= end))) {
+        this.bookingError = "blocked_range";
+        return;
+      }
+      this.bookingError = "";
+      this.preferences.dates = dates;
+      this.onChange();
     },
     isAppointmentDateAllowed(value) {
       return getAppointmentHours(this.outputs, getAppointmentDate(value), Date.now()).length > 0;
@@ -363,43 +726,43 @@ export default {
       if (this.busy || !date || !this.isAppointmentDateAllowed(value)) return;
       this.appointmentCalendar = false;
       if (date === this.appointmentDate) return;
+      if (this.cartView) this.savedHourLimit = this.capacityLimit;
       this.appointmentDate = date;
       this.appointmentNow = Date.now();
-      this.clearAppointmentRequest();
+      // Browsing another date in the cart keeps the existing request until a replacement hour is chosen.
+      if (!this.cartView) this.clearAppointmentRequest();
     },
     selectAppointmentHour(hour) {
       if (this.busy || !this.appointmentTimezone ||
+          (this.hourlyCapacity && !(this.hourRemaining(hour) >= this.requestedCount)) ||
           !getAppointmentHours(this.outputs, this.appointmentDate, Date.now()).includes(hour)) return;
       this.preferences.appointment = { date: this.appointmentDate, hour };
-      this.$emit("update:preferences", this.preferences);
       this.onChange();
     },
     clearAppointmentRequest() {
       if (this.busy || !this.preferences.appointment) return;
       this.preferences.appointment = null;
-      this.$emit("update:preferences", this.preferences);
+      this.savedHourLimit = null;
       this.onChange();
     },
+    copyPreferences(value) {
+      return value && typeof value === "object" && !Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : {};
+    },
     refreshPreferences() {
-      if (this.basket_item) {
-        // A. If add to basket!
-        if (
-          !this.basket_item.preferences ||
-          Array.isArray(this.basket_item.preferences)
-        ) {
-          this.basket_item.preferences = {}; // initial preferences
-        }
-        this.preferences = this.basket_item.preferences;
-      } else {
-        // B. Not in basket!
-      }
-
+      this.stayRequest++;
+      this.stayAvailable = null;
+      this.checkingStay = false;
+      this.savedHourLimit = null;
+      this.preferences = this.copyPreferences(this.basket_item?.preferences);
       if (this.has_booking) {
-        if (!this.preferences) this.preferences = {};
-        if (!this.preferences.dates || !Array.isArray(this.preferences.dates))
-          this.preferences.dates = [];
+        if (!Array.isArray(this.preferences.dates)) this.preferences.dates = [];
       }
-      this.$emit("update:preferences", this.preferences);
+      this.bookingRoomId = this.preferences.room_type ?? null;
+      this.bookingSelection = this.has_booking ? this.preferences.dates.map(serviceDateKey).filter(Boolean) : [];
+      this.appointmentDate = getAppointmentDate(this.preferences.appointment?.date) || this.appointmentToday;
+      this.appointmentCalendar = false;
+      this.bookingError = "";
+      this.$emit("update:preferences", this.copyPreferences(this.preferences));
     },
     /**
      * Use by external components.
@@ -408,77 +771,67 @@ export default {
       return this.preferences;
     },
 
-    onChange: throttle(function () {
-      if (this.basket_item) {
-        // Only save if item added to basket! User flow for service allows to set preferences before add item to basket.
-        console.log("=== SEND PREFERENCES 👍 ===");
-        this.saveBasketItemPreferences();
-      }
-    }, 5000),
+    onChange() {
+      if (this.basket_item) return this.saveBasketItemPreferences();
+      else this.$emit("update:preferences", this.copyPreferences(this.preferences));
+    },
 
-    saveBasketItemPreferences() {
+    async saveBasketItemPreferences() {
+      const item = this.basket_item;
+      if (!item || this.busy) return;
+      const basket = this.basket;
+      const scope = this.preferenceScope;
+      const request = ++this.preferenceRequest;
+      const current = () => this.preferenceRequest === request && this.preferenceScope === scope;
+      const preferences = this.copyPreferences(this.preferences);
       this.busy = true;
-
-      axios
-        .put(
+      this.saveError = false;
+      try {
+        const { data } = await axios.put(
           window.XAPI.PUT_BASKET_ITEM_PREFERENCES(
             this.getShop().name,
             this.product.id,
           ),
           {
-            basket_id: this.basket.id,
-            basket_item_id: this.basket_item?.id,
+            basket_id: basket.id,
+            basket_item_id: item.id,
             variant_id: null,
-            preferences: this.preferences,
+            preferences,
           },
-        )
-        .then(({ data }) => {
-          if (!data.error) {
-            let basket_item = this.basket.items.find(
-              (item) => item.id === data.item.id,
-            );
-            //  basket_item.preferences = data.item.preferences;
-            Object.assign(basket_item, data.item);
-
-            if (data.price_multiplier) {
-              // In service > booking (Rental & booking) price change by preferences, so we need fore re calculate bill!
-              this.setBasketBill(this.basket, data.bill);
-            }
-
-            NotificationService.showSuccessAlert(
-              null,
-              this.$t("global.basket_item_message.notifications.success"),
-            );
-          } else {
-            NotificationService.showErrorAlert(null, data.error_msg);
-          }
-        })
-        .catch((error) => {
-          NotificationService.showLaravelError(error);
-        })
-        .finally(() => {
-          this.busy = false;
-          //     this.show = this.fill_percent < 95 || this.forceShow;
-        });
+        );
+        if (!current()) return;
+        if (data.error || data.item?.id !== item.id) {
+          this.saveError = true;
+          if (data.error_msg) NotificationService.showErrorAlert(null, data.error_msg);
+          return;
+        }
+        Object.assign(this.basket_item, data.item);
+        this.preferences = this.copyPreferences(data.item.preferences ?? preferences);
+        this.$emit("update:preferences", this.copyPreferences(this.preferences));
+        if (data.price_multiplier) this.setBasketBill(this.basket, data.bill);
+        NotificationService.showSuccessAlert(null, this.$t("global.basket_item_message.notifications.success"));
+      } catch (error) {
+        if (!current()) return;
+        this.saveError = true;
+        NotificationService.showLaravelError(error);
+      } finally {
+        if (current()) this.busy = false;
+      }
     },
 
     //------------------------------- Booking ------------------------------------
     isDisabled(date) {
-      // console.log("isDisabled", date);
-      return this.outputs.disabled && this.outputs.disabled.includes(date);
+      return this.blockedDateKeys.includes(serviceDateKey(date));
     },
 
     isAllowed(date) {
-      //console.log("isAllowed", date);
-      const disabled =
-        this.outputs.disabled && this.outputs.disabled.includes(date);
-
-      return !disabled;
+      const key = serviceDateKey(date);
+      return !!key && key >= this.appointmentToday && !this.blockedDateKeys.includes(key);
     },
     hasTime(check_time) {
       if (!check_time) return false;
       const { HH, mm } = check_time;
-      return HH !== null && mm !== null;
+      return HH != null && mm != null;
     },
     //-------------------------------  ------------------------------------
   },
@@ -486,6 +839,80 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.service-cart-form {
+  --service-ink: rgb(var(--v-theme-on-surface));
+  --service-caption: rgba(var(--v-theme-on-surface), .72);
+  --service-rule: rgba(var(--v-theme-on-surface), .15);
+  color: var(--service-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  container-type: inline-size;
+  .service-cart-panel {
+    background: rgba(var(--v-theme-on-surface), .038);
+    border-radius: 12px;
+    padding: 14px 18px;
+    margin-bottom: 0 !important;
+  }
+  .service-cart-tasks {
+    margin-block: 4px 10px;
+    summary { font-weight: 600; cursor: pointer; }
+    ul { margin-block: 6px; padding-inline-start: 22px; color: var(--service-caption); }
+  }
+  .service-cart-title, .service-cart-headline > strong { font-size: 15px; font-weight: 650; }
+  .service-cart-headline, .service-cart-zone, .service-cart-bar, .s-product-service-form__date-row {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px;
+  }
+  .service-cart-bar, .s-product-service-form__date-row { justify-content: space-between; gap: 5px 14px; }
+  .service-cart-zone, .service-cart-endpoint > span, .service-cart-value > span { color: var(--service-caption); font-size: 12px; }
+  .service-cart-zone { gap: 4px; }
+  .service-cart-bar > .v-btn, .s-product-service-form__date-row > .v-btn {
+    min-height: 34px; padding-inline: 8px; font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: normal;
+  }
+  .service-cart-route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(28px, .7fr) minmax(0, 1fr); align-items: center; gap: 10px; margin-block: 8px 2px; }
+  .service-cart-route__line {
+    display: flex; align-items: center; gap: 8px; color: var(--service-caption);
+    &::before, &::after { content: ''; height: 1px; background: var(--service-rule); flex: 1; }
+  }
+  .service-cart-endpoint { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+  .service-cart-route .service-cart-endpoint:last-child { text-align: end; }
+  .service-cart-endpoint strong, .service-cart-value > b {
+    font-size: clamp(20px, 4.1cqw, 29px); line-height: 1.24; font-weight: 650; color: var(--service-ink);
+  }
+  .service-cart-editor { margin-block-start: 14px; border-block-start: 1px solid var(--service-rule); padding-block-start: 12px; }
+  .service-cart-editor > .u-service-date-availability { max-width: 380px; margin-inline: auto; }
+  .service-cart-editor__actions {
+    justify-content: flex-end; gap: 4px 8px;
+    > span { flex: 1 1 110px; color: var(--service-caption); }
+  }
+  .s-product-service-form__appointment { padding: 0; }
+  .service-cart-schedule {
+    display: grid; grid-template-columns: minmax(115px, .75fr) minmax(0, 1.3fr); gap: 12px; align-items: center;
+    margin-block-start: 9px;
+  }
+  .s-product-service-form__hours { margin: 0; }
+  .s-product-service-form__hours > .v-btn {
+    min-width: 80px; min-height: 53px; padding-inline: 12px; border: 1px solid var(--service-rule); border-radius: 8px;
+    background: rgb(var(--v-theme-surface)); color: var(--service-ink); text-transform: none;
+    &[aria-pressed=true] { border-color: var(--service-ink); background: var(--service-ink); color: rgb(var(--v-theme-surface)); }
+    :deep(.v-btn__content) { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 6px; text-align: start; }
+    bdi { font-size: 15px; font-weight: 650; }
+    small { grid-column: 1/-1; margin-inline-start: 0 !important; font-size: 12px; line-height: 16px; }
+  }
+  .s-product-service-form__appointment .s-product-service-form__request { justify-content: flex-end; margin-top: 2px; }
+  .s-product-service-form__appointment .s-product-service-form__request > .v-btn { min-height: 30px; font-size: 12px; }
+  .service-cart-foot { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 16px; margin-block-start: 9px; font-size: 12px; }
+  .service-cart-foot > p { margin: 0; }
+  .service-cart-value { display: grid; gap: 3px; }
+}
+@container (max-width: 380px) {
+  .service-cart-form .service-cart-panel { padding: 12px; }
+  .service-cart-form .service-cart-schedule { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  .service-cart-form .service-cart-bar > .v-btn, .service-cart-form .s-product-service-form__date-row > .v-btn,
+  .service-cart-form .s-product-service-form__appointment .s-product-service-form__request > .v-btn,
+  .service-cart-form .service-cart-tasks summary { min-height: 44px; }
+}
 .s-product-service-form {
   &--modern { font-family: inherit; font-size: 13px; line-height: 20px; }
   &--modern > div > .font-weight-bold { font-size: 14px; line-height: 22px; font-weight: 500 !important; }

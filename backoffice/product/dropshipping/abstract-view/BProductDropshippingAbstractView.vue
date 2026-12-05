@@ -15,10 +15,10 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <section v-if="modern" class="sd-modern-widget b-product-dropshipping-refined text-start">
     <header class="sd-modern-header">
-      <div class="sd-modern-title">
-        <img src="../../../../assets/icons/dropshipping.svg" width="18" height="22" alt="" />
-        <div><h2 class="sd-modern-title-text">{{ $t('global.commons.drop_shipping') }}</h2><p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.dropshipping_subtitle') }}</p></div>
-      </div>
+      <b-product-overview-title icon="truck">
+        <h2 class="sd-modern-title-text">{{ $t('global.commons.drop_shipping') }}</h2>
+        <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.dropshipping_subtitle') }}</p>
+      </b-product-overview-title>
       <span class="sd-modern-status sd-modern-status--plain"><i class="sd-modern-status__dot" :class="parent_deleted || parent_closed ? 'sd-modern-status__dot--error' : parent.status === 'Open' ? 'sd-modern-status__dot--success' : 'sd-modern-status__dot--warning'"></i>{{ $t(parent_deleted ? 'global.commons.deleted' : parent_closed ? 'global.commons.inactive' : parent.status === 'Open' ? 'global.commons.active' : 'global.commons.pending') }}</span>
     </header>
     <div v-if="need_re_enable" class="sd-modern-notice b-product-dropshipping-refined__notice" role="status"><v-icon size="18">info_outline</v-icon><div><p>{{ $t('product_dropshipping.need_re_enable') }}</p><v-btn :loading="busy_enable" variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="done_all" @click="reEnable()">{{ $t('product_dropshipping.need_re_enable_action') }}</v-btn></div></div>
@@ -176,6 +176,7 @@
 </template>
 
 <script lang="ts">
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import BProductVariantsTable from "../../variants/table/BProductVariantsTable.vue";
 import SCountrySelect from "../../../../ui/country/select/SCountrySelect.vue";
@@ -187,6 +188,7 @@ export default {
   name: "BProductDropshippingAbstractView",
   mixins: [],
   components: {
+    BProductOverviewTitle,
     SCountrySelect,
     BProductVariantsTable,
 
@@ -359,10 +361,6 @@ export default {
   padding: 22px;
   border-radius: 15px;
   .sd-modern-header { align-items: flex-start; margin-block-end: 18px; }
-  .sd-modern-title { gap: 10px; }
-  .sd-modern-title > img { flex-shrink: 0; }
-  .sd-modern-title-text { font-size: 16px; font-weight: 500; line-height: 24px; }
-  .sd-modern-subtitle { font-size: 12px; line-height: 19px; margin-block-start: 3px; }
   .b-product-dropshipping-refined__notice { display: flex; align-items: flex-start; gap: 10px; margin-block-end: 14px; }
   .b-product-dropshipping-refined__notice p { margin: 0; font-size: 14px; line-height: 22px; }
   .b-product-dropshipping-refined__notice .v-btn { margin-block-start: 10px; }

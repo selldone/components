@@ -53,25 +53,14 @@
 
         <!-- ========================================= Items ========================================= -->
 
-        <div class="mb-2 mt-2 px-2 position-relative">
-          <span class="absolute-top-end text-muted px-2 small"
-            ><v-icon class="mx-1 t-all-400" size="12">fa:fas fa-angle-up</v-icon
-            >{{ $t("global.commons.fulfillment") }}
-          </span>
-          <div class="d-flex flex-wrap pt-8 pb-2">
-            <v-badge
-              v-for="item in items"
-              :key="item.id"
-              :color="item.check ? 'green' : 'amber'"
-              class="m-2"
-            >
-              <template v-slot:badge>{{ item.count }}</template>
-              <v-avatar class="border">
-                <v-img :src="getProductImage(item.product_id)" />
-              </v-avatar>
-            </v-badge>
-          </div>
-        </div>
+        <s-order-parcel-summary
+          :items="items"
+          show-item-status
+          :cost="isPhysical ? (parcel ? parcel.cost : vendorOrder.delivery_price) : null"
+          :currency="vendorOrder.currency || basket.currency"
+          :delivery-info="isPhysical ? delivery_info : null"
+          :eta="parcel?.eta"
+        />
 
         <p class="text-start mt-2 text-muted small" title="About the vendor.">
           {{ vendor?.description }}
@@ -82,7 +71,7 @@
 
       <v-col class=" " cols="12" md="4" sm="6">
         <p class="font-weight-bold">
-          {{ $t("global.basket_order_info_summery.address") }}
+          {{ $t(is_pickup ? "global.commons.address" : "global.commons.shipping_address") }}
           <span v-if="is_pickup" class="mx-2"
             >({{ $t("global.commons.pickup") }})</span
           >
@@ -131,7 +120,7 @@
           >{{ receiver_info.postal }}
         </p>
 
-        <p v-if="receiver_info.postal" class="mb-1">
+        <p v-if="receiver_info.message" class="mb-1">
           <small>{{ $t("order_page.delivery.description") }} : </small
           >{{ receiver_info.message }}
         </p>
@@ -225,6 +214,7 @@ import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UAvatarFolder from "@selldone/components-vue/ui/avatar/folder/UAvatarFolder.vue";
 import SOrderDeliveryStatusStepper from "@selldone/components-vue/storefront/order/shipping/stepper/SOrderDeliveryStatusStepper.vue";
+import SOrderParcelSummary from "../shipping/SOrderParcelSummary.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType.ts";
 import { Basket } from "@selldone/core-js/models";
 import UMapView from "@selldone/components-vue/ui/map/view/UMapView.vue";
@@ -238,6 +228,7 @@ export default {
   mixins: [TemplateMixin, DateMixin],
 
   components: {
+    SOrderParcelSummary,
     UMapImage,
     UMapGeoButton,
     DeliveryTimelineTransportationOrder,
@@ -285,10 +276,16 @@ export default {
       return null;
     },
 
+    parcel() {
+      const parcels = this.basket.delivery_info?.parcels;
+      return Array.isArray(parcels) ? parcels.find(
+        (parcel) => parcel?.source === "vendor" && parcel.vendor_id === this.vendorOrder.vendor_id,
+      ) : null;
+    },
     items() {
-      return this.basket?.items.filter(
-        (item) => item.vendor_id === this.vendor.id,
-      );
+      const items = this.basket.items || [];
+      if (Array.isArray(this.parcel?.item_ids)) return items.filter((item) => this.parcel.item_ids.includes(item.id));
+      return items.filter((item) => item.vendor_id === this.vendorOrder.vendor_id);
     },
     isPhysical() {
       return this.basket.type === ProductType.PHYSICAL.code;
@@ -305,6 +302,10 @@ export default {
       return this.basket.type === ProductType.SUBSCRIPTION.code;
     },
     has_delivery_info() {
+      const parcels = this.basket.delivery_info?.parcels;
+      if (this.isPhysical && Array.isArray(parcels) && parcels.every((p) => p?.source && Array.isArray(p.item_ids))) {
+        return !!this.parcel;
+      }
       return this.isPhysical || this.isService || this.isSubscription;
     },
     receiver_info() {

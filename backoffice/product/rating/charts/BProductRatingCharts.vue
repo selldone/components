@@ -37,36 +37,31 @@
     :icon="modern ? undefined : 'fa:fas fa-poll'"
   >
     <header v-if="modern" class="sd-modern-header">
-      <div class="sd-modern-title">
-        <span class="sd-modern-icon sd-modern-icon--plain"
-          ><v-icon size="18" aria-hidden="true">star_outline</v-icon></span
-        >
-        <div>
-          <h2 class="sd-modern-title-text">
-            {{ $t("b_product_dashboard.analytics.ratings_title") }}
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t("b_product_dashboard.analytics.ratings_subtitle") }}
-            <v-btn
-              icon
-              variant="text"
-              class="sd-modern-info-button"
-              :aria-label="$t('b_product_dashboard.analytics.recorded_score')"
-              ><v-icon size="14">info_outline</v-icon
-              ><v-tooltip
-                activator="parent"
-                location="top"
-                open-on-focus
-                open-on-click
-                content-class="sd-modern-tooltip text-start"
-                >{{
-                  $t("b_product_dashboard.analytics.rating_score_scope")
-                }}</v-tooltip
-              ></v-btn
-            >
-          </p>
-        </div>
-      </div>
+      <b-product-overview-title icon="star">
+        <h2 class="sd-modern-title-text">
+          {{ $t("b_product_dashboard.analytics.ratings_title") }}
+        </h2>
+        <p class="sd-modern-subtitle">
+          {{ $t("b_product_dashboard.analytics.ratings_subtitle") }}
+          <v-btn
+            icon
+            variant="text"
+            class="sd-modern-info-button"
+            :aria-label="$t('b_product_dashboard.analytics.recorded_score')"
+            ><v-icon size="14">info_outline</v-icon
+            ><v-tooltip
+              activator="parent"
+              location="top"
+              open-on-focus
+              open-on-click
+              content-class="sd-modern-tooltip text-start"
+              >{{
+                $t("b_product_dashboard.analytics.rating_score_scope")
+              }}</v-tooltip
+            ></v-btn
+          >
+        </p>
+      </b-product-overview-title>
       <v-btn
         :to="{
           name: IS_VENDOR_PANEL ? 'Vendor_AddProduct' : 'BPageProductEdit',
@@ -218,6 +213,7 @@
 </template>
 
 <script lang="ts">
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import SShopProductRatingView from "../../../../storefront/product/rating/SShopProductRatingView.vue";
 import UChartPlaceholder from "../../../../ui/chart/placeholder/UChartPlaceholder.vue";
@@ -227,7 +223,7 @@ import { DateConverter } from "@selldone/core-js/helper/date/DateConverter";
 
 export default {
   name: "BProductRatingCharts",
-  components: { SShopProductRatingView, SWidgetBox, UChartPlaceholder },
+  components: { BProductOverviewTitle, SShopProductRatingView, SWidgetBox, UChartPlaceholder },
   props: {
     modern: Boolean,
     product: {

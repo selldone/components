@@ -194,6 +194,21 @@ test("step and bulk input emit absolute counts without optimistic item mutation"
   assert.deepEqual(f.emitted, [["delete", 31]]);
 });
 
+test("POS marks a quantity price only when the basket item has an applied tier", () => {
+  for (const props of [{}, { viewOnly: true }, { modern: false, viewOnly: true }]) {
+    const f = fixture(props);
+    const marker = () => nodes(f.tree(), "span").find(
+      (node) => node.props?.class === "b-pos-cart-items__tier",
+    );
+    assert.equal(marker(), undefined);
+    f.item.extra_pricing_id = 14;
+    assert.ok(marker());
+    f.item.extra_pricing_id = null;
+    assert.equal(marker(), undefined);
+    assert.deepEqual(f.emitted, []);
+  }
+});
+
 test("stock changes, file maximum and in-flight mutations retain their guards", () => {
   const f = fixture();
   f.item.variant.quantity = 1;

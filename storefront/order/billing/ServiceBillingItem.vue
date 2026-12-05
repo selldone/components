@@ -209,6 +209,12 @@
       </v-btn>
     </div>
 
+    <div v-if="reservation" class="s-service-reservation text-start" role="group" :aria-label="$t('global.service.capacity.reservation')">
+      <strong>{{ $t('global.service.capacity.status_' + reservation.status) }}</strong>
+      <span v-if="reservation.room_title">{{ reservation.room_title }}</span>
+      <bdi v-if="reservationPeriod">{{ reservationPeriod }}</bdi>
+      <span>{{ $t('global.service.capacity.reserved_units', { count: reservation.quantity }) }}</span>
+    </div>
     <v-expand-transition>
       <div
         v-if="expand"
@@ -271,7 +277,7 @@
         </div>
         <!-- ----------------------- Date ----------------------- -->
         <div
-          v-if="has_reserve"
+          v-if="has_reserve && !reservation"
           :class="
             modern
               ? 's-service-billing-item-modern__section'
@@ -313,9 +319,9 @@
           </u-widget-header>
 
           <div v-if="requestedAppointmentLabel" class="s-service-appointment-request">
-            <span>{{ $t('service_design.refined.request_summary') }}</span>
+            <span>{{ $t('global.service.availability.request_summary') }}</span>
             <strong><bdi>{{ requestedAppointmentLabel }}</bdi></strong>
-            <small>{{ $t('service_design.refined.request_timezone', { timezone: requestedAppointmentTimezone }) }}</small>
+            <small>{{ $t('global.service.availability.request_timezone', { timezone: requestedAppointmentTimezone }) }}</small>
           </div>
 
           <u-date-input
@@ -361,7 +367,7 @@
 
         <!-- ----------------------- Booking ----------------------- -->
         <div
-          v-if="has_booking"
+          v-if="has_booking && !reservation"
           :class="
             modern
               ? 's-service-billing-item-modern__section'
@@ -1137,11 +1143,20 @@ export default {
   },
 
   computed: {
+    reservation() { return this.item?.service_reservation; },
+    reservationPeriod() {
+      if (!this.reservation) return null;
+      if (this.preferences?.appointment) return [this.requestedAppointmentLabel, this.requestedAppointmentTimezone].filter(Boolean).join(' · ');
+      const [start, end] = this.preferences?.dates ?? [];
+      if (!start || !end) return null;
+      const format = new Intl.DateTimeFormat(this.getCurrentLanguage().full_locale, { dateStyle: 'medium', timeZone: 'UTC' });
+      return format.formatRange(new Date(start.slice(0, 10) + 'T12:00:00Z'), new Date(end.slice(0, 10) + 'T12:00:00Z'));
+    },
     requestedAppointmentTimezone() {
       return getServiceTimezone(this.preferences?.appointment) || getServiceTimezone(this.outputs);
     },
     requestedAppointmentLabel() {
-      return this.has_reserve && this.requestedAppointmentTimezone
+      return (this.reservation || this.has_reserve) && this.requestedAppointmentTimezone
         ? formatAppointmentRequest(this.preferences?.appointment, this.getCurrentLanguage().full_locale)
         : null;
     },
@@ -1168,7 +1183,7 @@ export default {
     },
 
     outputs() {
-      return this.product.outputs;
+      return this.product.outputs ?? {};
     },
     new_event() {
       return {
@@ -1179,7 +1194,7 @@ export default {
     },
 
     preferences() {
-      return this.item.preferences;
+      return this.item.preferences ?? {};
     },
     /*  service_item() {
       return this.item.service_item;
@@ -1343,6 +1358,15 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.s-service-reservation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
+  font-size: 13px;
+}
 .s-service-appointment-request {
   display: grid;
   gap: 3px;

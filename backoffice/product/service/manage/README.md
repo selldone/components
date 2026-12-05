@@ -1,6 +1,6 @@
 # Service configuration
 
-The modern product workspace labels the SERVICE `#outputs` step **Service configuration**. Virtual products retain their existing Outputs form. `BProductServiceManage` opts into the modern presentation through `modern`; legacy callers retain their original presentation.
+Saved merchant services open a shared workspace from Inventory and Edit Product. Availability manages dates, weekly hours and sellable quantity. Service configuration edits the model, request rules and order defaults. Both views can open the customer preview. The `workspace` presentation of `BProductServiceManage` provides the configuration form. Guided product creation also uses this editor through its existing `modern` presentation.
 
 ## Native models
 
@@ -14,14 +14,20 @@ The modern product workspace labels the SERVICE `#outputs` step **Service config
 | Usage credit | Initial units consumed by the merchant's authorized integration |
 | Custom workflow | Per-order task checklist |
 
-Complex staff calendars, capacity locking, reminders and calendar sync require the merchant's own application logic. The guide links existing service availability and authorized metadata workspaces; it does not introduce a scheduling engine or expose private metadata.
+For managed services, Inventory can track capacity by room or rental type per date, or by offered appointment hour. Staff assignments, external calendar sync and reminders remain separate workflows.
+
+## Reservation capacity
+
+Capacity tracking is opt-in. Set a default for each room or rental type, or a default per appointment hour in the service time zone. Date and time exceptions replace their defaults, and zero closes the selected night, day or hour. A stay uses each occupied night up to its check-out date. The existing stock number becomes the per-order quantity limit while capacity tracking is enabled. The remaining-capacity check uses saved counts and current reservations. Weekly schedules and blocked dates still apply.
+
+Capacity edits save from Inventory. Service Configuration controls manual or automatic confirmation for a tracked service. The existing version check covers both operations. Availability saves rebase an unsaved approval change onto the saved capacity without restoring old defaults or exceptions. Read-only and inherited services can review the saved settings.
 
 ## Editing and saving
 
 - Switching models retains each model's local draft. A legacy subscription's numeric `outputs.days` remains its duration when switching away and back; saving canonicalizes it to `outputs.subscription`.
 - General-edit saves stay on the section. Guided creation retains its existing next-step flow. The child exposes `prepareSave`, `hasUnsavedChanges`, `markSaved` and `discardChanges` to the native product save boundary.
-- Only a successful product save establishes a new snapshot. Busy and inherited-source states prevent edits. Service inventory/availability uses its existing separate save boundary.
-- The customer preview renders the real `SProductServiceForm` with `basket: null`; trying its choices makes no cart request and creates no order.
+- Only a successful save establishes a new snapshot. Stock saves independently. Availability and configuration edits check their saved settings snapshot so a stale tab cannot replace another merchant's changes. On a conflict, the merchant can review the draft before loading the saved version. Inherited products open in view-only mode.
+- The customer preview uses the same service row as the shopping cart. A selected stay shows its dates, times and room or rental type. A dated appointment shows the available hours in the service time zone. Customers can review a range before applying it. Preview selections use the displayed configuration and stay local to the preview.
 
 ## Calendar and request contract
 
@@ -29,7 +35,7 @@ Complex staff calendars, capacity locking, reminders and calendar sync require t
 
 `UServiceDateAvailability` uses ISO `YYYY-MM-DD` civil dates internally and real Gregorian or Persian month navigation through `Intl`. Its model contains **blocked** dates. Merchant range selection only stages dates; explicit **Block dates** / **Make available** applies the change. Customer mode emits selection only, disallows unavailable days and rejects a range crossing a blocked day. It preserves keyboard navigation, RTL order, theme-derived colors and touch targets.
 
-An explicit `outputs.timezone` enables a dated appointment request: `preferences.appointment = { date, hour }`. The server validates it against the weekly schedule and blocked dates, rejects past and ambiguous/nonexistent DST hours, and snapshots its trusted time zone. Unchanged requests preserve that snapshot. Legacy configurations without a zone keep `preferences.days`. A request does not reserve staff capacity or set `reserved_at`; the merchant's existing confirmation UI remains responsible for confirmation.
+An explicit `outputs.timezone` enables a dated appointment request: `preferences.appointment = { date, hour }`. The server validates it against the weekly schedule and blocked dates, rejects past and ambiguous/nonexistent DST hours, and snapshots its trusted time zone. Unchanged requests preserve that snapshot. Legacy configurations without a zone keep `preferences.days`. Configured capacity applies during ordering. The merchant's approval choice controls confirmation without changing the saved weekly schedule.
 
 Booking/rental draft ranges may be incomplete; checkout requires a valid future ordered range. Backend pricing uses its forward day count, and clearing a range restores the base multiplier.
 

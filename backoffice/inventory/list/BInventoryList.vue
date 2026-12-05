@@ -444,6 +444,13 @@
           ></u-price>
           <v-icon v-if="modern" size="12" class="ms-1">edit</v-icon>
         </component>
+        <extra-pricing-levels
+          v-if="!is_marketplace && item.product?.extra_pricings?.length"
+          :extra-pricings="itemQuantityTiers(item)"
+          :inventory-quantity="item.type === ProductType.PHYSICAL.code || item.type === ProductType.VIRTUAL.code ? item.quantity : null"
+          :product="item.product"
+          height="12px"
+        />
       </template>
 
       <template v-slot:item.change="{ item }">
@@ -569,7 +576,7 @@
     v-model="show_price_dialog"
     fullscreen
     scrollable
-    :persistent="wholesaleLayout && busy_save_price"
+    :persistent="editing_price_tier || (wholesaleLayout && busy_save_price)"
     transition="dialog-bottom-transition"
   >
     <v-card v-if="item_clone && show_price_dialog_pre" class="text-start" :class="{ 'sd-modern-canvas b-inventory-list__price-dialog': modern, 'b-inventory-list__price-dialog--wholesale': wholesaleLayout }">
@@ -610,7 +617,7 @@
           class="ms-2"
           :class="{ 'sd-modern-icon-button': modern }"
           :aria-label="$t('global.actions.close')"
-          :disabled="wholesaleLayout && busy_save_price"
+          :disabled="editing_price_tier || (wholesaleLayout && busy_save_price)"
           icon
           @click="show_price_dialog = false"
           variant="text"
@@ -640,6 +647,7 @@
           light
           transparent
           @update:instance="onUpdatePrice"
+          @tier-activity="editing_price_tier = $event"
         >
         </b-product-edit-price>
         <div v-if="wholesaleLayout" class="b-inventory-list__price-consequence"><v-icon size="18" color="warning" class="no-inv" aria-hidden="true">info_outline</v-icon><span>{{ $t('inventory_list.modern.reseller_price_consequence') }}</span></div>
@@ -649,7 +657,7 @@
           <v-btn
             class="sd-modern-button"
             variant="outlined"
-            :disabled="busy_save_price"
+            :disabled="editing_price_tier || busy_save_price"
             @click="show_price_dialog = false"
           >
             {{ $t('global.actions.cancel') }}
@@ -659,7 +667,7 @@
             color="primary"
             variant="elevated"
             :loading="busy_save_price"
-            :disabled="busy_save_price"
+            :disabled="editing_price_tier || busy_save_price"
             @click="savePrice"
           >
             <v-icon start size="18" aria-hidden="true">save</v-icon>
@@ -670,6 +678,7 @@
           <v-btn
             :size="modern ? undefined : 'x-large'"
             :class="{ 'sd-modern-button': modern }"
+            :disabled="editing_price_tier"
             variant="text"
             @click="show_price_dialog = false"
           >
@@ -680,6 +689,7 @@
 
           <v-btn
             :loading="busy_save_price"
+            :disabled="editing_price_tier"
             color="primary"
             :size="modern ? undefined : 'x-large'"
             :class="{ 'sd-modern-button': modern }"
@@ -718,6 +728,7 @@ import BListLoadingState from "@selldone/components-vue/backoffice/loading-state
 import UNumberInput from "../../../ui/number/input/UNumberInput.vue";
 import VariantItemViewMicro from "../../../storefront/product/variant/VariantItemViewMicro.vue";
 import BProductEditPrice from "../../product/edit/price/BProductEditPrice.vue";
+import ExtraPricingLevels from "../../extra-pricing/ExtraPricingLevels.vue";
 import ProductStatusView from "../../../storefront/product/status/ProductStatusView.vue";
 import { BusinessModel } from "@selldone/core-js/enums/shop/BusinessModel";
 import { ProductStatus } from "@selldone/core-js/enums/product/ProductStatus";
@@ -752,6 +763,7 @@ export default {
     BInventoryFilter,
     ProductStatusView,
     BProductEditPrice,
+    ExtraPricingLevels,
     VariantItemViewMicro,
     UNumberInput,
   },
@@ -811,6 +823,7 @@ export default {
       instanceProduct: null,
 
       busy_save_price: false,
+      editing_price_tier: false,
 
       //--------------------------
 
@@ -1161,6 +1174,15 @@ export default {
     this.lifecycle_id++;
   },
   methods: {
+    itemQuantityTiers(item) {
+      const variantId = item.variant?.pricing ? item.variant.id : null;
+      return item.product.extra_pricings.filter(
+        (tier) =>
+          !tier.vendor_id &&
+          !tier.product_vendor_id &&
+          (variantId != null ? tier.variant_id === variantId : !tier.variant_id),
+      );
+    },
     displayCurrency() {
       return CurrencyHelper.GetUserSelectedCurrency(this.$localstorage_base_path());
     },
@@ -1338,6 +1360,7 @@ export default {
       this.variant_pricing = item.variant && item.variant.pricing; // Variant pricing mode
 
       this.busy_save_price = false;
+      this.editing_price_tier = false;
       this.show_price_dialog_pre = false;
       const lifecycleId = this.lifecycle_id;
       this.$nextTick(() => {
@@ -1348,7 +1371,7 @@ export default {
     },
 
     async savePrice() {
-      if (this.busy_save_price || !this.$refs.price_edit) return;
+      if (this.busy_save_price || this.editing_price_tier || !this.$refs.price_edit) return;
       const lifecycleId = this.lifecycle_id;
       this.busy_save_price = true;
       try {

@@ -13,74 +13,147 @@
   -->
 
 <template>
-  <div :class="{ 'b-service-config text-start': modern }">
-    <template v-if="modern && outputs">
-      <p v-if="product.parent_id" class="sd-modern-notice b-service-config__inherited"><v-icon class="sd-modern-notice__icon" size="17">lock</v-icon><span class="sd-modern-notice__content">{{ tr('inherited') }}</span></p>
-      <fieldset class="b-service-config__fields" :disabled="readOnly" :inert="readOnly || undefined">
-        <section class="sd-modern-widget b-service-config__model">
-          <div class="b-service-config__model-heading">
-            <v-icon size="24" aria-hidden="true">{{ modelIcons[outputs.type] || 'tune' }}</v-icon>
-            <div><small>{{ tr('model') }}</small><h3>{{ type ? tr('models.' + outputs.type + '.title') : tr('choose_model') }}</h3><p>{{ type ? tr('models.' + outputs.type + '.description') : tr('model_help') }}</p></div>
-            <v-btn class="sd-modern-button sd-modern-button--inline" color="primary" variant="text" :disabled="readOnly" :aria-expanded="modelPickerOpen" @click="modelPickerOpen = !modelPickerOpen">{{ tr(modelPickerOpen ? 'close_models' : 'change_model') }}<v-icon end size="16">{{ modelPickerOpen ? 'expand_less' : 'expand_more' }}</v-icon></v-btn>
+  <div :class="{ 'b-service-config text-start': modernView, 'b-service-config--workspace': workspace }">
+    <template v-if="modernView && outputs">
+      <p v-if="product.parent_id && !workspace" class="sd-modern-notice b-service-config__inherited"><v-icon class="sd-modern-notice__icon" size="17">lock</v-icon><span class="sd-modern-notice__content">{{ tr('inherited') }}</span></p>
+      <fieldset class="b-service-config__fields" :disabled="readOnly" :inert="(!workspace && readOnly) || undefined">
+        <section class="b-service-config__model" :class="{ 'sd-modern-widget': !workspace }" :aria-labelledby="workspace ? `${modelInputId}-title` : undefined">
+          <h2 v-if="workspace" :id="`${modelInputId}-title`" class="sd-modern-title-text">
+            {{ tr('model') }}
+          </h2>
+          <div v-if="type || !workspace" class="b-service-config__model-heading">
+            <v-icon :class="{ 'sd-modern-icon': workspace }" :size="workspace ? 22 : 24" aria-hidden="true">{{ modelIcons[outputs.type] || 'tune' }}</v-icon>
+            <div>
+              <small v-if="!workspace">{{ tr('model') }}</small>
+              <h3>{{ type ? modelTitle(type) : tr('choose_model') }}</h3>
+              <p :class="{ 'sd-modern-subtitle': workspace }">{{ type ? modelText(type, 'description') : tr('model_help') }}</p>
+            </div>
+            <v-btn
+              ref="changeModel"
+              class="sd-modern-button sd-modern-button--inline"
+              color="primary"
+              variant="text"
+              type="button"
+              :disabled="readOnly"
+              :aria-expanded="modelPickerOpen || !type"
+              :aria-controls="modelPickerOpen || !type ? `${modelInputId}-choices` : undefined"
+              @click="toggleModelPicker"
+            >
+              {{ tr(modelPickerOpen ? 'close_models' : 'change_model') }}
+              <v-icon end size="16" aria-hidden="true">{{ modelPickerOpen ? 'expand_less' : 'expand_more' }}</v-icon>
+            </v-btn>
           </div>
-          <div v-if="modelPickerOpen || !type" class="b-service-config__models" role="radiogroup" :aria-label="tr('model')">
+          <p v-else class="sd-modern-subtitle">{{ tr('choose_model') }}</p>
+          <div
+            v-if="modelPickerOpen || !type"
+            :id="`${modelInputId}-choices`"
+            ref="modelChoices"
+            class="b-service-config__models"
+            role="radiogroup"
+            :aria-label="tr('model')"
+            @keydown.esc="closeModelPicker"
+          >
             <label v-for="item in types" :key="item.code" class="b-service-config__choice" :class="{ 'b-service-config__choice--selected': outputs.type === item.code }">
-              <input type="radio" :name="modelInputId" :value="item.code" :checked="outputs.type === item.code" :disabled="readOnly" @change="selectType(item.code)" />
-              <v-icon size="19" aria-hidden="true">{{ modelIcons[item.code] }}</v-icon><span><strong>{{ tr('models.' + item.code + '.title') }}</strong><small>{{ tr('models.' + item.code + '.description') }}</small></span>
+              <input
+                type="radio"
+                :name="modelInputId"
+                :value="item.code"
+                :checked="outputs.type === item.code"
+                :disabled="readOnly"
+                :aria-labelledby="workspace ? `${modelInputId}-${item.code}-label` : undefined"
+                :aria-describedby="workspace ? `${modelInputId}-${item.code}-description` : undefined"
+                @change="selectType(item.code)"
+              />
+              <v-icon :class="{ 'sd-modern-icon': workspace }" :size="workspace ? 22 : 19" aria-hidden="true">{{ modelIcons[item.code] || 'tune' }}</v-icon>
+              <span>
+                <strong :id="`${modelInputId}-${item.code}-label`">{{ modelTitle(item) }}</strong>
+                <small :id="`${modelInputId}-${item.code}-description`" :class="{ 'sd-modern-subtitle': workspace }">{{ modelText(item, 'description') }}</small>
+              </span>
             </label>
           </div>
         </section>
 
-        <div v-if="type" class="b-service-config__workspace">
+        <div v-if="type" class="b-service-config__workspace" :class="{ 'sd-modern-widget': workspace }">
           <div class="b-service-config__settings">
-            <section v-if="has_reserve || has_booking" class="sd-modern-widget b-service-config__widget">
-              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">{{ has_reserve ? 'schedule' : 'date_range' }}</v-icon><div><h3>{{ tr(has_reserve ? 'weekly_title' : 'dates_title') }}</h3><p>{{ tr(has_reserve ? 'weekly_help' : 'dates_help') }}</p></div></header>
-              <v-autocomplete v-model="outputs.timezone" :items="timezones" :disabled="readOnly" :label="tr('timezone')" :hint="tr(has_booking ? 'dates_timezone_help' : 'timezone_help')" persistent-hint clearable variant="underlined" class="sd-modern-underlined-field b-service-config__timezone" />
-              <template v-if="has_reserve">
+            <section v-if="has_reserve || has_booking" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
+              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">{{ has_reserve ? 'schedule' : 'date_range' }}</v-icon><div><h3>{{ tr(workspace ? 'request_rules' : has_reserve ? 'weekly_title' : 'dates_title') }}</h3><p v-if="!workspace">{{ tr(has_reserve ? 'weekly_help' : 'dates_help') }}</p></div></header>
+              <v-autocomplete ref="timezoneSelect" v-model="outputs.timezone" :items="timezones" :disabled="readOnly" :label="tr('timezone')" :hint="tr(has_booking ? 'dates_timezone_help' : 'timezone_help')" persistent-hint clearable variant="underlined" class="sd-modern-underlined-field b-service-config__timezone" />
+              <template v-if="has_reserve && !workspace">
                 <u-time-week-picker v-model="outputs.days" modern editable :class="{ 'disabled-no-filter': readOnly }" />
                 <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">info_outline</v-icon><span class="sd-modern-notice__content">{{ tr(outputs.timezone ? 'request_help' : 'legacy_weekly_help') }}</span></p>
               </template>
-              <template v-else>
+              <template v-if="has_booking">
                 <div class="b-service-config__times">
                   <label><span>{{ tr(outputs.type === 'RENTAL' ? 'pickup' : 'checkin') }}</span><input type="time" :value="timeValue(outputs.checkin)" :disabled="readOnly" required @input="setTime('checkin', $event.target.value)" /></label>
                   <label><span>{{ tr(outputs.type === 'RENTAL' ? 'return' : 'checkout') }}</span><input type="time" :value="timeValue(outputs.checkout)" :disabled="readOnly" required @input="setTime('checkout', $event.target.value)" /></label>
                 </div>
-                <u-service-date-availability :model-value="outputs.disabled || []" :disabled="readOnly" @update:model-value="outputs.disabled = $event" />
-                <p class="b-service-config__help">{{ tr('inventory_separate') }}</p>
+                <template v-if="!workspace">
+                  <u-service-date-availability :model-value="outputs.disabled || []" :disabled="readOnly" @update:model-value="outputs.disabled = $event" />
+                  <p class="b-service-config__help">{{ tr('inventory_separate') }}</p>
+                </template>
               </template>
             </section>
 
-            <section v-if="has_tasks" class="sd-modern-widget b-service-config__widget">
-              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">checklist</v-icon><div><h3>{{ tr('tasks_title') }}</h3><p>{{ tr('tasks_help') }}</p></div></header>
-              <u-tasks-editor v-model="outputs.tasks" modern editable />
+            <section v-if="workspace && (has_reserve || has_booking)" class="b-service-config__widget">
+              <header class="sd-modern-header b-service-config__heading">
+                <div>
+                  <h3 :id="`${modelInputId}-approval`">{{ tr('capacity.approval') }}</h3>
+                  <p class="sd-modern-subtitle">{{ tr(outputs.capacity ? 'capacity.approval_help' : 'capacity.approval_off') }}</p>
+                </div>
+                <v-btn class="sd-modern-button sd-modern-button--inline" variant="text" color="primary" @click="$emit('navigate', 'capacity')">
+                  {{ tr('capacity.open_capacity') }}
+                </v-btn>
+              </header>
+              <div v-if="outputs.capacity" class="b-service-config__approval" role="radiogroup" :aria-labelledby="`${modelInputId}-approval`">
+                <label v-for="choice in ['manual', 'automatic']" :key="choice" class="b-service-config__choice">
+                  <input
+                    type="radio"
+                    :name="`${modelInputId}-approval-choice`"
+                    :value="choice"
+                    :checked="(outputs.capacity.approval || 'manual') === choice"
+                    :disabled="readOnly"
+                    @change="setApproval(choice)"
+                  >
+                  <span><strong>{{ tr(`capacity.${choice}`) }}</strong><small>{{ tr(`capacity.${choice}_help`) }}</small></span>
+                </label>
+              </div>
             </section>
 
-            <section v-if="has_subscription" class="sd-modern-widget b-service-config__widget">
-              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">timelapse</v-icon><div><h3>{{ tr('duration_title') }}</h3><p>{{ tr('duration_help') }}</p></div></header>
-              <u-number-input v-model="duration" :min="1" :max="36500" :decimal="0" :disabled="readOnly" :label="tr('duration_days')" :suffix="tr('days')" />
+            <section v-if="has_tasks" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
+              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">checklist</v-icon><div><h3>{{ tr(workspace ? 'delivery_checklist' : 'tasks_title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('tasks_help') }}</p></div></header>
+              <template v-if="malformedTasks">
+                <p class="sd-modern-notice" role="status"><span class="sd-modern-notice__content">{{ tr('malformed_tasks') }}</span></p>
+                <v-btn class="sd-modern-button sd-modern-button--inline" variant="text" color="primary" :disabled="readOnly" @click="removeMalformedTasks">{{ tr('remove_invalid_tasks') }}</v-btn>
+              </template>
+              <u-tasks-editor v-else :model-value="outputs.tasks ?? []" modern :editable="!readOnly" :view-only-progress="readOnly" @update:model-value="!readOnly && (outputs.tasks = $event)" />
+            </section>
+
+            <section v-if="has_subscription" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
+              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">timelapse</v-icon><div><h3>{{ tr('duration_title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('duration_help') }}</p></div></header>
+              <u-number-input v-model="duration" :class="{ 'sd-modern-underlined-field b-service-config__number': workspace }" :min="1" :max="36500" :decimal="0" :disabled="readOnly" :label="tr('duration_days')" :suffix="tr('days')" />
               <div class="b-service-config__presets"><v-btn v-for="period in subscription_periods" :key="period.duration" class="sd-modern-button sd-modern-button--inline" variant="text" :aria-pressed="duration === period.duration" :disabled="readOnly" @click="duration = period.duration">{{ $n(period.duration) }} {{ tr('days') }}</v-btn></div>
               <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">event_repeat</v-icon><span class="sd-modern-notice__content">{{ tr('subscription_help') }}</span></p>
               <details class="b-service-config__comparison"><summary>{{ tr('recurring_title') }}</summary><p>{{ tr('recurring_help') }}</p></details>
             </section>
 
-            <section v-if="has_charge" class="sd-modern-widget b-service-config__widget">
-              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">battery_charging_full</v-icon><div><h3>{{ tr('credit_title') }}</h3><p>{{ tr('credit_help') }}</p></div></header>
-              <u-number-input v-model="outputs.charge" :min="0" :max="2147483647" :decimal="0" :disabled="readOnly" :label="tr('initial_credit')" :suffix="tr('units')" />
+            <section v-if="has_charge" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
+              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">battery_charging_full</v-icon><div><h3>{{ tr('credit_title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('credit_help') }}</p></div></header>
+              <u-number-input v-model="outputs.charge" :class="{ 'sd-modern-underlined-field b-service-config__number': workspace }" :min="0" :max="2147483647" :decimal="0" :disabled="readOnly" :label="tr('initial_credit')" :suffix="tr('units')" />
               <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">info_outline</v-icon><span class="sd-modern-notice__content">{{ tr('credit_integration') }}</span></p>
             </section>
           </div>
 
-          <aside class="sd-modern-widget b-service-config__preview">
+          <aside v-if="!workspace" class="b-service-config__preview">
             <div class="b-service-config__preview-label"><v-icon size="16" aria-hidden="true">visibility</v-icon>{{ tr('preview') }}</div>
-            <h3>{{ tr('models.' + outputs.type + '.title') }}</h3><p>{{ tr('preview_help') }}</p>
-            <s-product-service-form :key="`${product.id}:${outputs.type}:${previewRevision}`" :product="product" :basket="null" modern />
+            <p class="mb-3">{{ tr('preview_help') }}</p>
+            <s-service-cart-row :key="`${product.id}:${outputs.type}:${previewRevision}`" :product="product" />
           </aside>
         </div>
       </fieldset>
 
-      <details class="b-service-config__guide">
-        <summary><v-icon size="18" aria-hidden="true">alt_route</v-icon><span>{{ tr('guide_title') }}</span><v-icon size="16" aria-hidden="true">expand_more</v-icon></summary>
-        <div class="b-service-config__guide-body">
+      <details class="b-service-config__guide" :class="{ 'sd-modern-widget sd-modern-disclosure': workspace }">
+        <summary :class="{ 'sd-modern-disclosure__summary': workspace }"><v-icon size="18" aria-hidden="true">alt_route</v-icon><span :class="{ 'sd-modern-disclosure__copy': workspace }">{{ tr('guide_title') }}</span><v-icon :class="{ 'sd-modern-disclosure__chevron': workspace }" size="16" aria-hidden="true">expand_more</v-icon></summary>
+        <div class="b-service-config__guide-body" :class="{ 'sd-modern-disclosure__content': workspace }">
           <section><v-icon size="19" aria-hidden="true">tune</v-icon><div><h3>{{ tr('guide_builtin_title') }}</h3><p>{{ tr('guide_builtin') }}</p><v-btn class="sd-modern-button sd-modern-button--inline" color="primary" variant="text" :disabled="!!disabled" @click="$emit('navigate', 'availability')">{{ tr('open_availability') }}<v-icon end size="16">arrow_forward</v-icon></v-btn></div></section>
           <section><v-icon size="19" aria-hidden="true">web</v-icon><div><h3>{{ tr('guide_layout_title') }}</h3><p>{{ tr('guide_layout') }}</p></div></section>
           <section><v-icon size="19" aria-hidden="true">dns</v-icon><div><h3>{{ tr('guide_server_title') }}</h3><p>{{ tr('guide_server') }}</p></div></section>
@@ -131,7 +204,11 @@
         order upon receipt.
       </v-list-subheader>
 
-      <u-tasks-editor v-model="outputs.tasks" editable />
+      <template v-if="malformedTasks">
+        <p>{{ tr('malformed_tasks') }}</p>
+        <v-btn :disabled="readOnly" @click="removeMalformedTasks">{{ tr('remove_invalid_tasks') }}</v-btn>
+      </template>
+      <u-tasks-editor v-else :model-value="outputs.tasks ?? []" editable @update:model-value="outputs.tasks = $event" />
     </div>
 
     <!-- ----------------------- Appointment ----------------------- -->
@@ -299,7 +376,7 @@ import { WeekDays } from "@selldone/core-js/enums/logistic/WeekDays.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import { useId } from "vue";
 import UServiceDateAvailability from "../../../../ui/date/service-availability/UServiceDateAvailability.vue";
-import SProductServiceForm from "../../../../storefront/product/service/form/SProductServiceForm.vue";
+import SServiceCartRow from "@selldone/components-vue/storefront/product/service/SServiceCartRow.vue";
 
 export default {
   name: "BProductServiceManage",
@@ -311,12 +388,13 @@ export default {
     UNumberInput,
     UTasksEditor,
     UServiceDateAvailability,
-    SProductServiceForm,
+    SServiceCartRow,
   },
   emits: ['navigate'],
   setup() { return { modelInputId: `service-model-${useId()}` }; },
   props: {
     modern: { type: Boolean, default: false },
+    workspace: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
     metadataAvailable: { type: Boolean, default: false },
     product: {
@@ -361,6 +439,7 @@ export default {
   }),
 
   computed: {
+    modernView() { return this.modern || this.workspace; },
     readOnly() { return this.disabled || !!this.product.parent_id; },
     hasUnsavedChanges() { return this.savedSnapshot !== JSON.stringify(this.product.outputs); },
     timezones() {
@@ -368,7 +447,10 @@ export default {
       return [...new Set(['UTC', this.outputs?.timezone, ...supported].filter(Boolean))];
     },
     duration: {
-      get() { return this.outputs?.subscription ?? (typeof this.outputs?.days === 'number' ? this.outputs.days : null); },
+      get() {
+        const value = this.numberValue(this.outputs?.subscription ?? this.outputs?.days);
+        return Number.isFinite(value) ? value : null;
+      },
       set(value) {
         if (this.readOnly) return;
         this.outputs.subscription = value;
@@ -376,12 +458,15 @@ export default {
       },
     },
     type() {
-      return (
-        this.outputs && this.outputs.type && ServiceTypes[this.outputs.type]
-      );
+      const code = this.outputs?.type;
+      return typeof code === 'string' && Object.hasOwn(ServiceTypes, code) ? ServiceTypes[code] : null;
     },
     has_tasks() {
       return this.type && this.type.form.includes("tasks");
+    },
+    malformedTasks() {
+      const tasks = this.outputs?.tasks;
+      return tasks != null && (!Array.isArray(tasks) || !tasks.every(this.isTaskRow));
     },
     has_reserve() {
       return this.type && this.type.form.includes("reserve");
@@ -406,46 +491,136 @@ export default {
   },
   methods: {
     tr(key, values = {}) { return this.$t('service_design.refined.' + key, values); },
+    modelTitle(item) { return this.modelText(item, 'title'); },
+    modelText(item, field) {
+      const key = 'service_design.refined.models.' + item.code + '.' + field;
+      const refined = this.$t(key);
+      if (refined !== key) return refined;
+      const registryKey = field === 'title' ? item.title : item.desc;
+      const registryText = registryKey && this.$t(registryKey);
+      if (registryText && registryText !== registryKey) return registryText;
+      return field === 'title' ? item.code.replaceAll('_', ' ') : '';
+    },
+    focusRules() {
+      if (this.readOnly) return;
+      this.$nextTick(() => {
+        const control = this.$refs.timezoneSelect || this.$refs.changeModel?.$el;
+        if (control) control.focus();
+        else this.focusModelChoice();
+      });
+    },
+    focusModelChoice() {
+      const choices = this.$refs.modelChoices;
+      (choices?.querySelector('input:checked') || choices?.querySelector('input'))?.focus();
+    },
+    toggleModelPicker() {
+      if (this.readOnly) return;
+      if (!this.workspace) {
+        this.modelPickerOpen = !this.modelPickerOpen;
+      } else if (this.modelPickerOpen) {
+        this.closeModelPicker();
+      } else {
+        this.modelPickerOpen = true;
+        this.$nextTick(this.focusModelChoice);
+      }
+    },
+    closeModelPicker(event) {
+      if (!this.workspace || !this.type || !this.modelPickerOpen) return;
+      event?.stopPropagation();
+      this.modelPickerOpen = false;
+      this.$nextTick(() => this.$refs.changeModel?.$el?.focus());
+    },
     initialize() {
       if (!this.product.outputs || typeof this.product.outputs !== 'object' || Array.isArray(this.product.outputs)) this.product.outputs = { type: null };
       this.outputs = this.product.outputs;
+      if (this.workspace) this.modelPickerOpen = false;
       this.markSaved();
     },
     selectType(code) {
-      if (this.readOnly || !ServiceTypes[code] || code === this.outputs.type) return;
+      if (this.readOnly || typeof code !== 'string' || !Object.hasOwn(ServiceTypes, code) || code === this.outputs.type) return;
       const previous = this.outputs;
-      if (previous.type) this.modelDrafts[previous.type] = JSON.parse(JSON.stringify(previous));
+      if (this.type) this.modelDrafts[this.type.code] = JSON.parse(JSON.stringify(previous));
+      const next = { ...previous, type: code };
+      const saved = this.modelDrafts[code];
+      if (saved) {
+        const draft = JSON.parse(JSON.stringify(saved));
+        // Restore only model settings. Integrations may have updated their own fields since this draft.
+        for (const field of ['days', 'subscription', 'tasks', 'charge', 'checkin', 'checkout', 'disabled', 'timezone', 'capacity']) {
+          if (Object.hasOwn(draft, field)) next[field] = draft[field];
+          else delete next[field];
+        }
+      }
       // days is a weekly map for appointments but a number in legacy subscriptions.
-      const next = this.modelDrafts[code] ? JSON.parse(JSON.stringify(this.modelDrafts[code])) : { ...previous, type: code };
       const form = ServiceTypes[code].form;
-      const legacyDuration = typeof next.days === 'number' ? next.days : null;
+      if (next.capacity) {
+        const capacity = { ...next.capacity };
+        if (!form.includes('booking')) delete capacity.rooms;
+        if (!form.includes('reserve')) {
+          delete capacity.hourly;
+          delete capacity.overrides;
+        }
+        if (Array.isArray(capacity.rooms) || Number.isInteger(capacity.hourly)) next.capacity = capacity;
+        else delete next.capacity;
+      }
+      const legacyDuration = this.numberValue(next.days);
       if (form.includes('reserve')) next.days = next.days && typeof next.days === 'object' && !Array.isArray(next.days) ? next.days : {};
       else delete next.days;
-      if (form.includes('subscription')) next.subscription = next.subscription ?? legacyDuration ?? 30;
+      if (form.includes('subscription')) next.subscription = next.subscription ?? (Number.isFinite(legacyDuration) ? legacyDuration : 30);
       else delete next.subscription;
       if (form.includes('tasks')) next.tasks = Array.isArray(next.tasks) ? next.tasks : [];
       else delete next.tasks;
       if (form.includes('charge')) next.charge = next.charge ?? 0;
       else delete next.charge;
       if (form.includes('booking')) {
-        next.disabled = Array.isArray(next.disabled) ? next.disabled : [];
         next.checkin = next.checkin || { HH: 14, mm: 0 };
         next.checkout = next.checkout || { HH: 11, mm: 0 };
-      } else { delete next.disabled; delete next.checkin; delete next.checkout; }
-      if (!previous.type && (form.includes('reserve') || form.includes('booking'))) next.timezone = next.timezone || 'UTC';
+      } else {
+        delete next.checkin;
+        delete next.checkout;
+      }
+      if (form.includes('reserve') || form.includes('booking')) {
+        if (this.has_reserve || this.has_booking) {
+          next.disabled = previous.disabled;
+          if (Object.hasOwn(previous, 'timezone')) next.timezone = previous.timezone;
+          else delete next.timezone;
+        }
+        next.disabled = Array.isArray(next.disabled) ? next.disabled : [];
+        if (!this.type) next.timezone = next.timezone || 'UTC';
+      } else delete next.disabled;
       this.product.outputs = next;
       this.outputs = next;
-      this.modelPickerOpen = false;
+      this.modelPickerOpen = this.workspace;
       this.validationMessage = '';
       this.previewRevision++;
     },
+    numberValue(value) {
+      if (typeof value === 'number') return value;
+      return typeof value === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim()) ? Number(value) : NaN;
+    },
     timeValue(value) {
-      return value && Number.isInteger(Number(value.HH)) && Number.isInteger(Number(value.mm)) ? `${String(value.HH).padStart(2, '0')}:${String(value.mm).padStart(2, '0')}` : '';
+      const hour = this.numberValue(value?.HH);
+      const minute = this.numberValue(value?.mm);
+      if (!Number.isInteger(hour) || hour < 0 || hour > 23 || !Number.isInteger(minute) || minute < 0 || minute > 59) return '';
+      return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
     },
     setTime(field, value) {
       if (this.readOnly) return;
       const [HH, mm] = value.split(':').map(Number);
       this.outputs[field] = value ? { HH, mm } : null;
+    },
+    setApproval(value) {
+      if (this.readOnly || !this.outputs.capacity || !['manual', 'automatic'].includes(value)) return;
+      this.outputs.capacity = { ...this.outputs.capacity, approval: value };
+    },
+    isTaskRow(task) {
+      return task && typeof task === 'object' && !Array.isArray(task) &&
+        (task.title == null || typeof task.title === 'string') &&
+        (task.progress == null || Number.isFinite(this.numberValue(task.progress)));
+    },
+    removeMalformedTasks() {
+      if (this.readOnly) return;
+      this.outputs.tasks = Array.isArray(this.outputs.tasks) ? this.outputs.tasks.filter(this.isTaskRow) : [];
+      this.validationMessage = '';
     },
     markSaved() { this.savedSnapshot = JSON.stringify(this.product.outputs); this.modelDrafts = {}; this.validationMessage = ''; },
     discardChanges() {
@@ -458,32 +633,35 @@ export default {
     },
     prepareSave() {
       if (this.disabled) return false;
-      if (!this.modern || this.product.parent_id) return true;
+      if (!this.modernView || this.product.parent_id) return true;
       let error = '';
       if (!this.type) error = 'choose_model';
       else if (this.outputs.timezone) {
-        try { new Intl.DateTimeFormat('en', { timeZone: this.outputs.timezone }).format(); }
+        try {
+          if (typeof this.outputs.timezone !== 'string' || /^[+-]/.test(this.outputs.timezone)) throw new RangeError();
+          new Intl.DateTimeFormat('en', { timeZone: this.outputs.timezone }).format();
+        }
         catch { error = 'invalid_timezone'; }
       }
+      if (!error && this.has_reserve && this.outputs.capacity && Object.hasOwn(this.outputs.capacity, 'hourly') && !this.outputs.timezone)
+        error = 'invalid_timezone';
+      const credit = this.numberValue(this.outputs.charge);
+      const tasks = this.outputs.tasks;
       if (!error && this.has_subscription && (!Number.isInteger(this.duration) || this.duration < 1 || this.duration > 36500)) error = 'invalid_duration';
-      if (!error && this.has_charge && (!Number.isInteger(this.outputs.charge) || this.outputs.charge < 0 || this.outputs.charge > 2147483647)) error = 'invalid_credit';
-      if (!error && this.has_tasks && (this.outputs.tasks?.length > 100 || this.outputs.tasks?.some(task => !task.title?.trim() || task.title.length > 1000 || !Number.isFinite(task.progress) || task.progress < 0 || task.progress > 100))) error = 'invalid_tasks';
-      if (!error && this.has_booking && ['checkin', 'checkout'].some(field => !/^([01]\d|2[0-3]):[0-5]\d$/.test(this.timeValue(this.outputs[field])))) error = 'invalid_time';
+      if (!error && this.has_charge && (!Number.isInteger(credit) || credit < 0 || credit > 2147483647)) error = 'invalid_credit';
+      if (!error && this.has_tasks && (this.malformedTasks || tasks?.length > 100 || tasks?.some(task => !task.title?.trim() || [...task.title].length > 1000 || task.progress < 0 || task.progress > 100))) error = 'invalid_tasks';
+      if (!error && this.has_booking && ['checkin', 'checkout'].some(field => !this.timeValue(this.outputs[field]))) error = 'invalid_time';
       this.validationMessage = error ? this.tr(error) : '';
-      if (!error && this.has_subscription) this.duration = this.duration;
-      return !error;
-    },
-    isDisabled(date) {
-      console.log("isDisabled", date);
-      return this.outputs.disabled && this.outputs.disabled.includes(date);
-    },
-
-    isAllowed(date) {
-      console.log("isAllowed", date);
-      const disabled =
-        this.outputs.disabled && this.outputs.disabled.includes(date);
-
-      return !disabled;
+      if (error) return false;
+      if (this.has_subscription) this.duration = this.duration;
+      if (this.has_charge) this.outputs.charge = credit;
+      if (this.has_booking) {
+        for (const field of ['checkin', 'checkout']) {
+          const time = this.outputs[field];
+          this.outputs[field] = { ...time, HH: this.numberValue(time.HH), mm: this.numberValue(time.mm) };
+        }
+      }
+      return true;
     },
   },
 };
@@ -500,7 +678,8 @@ export default {
   &__models { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border-block-start: 1px solid var(--sd-modern-border); padding-block-start: 18px; margin-block-start: 18px; }
   &__choice { display: flex; align-items: flex-start; gap: 10px; padding: 13px; border: 1px solid var(--sd-modern-border); border-radius: 9px; cursor: pointer; > input { flex-shrink: 0; margin-block-start: 4px; accent-color: rgb(var(--v-theme-primary)); } > .v-icon { flex-shrink: 0; margin-block-start: 2px; } > span { min-inline-size: 0; } strong { display: block; font-weight: 500; } small { display: block; margin-block-start: 3px; color: var(--sd-modern-muted); font-size: 11px; line-height: 18px; } }
   &__choice--selected { border-color: rgb(var(--v-theme-primary)); background: var(--sd-modern-inset); }
-  &__workspace { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 18px; align-items: start; }
+  &__approval { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; }
+  &__workspace { display: grid; grid-template-columns: minmax(0, 3fr) minmax(310px, 2fr); gap: 18px; align-items: start; }
   &__settings { display: grid; gap: 18px; min-inline-size: 0; }
   &__heading { display: flex; align-items: flex-start; gap: 11px; margin-block-end: 20px; > .v-icon { margin-block-start: 2px; color: var(--sd-modern-muted); } > div { min-inline-size: 0; } }
   &__timezone { margin-block-end: 20px; }
@@ -509,7 +688,7 @@ export default {
   &__help { margin-block-start: 16px !important; font-size: 12px !important; }
   &__presets { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 14px; .v-btn[aria-pressed=true] { background: var(--sd-modern-inset); } }
   &__comparison { margin-block-start: 18px; summary { cursor: pointer; font-size: 13px; } p { margin-block-start: 8px; } }
-  &__preview { padding: 18px; h3 { font-size: 14px; } p { font-size: 12px; } }
+  &__preview { padding: 0; p { font-size: 12px; } }
   &__preview-label { display: flex; align-items: center; gap: 7px; margin-block-end: 14px; color: var(--sd-modern-muted); font-size: 11px; }
   &__guide { margin-block-start: 20px; border-block-start: 1px solid var(--sd-modern-border); > summary { display: flex; align-items: center; gap: 9px; padding-block: 17px 0; list-style: none; cursor: pointer; > span { flex: 1; } &::-webkit-details-marker { display: none; } } }
   &__guide-body { display: grid; gap: 18px; margin-block-start: 18px; > section { display: flex; align-items: flex-start; gap: 12px; > .v-icon { color: var(--sd-modern-muted); margin-block-start: 3px; } > div { min-inline-size: 0; } } h3 { font-size: 14px; } dl { display: grid; gap: 10px; margin-block: 12px; } dt { display: flex; align-items: center; gap: 7px; font-size: 12px; } dd { margin: 2px 0 0; color: var(--sd-modern-muted); font-size: 12px; } }
@@ -518,6 +697,90 @@ export default {
   :deep(.v-messages) { font-size: 12px; line-height: 19px; }
   @container product-service (max-width: 780px) { &__workspace { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 900px) { &__workspace { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 600px) { &__model, &__widget, &__preview { padding: 18px; } &__models { grid-template-columns: minmax(0, 1fr); } &__model-heading { flex-wrap: wrap; > .v-btn { margin-inline-start: 36px; } } &__times input { font-size: 16px; min-block-size: 44px; } }
+  @media (max-width: 600px) { &__model, &__widget { padding: 18px; } &__models { grid-template-columns: minmax(0, 1fr); } &__model-heading { flex-wrap: wrap; > .v-btn { margin-inline-start: 36px; } } &__times input { font-size: 16px; min-block-size: 44px; } }
+
+  &--workspace {
+    .b-service-config__fields { gap: 16px; }
+    .b-service-config__model { padding: 0; }
+    .b-service-config__model-heading,
+    .b-service-config__choice {
+      align-items: center;
+      gap: 12px;
+      padding: 14px;
+      border: 1px solid var(--sd-modern-border);
+      border-radius: 12px;
+      background: rgb(var(--v-theme-surface));
+      overflow-wrap: anywhere;
+
+      .sd-modern-icon { flex: 0 0 40px; }
+      .sd-modern-subtitle { margin-block-start: 3px; font-size: 13px; font-weight: 400; line-height: 19px; }
+    }
+    .b-service-config__model-heading {
+      margin-block-start: 12px;
+      h3 { font-size: 15px; font-weight: 600; line-height: 22px; }
+      > .v-btn { margin-inline-start: 0; }
+    }
+    .b-service-config__models {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr));
+      gap: 12px;
+      margin-block-start: 12px;
+      padding: 0;
+      border: 0;
+    }
+    .b-service-config__choice {
+      min-block-size: 44px;
+
+      > input { order: 1; flex: 0 0 15px; inline-size: 15px; block-size: 15px; margin: 0; }
+      > span:not(.sd-modern-icon) { flex: 1; }
+      strong { font-size: 15px; font-weight: 600; }
+      &:has(input:enabled):hover { border-color: rgb(var(--v-theme-primary)); }
+      &:has(input:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+      &:has(input:disabled) { cursor: default; }
+      &--selected {
+        border-color: rgb(var(--v-theme-primary));
+        background: color-mix(in srgb, rgb(var(--v-theme-primary)) 6%, rgb(var(--v-theme-surface)));
+        .sd-modern-icon { color: rgb(var(--v-theme-primary)); }
+      }
+    }
+    .b-service-config__workspace {
+      display: block;
+      gap: 16px;
+      padding: 18px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 20px;
+    }
+
+    .b-service-config__timezone,
+    .b-service-config__times { max-inline-size: 28rem; }
+    .b-service-config__number { max-inline-size: 255px; }
+    .b-service-config__settings { gap: 16px; }
+    .b-service-config__widget { border-block-start: 1px solid var(--sd-modern-border); padding: 16px 0 0; }
+    .b-service-config__widget:first-child { border: 0; padding-block-start: 0; }
+    .b-service-config__heading {
+      margin-block-end: 15px;
+      gap: 12px;
+      align-items: center;
+
+      h3 { font-size: 16px; font-weight: 500; line-height: 22px; }
+      .sd-modern-subtitle { margin-block-start: 3px; font-size: 12px; line-height: 18px; }
+    }
+    .b-service-config__timezone { margin-block-end: 0; }
+    .b-service-config__times { margin-block: 12px 0; }
+    .b-service-config__guide {
+      margin-block-start: 16px;
+      border-radius: 14px;
+
+      > summary { min-block-size: 44px; padding: 12px 18px; font-weight: 500; }
+    }
+    .b-service-config__guide-body { margin-block-start: 0; padding: 16px 18px 18px; }
+
+    @media (max-width: 599px) {
+      .b-service-config__workspace,
+      .b-service-config__guide > summary,
+      .b-service-config__guide-body { padding-inline: 12px; }
+      .b-service-config__workspace { padding-block: 12px; }
+    }
+  }
 }
 </style>

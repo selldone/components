@@ -23,6 +23,7 @@
     <v-btn
       v-if="!busy_user && USER()"
       key="kav1"
+      :aria-label="$t('global.commons.account')"
       :color="!dark ? '#ddd' : ThemeColorDeepDark"
       :loading="busy_logout"
       class="me-1 mt-1 hover-shadow"
@@ -136,6 +137,9 @@
             class="mx-4 my-2"
             @click:logout="logout()"
           ></s-shop-user-menu-list>
+          <v-alert v-if="logout_failed" class="mx-4 mb-3" density="compact" role="alert" type="error" variant="tonal">
+            {{ $t("layout_shop.user_menu.logout_failed") }}
+          </v-alert>
 
           <!-- ―――――――――― Extra links ―――――――――― -->
 
@@ -248,6 +252,7 @@ export default {
   },
   data: () => ({
     busy_logout: false,
+    logout_failed: false,
     menu: false,
   }),
 
@@ -289,8 +294,13 @@ export default {
   methods: {
     logout() {
       this.busy_logout = true;
-      this.Logout(() => {
+      this.logout_failed = false;
+      this.Logout((state) => {
         this.busy_logout = false;
+        if (state === "failed") {
+          this.logout_failed = true;
+          this.menu = true;
+        }
       });
     },
   },

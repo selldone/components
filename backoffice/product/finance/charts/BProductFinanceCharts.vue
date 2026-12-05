@@ -42,19 +42,14 @@
     :icon="modern ? undefined : 'fa:fas fa-cash-register'"
   >
     <header v-if="modern" class="sd-modern-header">
-      <div class="sd-modern-title">
-        <span class="sd-modern-icon sd-modern-icon--plain"
-          ><v-icon size="18" aria-hidden="true">payments</v-icon></span
-        >
-        <div>
-          <h2 class="sd-modern-title-text">
-            {{ $t("b_product_dashboard.analytics.finance_title") }}
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t("b_product_dashboard.analytics.finance_subtitle") }}
-          </p>
-        </div>
-      </div>
+      <b-product-overview-title icon="wallet">
+        <h2 class="sd-modern-title-text">
+          {{ $t("b_product_dashboard.analytics.finance_title") }}
+        </h2>
+        <p class="sd-modern-subtitle">
+          {{ $t("b_product_dashboard.analytics.finance_subtitle") }}
+        </p>
+      </b-product-overview-title>
       <v-btn
         :to="{
           name: IS_VENDOR_PANEL ? 'Vendor_AddProduct' : 'BPageProductEdit',
@@ -222,6 +217,7 @@
 </template>
 
 <script lang="ts">
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import SChartFunnelFinance from "../../../chart/funnel/finance/SChartFunnelFinance.vue";
 import FinanceInlineChart from "../../../chart/FinanceInlineChart.vue";
@@ -234,6 +230,7 @@ export default {
   mixins: [DateMixin, CurrencyMixin],
 
   components: {
+    BProductOverviewTitle,
     UCurrencyIcon,
     FinanceInlineChart,
     SChartFunnelFinance,

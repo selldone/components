@@ -123,6 +123,7 @@
     <s-shop-buy-button
       v-if="has_buy_button"
       ref="buy_button"
+      :service-capacity-limit="serviceCapacityLimit"
       v-intersect="onIntersect"
       :can-buy="canBuy"
       :class="{ disabled: hasVariants && !currentVariant }"
@@ -232,6 +233,7 @@
       </div>
       <div class="sticky-action">
         <s-shop-buy-button
+          :service-capacity-limit="serviceCapacityLimit"
           :can-buy="canBuy"
           :class="{ disabled: hasVariants && !currentVariant }"
           :current-variant="currentVariant"
@@ -265,6 +267,7 @@ export default {
     currentVariant: {},
 
     preferences: {},
+    serviceCapacityLimit: { type: Number, default: null },
 
     canBuy: {
       type: Boolean,

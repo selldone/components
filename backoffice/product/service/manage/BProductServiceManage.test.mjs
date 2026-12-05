@@ -59,11 +59,21 @@ const calendars = evaluate(read("../../../../../core-js/enums/language/Calendar.
 const dates = evaluate(read("../../../../../core-js/helper/date/DateConverter.ts"), { "../../enums/language/Calendar": calendars });
 const dateMixin = evaluate(read("../../../../mixin/date/DateMixin.ts"), { "@selldone/core-js/helper/date/DateConverter": dates });
 const appointmentHelpers = evaluate(read("../../../../storefront/product/service/service-appointment.ts"));
+const calendarHelpers = evaluate(read("../../../../ui/date/service-availability/service-calendar.ts"));
 const customerForm = compile("../../../../storefront/product/service/form/SProductServiceForm.vue", {
   "@selldone/core-js/enums/product/ServiceTypes": types,
   "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {} },
   "lodash-es": { throttle: (fn) => fn },
   "../service-appointment": appointmentHelpers,
+  "../../../../ui/date/service-availability/service-calendar": calendarHelpers,
+});
+const basketRow = compile("../../../../storefront/order/basket/SShopBasketRow.vue", {
+  "@selldone/core-js/enums/product/ProductType": { ProductType: { SERVICE: { code: "SERVICE", name: "global.commons.service" } } },
+  "@selldone/core-js/enums/product/ServiceTypes": types,
+});
+const serviceRow = compile("../../../../storefront/product/service/SServiceCartRow.vue", {
+  "../../order/basket/SShopBasketRow.vue": { default: basketRow },
+  "./form/SProductServiceForm.vue": { default: customerForm },
 });
 const component = compile("./BProductServiceManage.vue", {
   "@selldone/core-js/enums/product/ServiceTypes": types,
@@ -73,7 +83,7 @@ const component = compile("./BProductServiceManage.vue", {
   "../../../../ui/date/service-availability/UServiceDateAvailability.vue": { default: controlStub("calendar") },
   "../../../../ui/task/editor/UTasksEditor.vue": { default: controlStub("tasks") },
   "../../../../ui/number/input/UNumberInput.vue": { default: controlStub("number") },
-  "../../../../storefront/product/service/form/SProductServiceForm.vue": { default: customerForm },
+  "@selldone/components-vue/storefront/product/service/SServiceCartRow.vue": { default: serviceRow },
 });
 const translations = Object.fromEntries(["en", "fa"].map((language) => [language, {
   dashboard: evaluate(read(`../../../../../translate/dashboard/${language}.ts`)).default,
@@ -174,10 +184,119 @@ test("default tasks, blocked dates and credit drafts remain available when switc
   assert.deepEqual(plain(state.outputs.days), { Monday: [13] });
 });
 
+test("switching between date and weekly models keeps current schedule exceptions and integration fields", () => {
+  const state = fixture({
+    type: "BOOKING",
+    blocked_reason: "maintenance",
+    timezone: "Asia/Dubai",
+    disabled: ["2028-05-04"],
+    checkin: { HH: 9, mm: 0 },
+    checkout: { HH: 17, mm: 0 },
+  }, { workspace: true, modern: false });
+  state.selectType("APPOINTMENT");
+  assert.deepEqual(plain(state.outputs.disabled), ["2028-05-04"]);
+  assert.equal(state.outputs.checkin, undefined);
+  state.outputs.disabled = ["2028-05-08"];
+  state.outputs.timezone = "Asia/Tehran";
+  state.outputs.blocked_reason = "holiday";
+  state.selectType("BOOKING");
+  assert.deepEqual(plain(state.outputs.disabled), ["2028-05-08"]);
+  assert.equal(state.outputs.timezone, "Asia/Tehran");
+  assert.equal(state.outputs.blocked_reason, "holiday");
+  assert.equal(state.timeValue(state.outputs.checkin), "09:00");
+  assert.equal(state.timeValue(state.outputs.checkout), "17:00");
+  assert.equal(state.prepareSave(), true);
+  assert.equal(state.hasUnsavedChanges, true);
+  state.markSaved();
+  assert.equal(state.hasUnsavedChanges, false);
+});
+
+test("approval changes retain capacity details and only follow compatible service models", () => {
+  const capacity = { approval: "manual", rooms: [{ id: "room-1", title: "Main room", capacity: 4, overrides: { "2028-07-14": 0 } }] };
+  const state = fixture({ type: "BOOKING", timezone: "UTC", capacity }, { workspace: true });
+  state.setApproval("automatic");
+  assert.deepEqual(plain(state.outputs.capacity), { ...capacity, approval: "automatic" });
+  state.selectType("RENTAL");
+  assert.deepEqual(plain(state.outputs.capacity), { ...capacity, approval: "automatic" });
+  state.selectType("APPOINTMENT");
+  assert.equal(state.outputs.capacity, undefined);
+  state.selectType("BOOKING");
+  assert.deepEqual(plain(state.outputs.capacity), { ...capacity, approval: "automatic" });
+
+  const hourly = fixture({ type: "APPOINTMENT", capacity: { approval: "automatic", hourly: 2 } }, { workspace: true });
+  assert.equal(hourly.prepareSave(), false);
+  assert.equal(hourly.validationMessage, translate("en", "service_design.refined.invalid_timezone"));
+});
+
+test("unknown model codes remain editable with normal model selection", () => {
+  const state = fixture({ type: "constructor", integration: { code: "example" } });
+  assert.equal(state.type, null);
+  assert.equal(state.prepareSave(), false);
+  state.selectType("__proto__");
+  assert.equal(state.outputs.type, "constructor");
+  state.selectType("CHARGE");
+  assert.deepEqual(plain(state.outputs), { type: "CHARGE", integration: { code: "example" }, charge: 0 });
+});
+
+test("native registry copy is the fallback for a service model with no refined copy", () => {
+  const state = fixture(undefined, { $t: (key) => ({
+    "global.ServiceTypes.FUTURE.title": "New date model",
+    "global.ServiceTypes.FUTURE.desc": "Choose a date.",
+  })[key] ?? key });
+  const future = { code: "FUTURE", title: "global.ServiceTypes.FUTURE.title", desc: "global.ServiceTypes.FUTURE.desc" };
+  assert.equal(state.modelTitle(future), "New date model");
+  assert.equal(state.modelText(future, "description"), "Choose a date.");
+  assert.equal(state.modelTitle({ code: "GROUP_SESSION" }), "GROUP SESSION");
+  assert.equal(state.modelText({ code: "GROUP_SESSION" }, "description"), "");
+});
+
+test("configuration rules focus the ready control with a model-selection fallback", () => {
+  const focus = [];
+  const firstModel = { focus() { focus.push("model"); } };
+  const modelChoices = { querySelector: (selector) => selector === "input" ? firstModel : null };
+  const timezoneSelect = { focus() { focus.push("timezone"); } };
+  const state = fixture(null, { workspace: true, $refs: { modelChoices }, $nextTick: (fn) => fn() });
+  state.focusRules();
+  state.$refs.timezoneSelect = timezoneSelect;
+  state.focusRules();
+  state.disabled = true;
+  state.focusRules();
+  assert.deepEqual(focus, ["model", "timezone"]);
+});
+
+test("the model chooser focuses its checked radio, permits continued keyboard choice and returns focus on close", () => {
+  const focus = [];
+  const checkedModel = { focus() { focus.push("checked"); } };
+  const state = fixture({ type: "BOOKING" }, {
+    workspace: true,
+    $nextTick: (fn) => fn(),
+    $refs: {
+      modelChoices: { querySelector: (selector) => selector === "input:checked" ? checkedModel : null },
+      changeModel: { $el: { focus() { focus.push("trigger"); } } },
+    },
+  });
+  state.toggleModelPicker();
+  assert.equal(state.modelPickerOpen, true);
+  assert.deepEqual(focus, ["checked"]);
+  state.selectType("RENTAL");
+  assert.equal(state.outputs.type, "RENTAL");
+  assert.equal(state.modelPickerOpen, true);
+  state.closeModelPicker({ stopPropagation: () => focus.push("escape") });
+  assert.equal(state.modelPickerOpen, false);
+  assert.deepEqual(focus, ["checked", "escape", "trigger"]);
+
+  state.disabled = true;
+  state.toggleModelPicker();
+  state.selectType("CUSTOM");
+  assert.equal(state.modelPickerOpen, false);
+  assert.equal(state.outputs.type, "RENTAL");
+});
+
 test("validation names real invalid fields without mutating failed drafts", () => {
   const cases = [
     [{ type: null }, "choose_model"],
     [{ type: "APPOINTMENT", timezone: "Unknown/zone", days: {} }, "invalid_timezone"],
+    [{ type: "APPOINTMENT", timezone: "+04:00", days: {} }, "invalid_timezone"],
     [{ type: "SUBSCRIPTION", subscription: 0 }, "invalid_duration"],
     [{ type: "SUBSCRIPTION", subscription: 1.5 }, "invalid_duration"],
     [{ type: "SUBSCRIPTION", subscription: 36501 }, "invalid_duration"],
@@ -186,6 +305,9 @@ test("validation names real invalid fields without mutating failed drafts", () =
     [{ type: "CUSTOM", tasks: [{ title: " ", progress: 0 }] }, "invalid_tasks"],
     [{ type: "CUSTOM", tasks: [{ title: "Inspect", progress: 101 }] }, "invalid_tasks"],
     [{ type: "BOOKING", checkin: { HH: 24, mm: 0 }, checkout: { HH: 11, mm: 0 } }, "invalid_time"],
+    [{ type: "BOOKING", checkin: { HH: 10, mm: null }, checkout: { HH: 11, mm: 0 } }, "invalid_time"],
+    [{ type: "CUSTOM", tasks: { title: "Not a list", progress: 10 } }, "invalid_tasks"],
+    [{ type: "CUSTOM", tasks: [null, { title: 50, progress: 10 }] }, "invalid_tasks"],
   ];
   for (const [outputs, error] of cases) {
     const state = fixture(outputs);
@@ -203,6 +325,29 @@ test("validation names real invalid fields without mutating failed drafts", () =
   assert.equal(fixture({ type: "CUSTOM", tasks: [{ title: "x".repeat(1001), progress: 0 }] }).prepareSave(), false);
 });
 
+test("legacy strings save correctly and malformed task repair keeps usable rows", () => {
+  const booking = fixture({ type: "BOOKING", checkin: { HH: "09", mm: "05", extra: true }, checkout: { HH: "17", mm: "00" } });
+  assert.equal(booking.timeValue(booking.outputs.checkin), "09:05");
+  assert.equal(booking.prepareSave(), true);
+  assert.deepEqual(plain(booking.outputs.checkin), { HH: 9, mm: 5, extra: true });
+
+  const membership = fixture({ type: "SUBSCRIPTION", days: "90" });
+  assert.equal(membership.prepareSave(), true);
+  assert.equal(membership.outputs.subscription, 90);
+  const credit = fixture({ type: "CHARGE", charge: "250" });
+  assert.equal(credit.prepareSave(), true);
+  assert.equal(credit.outputs.charge, 250);
+
+  const task = { title: "Keep", progress: "20", extra: true };
+  const custom = fixture({ type: "CUSTOM", tasks: [null, task, { title: "Broken", progress: {} }] });
+  assert.equal(custom.malformedTasks, true);
+  assert.equal(custom.prepareSave(), false);
+  custom.removeMalformedTasks();
+  assert.equal(custom.malformedTasks, false);
+  assert.deepEqual(plain(custom.outputs.tasks), [task]);
+  assert.equal(custom.prepareSave(), true);
+});
+
 test("busy and inherited services cannot change, discard or prepare protected drafts", () => {
   for (const inherited of [false, true]) {
     const state = fixture({ type: "SUBSCRIPTION", days: 90 });
@@ -218,27 +363,45 @@ test("busy and inherited services cannot change, discard or prepare protected dr
   }
 });
 
-test("all seven real templates render the matching controls and safe customer preview in English and Persian", async () => {
-  for (const language of ["en", "fa"]) for (const code of Object.keys(types.ServiceTypes)) {
+async function renderConfiguration(language, workspace, product) {
+  const app = Vue.createSSRApp(component, { modern: !workspace, workspace, metadataAvailable: true, product });
+  for (const name of ["VImg", "RouterLink", "UPrice"]) app.component(name, slotStub);
+  Object.assign(app.config.globalProperties, {
+    $t: (key, values) => translate(language, key, values), $n: (value) => new Intl.NumberFormat(language).format(value),
+    getCurrentLanguage: () => ({ full_locale: language === "fa" ? "fa-IR" : "en-US", dir: language === "fa" ? "rtl" : "ltr", calendar: { first_day_of_week: 1, calendar: language === "fa" ? "persian" : "gregory" } }),
+  });
+  for (const name of ["VIcon", "VListSubheader", "VRow", "VDatePicker", "VChip", "VBtnToggle", "VTooltip", "VMenu", "VCard", "VSelect", "UWidgetHeader", "ULoadingProgress", "Flag"]) app.component(name, slotStub);
+  app.component("VBtn", buttonStub);
+  app.component("VAutocomplete", controlStub("timezone"));
+  const warnings = [];
+  app.config.warnHandler = (warning) => warnings.push(warning);
+  const html = await renderToString(app);
+  assert.deepEqual(warnings, [], `${language}/${product.outputs.type}`);
+  return html;
+}
+
+test("both real configuration layouts render model-specific fields in English and Persian", async () => {
+  for (const language of ["en", "fa"]) for (const code of Object.keys(types.ServiceTypes)) for (const workspace of [false, true]) {
     const state = fixture({ type: null });
     state.selectType(code);
+    state.product.title = "Sample service";
     state.outputs.timezone = "Asia/Dubai";
-    const app = Vue.createSSRApp(component, { modern: true, metadataAvailable: true, product: state.product });
-    Object.assign(app.config.globalProperties, {
-      $t: (key, values) => translate(language, key, values), $n: (value) => new Intl.NumberFormat(language).format(value),
-      getCurrentLanguage: () => ({ full_locale: language === "fa" ? "fa-IR" : "en-US", dir: language === "fa" ? "rtl" : "ltr", calendar: { first_day_of_week: 1, calendar: language === "fa" ? "persian" : "gregory" } }),
-    });
-    for (const name of ["VIcon", "VListSubheader", "VRow", "VDatePicker", "VChip", "VBtnToggle", "VAutocomplete", "VTooltip", "VMenu", "VCard", "UWidgetHeader", "ULoadingProgress", "Flag"]) app.component(name, slotStub);
-    app.component("VBtn", buttonStub);
-    const warnings = [];
-    app.config.warnHandler = (warning) => warnings.push(warning);
-    const html = await renderToString(app);
-    assert.deepEqual(warnings, [], `${language}/${code}`);
+    const html = await renderConfiguration(language, workspace, state.product);
+    const form = types.ServiceTypes[code].form;
     assert.ok(html.includes(translate(language, `service_design.refined.models.${code}.title`)));
-    assert.equal(html.includes('data-control="weekly"'), types.ServiceTypes[code].form.includes("reserve"));
-    assert.equal(html.includes('data-control="calendar"'), types.ServiceTypes[code].form.includes("booking"));
+    if (workspace) {
+      assert.ok(html.includes(translate(language, "service_design.refined.change_model")));
+      assert.ok(html.includes(translate(language, `service_design.refined.models.${code}.description`)));
+      assert.match(html, /aria-expanded="false"/);
+      assert.doesNotMatch(html, /role="radiogroup"/);
+      assert.ok(html.indexOf("b-service-config__model") < html.indexOf("b-service-config__workspace"));
+    }
+    assert.equal(html.includes('data-control="timezone"'), form.includes("booking") || form.includes("reserve"));
+    assert.equal(html.includes('data-control="weekly"'), !workspace && form.includes("reserve"));
+    assert.equal(html.includes('data-control="calendar"'), !workspace && form.includes("booking"));
     assert.equal(html.includes('data-control="tasks"'), types.ServiceTypes[code].form.includes("tasks"));
-    assert.match(html, /b-service-config__preview/);
+    assert.equal(html.includes("b-service-config__preview"), !workspace);
+    assert.equal(html.includes("Sample service"), !workspace, "The preview uses the same product identity as the cart");
     if (code === "RENTAL") {
       assert.ok(html.includes(translate(language, "service_design.refined.pickup")));
       assert.ok(html.includes(translate(language, "service_design.refined.return")));
@@ -246,6 +409,20 @@ test("all seven real templates render the matching controls and safe customer pr
       assert.match(html, /11:00/);
     }
   }
+});
+
+test("the unconfigured workspace exposes all native radios with distinct names and descriptions", async () => {
+  const product = fixture(null).product;
+  const html = await renderConfiguration("fa", true, product);
+  assert.match(html, /role="radiogroup"/);
+  assert.equal((html.match(/<input type="radio"/g) ?? []).length, Object.keys(types.ServiceTypes).length);
+  for (const code of Object.keys(types.ServiceTypes)) {
+    assert.match(html, new RegExp(`value="${code}"[^>]+aria-labelledby="[^"]+-${code}-label"[^>]+aria-describedby="[^"]+-${code}-description"`));
+  }
+  assert.doesNotMatch(html, /b-service-config__workspace/);
+  const inherited = await renderConfiguration("en", true, { ...product, parent_id: 1 });
+  assert.match(inherited, /<fieldset[^>]+ disabled/);
+  assert.match(inherited, /<input type="radio"[^>]+ disabled/);
 });
 
 test("the actual Outputs wrapper reacts to its mounted service ref and delegates save/discard", async () => {
@@ -265,7 +442,8 @@ test("the actual Outputs wrapper reacts to its mounted service ref and delegates
   });
   const product = Vue.reactive({ id: 7, type: "SERVICE", outputs: { type: "CHARGE", charge: 100 } });
   const app = renderer.createApp(wrapper, { product, modern: true, externalActionButtons: true });
-  for (const name of ["VIcon", "VListSubheader", "VRow", "VDatePicker", "VChip", "VBtnToggle", "VAutocomplete", "VTooltip", "VMenu", "VCard", "UWidgetHeader", "ULoadingProgress", "Flag"]) app.component(name, slotStub);
+  for (const name of ["VImg", "RouterLink", "UPrice"]) app.component(name, slotStub);
+  for (const name of ["VIcon", "VListSubheader", "VRow", "VDatePicker", "VChip", "VBtnToggle", "VAutocomplete", "VTooltip", "VMenu", "VCard", "VSelect", "UWidgetHeader", "ULoadingProgress", "Flag"]) app.component(name, slotStub);
   app.component("VBtn", buttonStub);
   app.directive("ctrl", {});
   Object.assign(app.config.globalProperties, {

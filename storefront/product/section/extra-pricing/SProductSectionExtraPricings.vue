@@ -15,65 +15,94 @@
 <template>
   <!-- ▀▀▀▀▀▀▀▀▀ 🌸 Extra pricing 🌸 ▀▀▀▀▀▀▀▀▀ -->
 
-  <v-row v-if="extra_pricings?.length" class="px-2 mt-2" dense>
-    <v-col
-      v-for="(extra_pricing, i) in extra_pricings"
-      :key="extra_pricing.id"
-      :class="{ disabled: total_quantity < extra_pricing.min }"
-      cols="6"
-      md="3"
-      sm="4"
-      @click="
-        $emit('select', extra_pricing);
-        selected_id = extra_pricing.id;
-      "
-    >
-      <div
-        :class="{ '-selected': current_extra_pricing?.id === extra_pricing.id }"
-        class="ex-price"
-      >
-        <u-price :amount="calculatedPrice(extra_pricing)"></u-price>
-        <small> {{ intervals_string[i] }}</small>
-        <v-progress-linear
-          v-if="
-            total_quantity > 0 && (quantity >= 0 || isLoading(extra_pricing))
-          "
-          :color="default_color"
-          :indeterminate="isLoading(extra_pricing)"
-          :model-value="Math.min((100 * quantity) / extra_pricing.min, 100)"
-          class="ex-prog"
-        ></v-progress-linear>
-      </div>
-    </v-col>
-  </v-row>
+  <div v-if="tier_rows.length" class="s-quantity-pricing mt-2">
+    <table>
+      <caption>
+        <v-icon aria-hidden="true" size="18">layers</v-icon>
+        {{ $t("global.quantity_pricing.title") }}
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">{{ $t("global.commons.quantity") }}</th>
+          <th scope="col">{{ $t("global.quantity_pricing.unit_price") }}</th>
+          <th v-if="canBuy" class="s-quantity-pricing__action" scope="col">
+            <span class="d-sr-only">{{ $t("global.commons.action") }}</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr
+          v-for="{ tier, range, price, action } in tier_rows"
+          :key="tier.id"
+          :class="{ 's-quantity-pricing__current': current_tier_id === tier.id }"
+        >
+          <th scope="row">
+            <bdi>{{ range }}</bdi>
+            <small v-if="appliedTierId === tier.id">
+              <v-icon aria-hidden="true" size="14">check_circle</v-icon>
+              {{ $t("global.quantity_pricing.applied") }}
+            </small>
+            <small v-if="total_quantity < tier.min">
+              {{ $t("global.quantity_pricing.insufficient_stock") }}
+            </small>
+            <v-progress-linear
+              v-if="
+                canBuy &&
+                total_quantity > 0 &&
+                (quantity >= 0 || isLoading(tier))
+              "
+              :color="default_color"
+              :indeterminate="isLoading(tier)"
+              :model-value="Math.min((100 * (quantity ?? 0)) / tier.min, 100)"
+              aria-hidden="true"
+              class="s-quantity-pricing__progress"
+              rounded
+            ></v-progress-linear>
+          </th>
+          <td class="s-quantity-pricing__price">
+            <u-price v-if="Number.isFinite(price)" :amount="price"></u-price>
+            <small v-else>{{ $t("product_embed.price_unavailable") }}</small>
+          </td>
+          <td v-if="canBuy" class="s-quantity-pricing__action">
+            <button
+              :aria-label="action"
+              :disabled="total_quantity < tier.min"
+              :title="action"
+              type="button"
+              @click="selectTier(tier)"
+            >
+              <v-icon aria-hidden="true" size="18">add_shopping_cart</v-icon>
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </template>
 
 <script lang="ts">
-import { PricingTypes } from "@selldone/core-js/enums/product/PricingTypes";
 import { ExtraPricingHelper } from "@selldone/core-js/helper/shop/ExtraPricingHelper";
-import numeral from "numeral";
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
 
 export default {
   name: "SProductSectionExtraPricings",
   mixins: [ProductMixin],
 
-  components: {},
   inject: ["$shop", "$product"],
-
+  emits: ["select"],
   props: {
     currentVariant: {},
     selectedVendorProduct: {},
 
     preferences: {},
     quantity: {}, // Items count in the cart
+    appliedTierId: Number,
+    canBuy: { type: Boolean, default: true },
   },
 
   data: () => ({
-    PricingTypes: PricingTypes,
-    selected_id: null, //uSed to show loading after click!
+    selected_id: null,
   }),
-
   computed: {
     // 🌸 Add extra pricing 🌸
     extra_pricings() {
@@ -83,46 +112,37 @@ export default {
         this.selectedVendorProduct,
       );
     },
-    current_extra_pricing() {
+
+    current_tier_id() {
+      if (this.appliedTierId !== undefined) return this.appliedTierId;
+
       return ExtraPricingHelper.FindMatchInList(
         this.extra_pricings,
         this.quantity,
-      );
+      )?.id;
     },
 
     total_quantity() {
       if (this.selectedVendorProduct)
         return this.selectedVendorProduct.quantity;
-      else if (this.currentVariant) return this.currentVariant.quantity;
+      if (this.currentVariant) return this.currentVariant.quantity;
 
       return this.$product.quantity;
     },
 
-    theme() {
-      return this.$shop.theme;
-    },
     default_color() {
-      return this.theme && this.theme.color_buy
-        ? this.theme.color_buy
-        : "#0061e0";
+      return this.$shop.theme?.color_buy || "#0061e0";
     },
 
-    intervals_string() {
-      const prices = this.extra_pricings;
-      let result = [];
-      for (let i = 0; i < prices.length; i++) {
-        let min = prices[i].min;
-        let nextMin = i < prices.length - 1 ? prices[i + 1].min : Infinity;
-        let max = nextMin - 1;
-        if (max > min && nextMin !== Infinity) {
-          result.push(
-            `${numeral(min).format("0,0")} ~ ${numeral(max).format("0,0")}`,
-          );
-        } else {
-          result.push(`+ ${numeral(min).format("0,0")}`);
-        }
-      }
-      return result;
+    tier_rows() {
+      return (this.extra_pricings ?? []).map((tier, i) => ({
+        tier,
+        range: this.quantityRange(tier.min, this.extra_pricings[i + 1]?.min),
+        price: this.calculatedPrice(tier),
+        action: this.$t("global.quantity_pricing.choose_quantity", {
+          quantity: this.$n(tier.min),
+        }),
+      }));
     },
   },
 
@@ -132,6 +152,13 @@ export default {
     },
   },
   methods: {
+    selectTier(tier) {
+      if (!this.canBuy || this.total_quantity < tier.min) return;
+
+      this.$emit("select", tier);
+      this.selected_id = tier.id;
+    },
+
     isLoading(extra_pricing) {
       return (
         this.selected_id === extra_pricing.id &&
@@ -139,15 +166,29 @@ export default {
       );
     },
 
-    calculatedPrice(extra_pricing) {
-      extra_pricing.currency = this.$product.currency; // Need currency to calculate!
+    quantityRange(min: number, next: number | undefined) {
+      const start = this.$n(min);
+      if (next === undefined) {
+        return this.$t("global.quantity_pricing.at_least", { min: start });
+      }
+      if (this.$product.unit_float) {
+        return this.$t("global.quantity_pricing.below_next", {
+          min: start,
+          next: this.$n(next),
+        });
+      }
+      return next - 1 === min ? start : `${start}–${this.$n(next - 1)}`;
+    },
 
+    calculatedPrice(extra_pricing) {
       return this.CalcPriceProductCurrentCurrency(
         this.$shop,
-        extra_pricing,
-        null,
+        this.selectedVendorProduct || this.$product,
+        this.selectedVendorProduct ? null : this.currentVariant,
         this.preferences,
         this.$product.valuation,
+        null,
+        extra_pricing,
       );
     },
   },
@@ -155,33 +196,86 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.ex-price {
-  border: thin #eee solid;
-  border-radius: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  user-select: none;
-  cursor: pointer;
-  position: relative;
-  transition: all 0.25s;
-  overflow: hidden;
+.s-quantity-pricing {
+  border: 1px solid rgba(var(--v-theme-on-surface), var(--v-border-opacity));
+  border-radius: 12px;
+  font-size: 13px;
+  text-align: start;
 
-  &:hover {
-    box-shadow: 0px 7px 15px 8px rgba(113, 112, 112, 0.24);
+  table {
+    border-collapse: collapse;
+    inline-size: 100%;
   }
 
-  &.-selected {
-    box-shadow: 0px 7px 15px 8px rgba(113, 112, 112, 0.24);
+  caption {
+    padding: 10px 12px;
+    text-align: start;
+    font-weight: 600;
+    font-size: 15px;
+
+    .v-icon {
+      margin-inline-end: 4px;
+    }
   }
 
-  .ex-prog {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+  th,
+  td {
+    padding: 6px 12px;
+    border-block-start: 1px solid
+      rgba(var(--v-theme-on-surface), var(--v-border-opacity));
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  thead th,
+  small {
+    color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+    font-size: 12px;
+  }
+
+  small {
+    display: block;
+    font-weight: 400;
+  }
+
+  &__price {
+    font-weight: 600;
+  }
+
+  &__current {
+    background: rgba(var(--v-theme-on-surface), 0.06);
+  }
+
+  &__progress {
+    margin-block-start: 4px;
+    max-inline-size: 72px;
+  }
+
+  .s-quantity-pricing__action {
+    inline-size: 1%;
+    padding-block: 0;
+    padding-inline: 0 6px;
+
+    button {
+      display: grid;
+      place-items: center;
+      min-inline-size: 44px;
+      min-block-size: 44px;
+      border-radius: 8px;
+
+      &:hover:not(:disabled) {
+        background: rgba(var(--v-theme-on-surface), 0.08);
+      }
+
+      &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+      }
+
+      &:disabled {
+        opacity: var(--v-disabled-opacity);
+      }
+    }
   }
 }
 </style>

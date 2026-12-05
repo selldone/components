@@ -13,233 +13,157 @@
   -->
 
 <template>
-  <div>
-    <v-row
-      align="center"
-      class="s--shop-basket-item"
-      dense
-      justify="start"
-      no-gutters
-    >
-      <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Product Info ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-      <v-col class="text-start px-2" cols="12" sm="5" :md="smallWidth ? 5 : 6">
-        <router-link
-          :to="{
-            name: window.$storefront.routes.PRODUCT_PAGE,
-            params: { product_id: basketItem.product_id },
-          }"
-          title="See product details"
-        >
-          <v-sheet
-            class="pa-1 overflow-hidden d-inline-block me-2 float-start"
-            rounded="lg"
-            color="#eee"
-          >
-            <v-img
-              :src="
-                product?.icon
-                  ? getShopImagePath(
-                      variant?.image ? variant.image : product.icon,
-                      128,
-                    )
-                  : getProductImage(basketItem.product_id)
-              "
-              aspect-ratio="1"
-              class="pp rounded-lg border elevation-3 bg-white hover-scale-tiny"
-              height="84px"
-              min-height="42px"
-              min-width="42px"
-              width="84px"
-            />
-          </v-sheet>
-        </router-link>
+  <s-shop-basket-row
+    v-if="product"
+    :product="product"
+    :image="variant?.image"
+    :to="{ name: window.$storefront.routes.PRODUCT_PAGE, params: { product_id: basketItem.product_id } }"
+    class="s--shop-basket-item"
+    :class="{ 'pa-3': smallWidth }"
+  >
+    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Product Info ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
+    <template #meta>
+      <small v-if="basketItem.vendor?.name">{{ basketItem.vendor.name }}</small>
+      <variant-item-view-micro v-if="variant" :product-variant="variant" />
+      <small v-if="['volume', 'area'].includes(product.price_input)">
+        {{ preferences?.dim_1 }} × {{ preferences?.dim_2 }}<template v-if="product.price_input === 'volume'"> × {{ preferences?.dim_3 }}</template>
+        {{ product.unit || $t('basket_items.items_unit') }}
+      </small>
+      <small v-if="hasValuationChoices && valuationSummary.length">{{ valuationSummary.join(' · ') }}</small>
+    </template>
 
-        <router-link
-          :to="{
-            name: window.$storefront.routes.PRODUCT_PAGE,
-            params: { product_id: basketItem.product_id },
-          }"
-          class="shop-item-title"
-          title="See product details"
-        >
-          {{ product.title?.limitWords(12) }}
+    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Price ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
+    <template #price>
+      <div class="s-cart-item__amount">
+        <span v-if="isServiceProduct && product.pricing === 'AGREEMENT' && !getBasketItemPrice($shop, basketItem)">{{ $t('global.service.cart.price_on_request') }}</span>
+        <u-price v-else :amount="getBasketItemPrice($shop, basketItem) * basketItem.count - (basketItem.offer_amount || 0)" />
+        <small v-if="subscription_price">/{{ subscription_period }}</small>
+      </div>
+      <u-price v-if="basketItem.dis" class="s-cart-item__discount"
+        :amount="getBasketItemSumPriceDiscount($shop, basketItem) * basketItem.count" line-through />
+      <div v-if="basketItem.cross_dis">
+        <v-chip :title="$t('basket_page.cross_selling_discount')" color="success" label size="small" variant="tonal">
+          <v-icon size="small" start>whatshot</v-icon>
+          <u-price :amount="-basketItem.cross_dis" />
+        </v-chip>
+      </div>
+      <div v-if="Math.abs(price_error_percent) > 0.01" class="s-cart-item__price-change">
+        <p class="ma-0 text-medium-emphasis text-caption">
+          {{ $t("basket_items.price_changed") }}<br />
 
-          <v-icon
-            v-if="!product.original"
-            :title="$t('global.commons.fake')"
-            class="ms-1"
-            color="red"
-            >new_releases
-          </v-icon>
-        </router-link>
-        <small class="d-block single-line"> {{ product.title_en?.limitWords(18) }}</small>
-        <small v-if="basketItem.vendor?.name" class="d-block">{{ basketItem.vendor.name }}</small>
-        <p class="mini-info">
-          <!-- ▂▂▂▂▂▂▂▂▂▂▂ volume ▂▂▂▂▂▂▂▂▂▂▂ -->
-          <span v-if="product.price_input === 'volume'"
-            >{{ preferences?.dim_1 }} 🞬 {{ preferences?.dim_2 }} 🞬
-            {{ preferences?.dim_3
-            }}{{
-              product.unit ? product.unit : $t("basket_items.items_unit")
-            }}</span
-          >
-          <!-- ▂▂▂▂▂▂▂▂▂▂▂ area ▂▂▂▂▂▂▂▂▂▂▂ -->
-          <span v-else-if="product.price_input === 'area'"
-            >{{ preferences?.dim_1 }} 🞬 {{ preferences?.dim_2 }}
-            {{
-              product.unit ? product.unit : $t("basket_items.items_unit")
-            }}</span
-          >
-          <!-- ▂▂▂▂▂▂▂▂▂▂▂ default ▂▂▂▂▂▂▂▂▂▂▂ -->
-          <span v-else
-            >{{ basketItem.count }}
-            {{
-              product.unit ? product.unit : $t("basket_items.items_unit")
-            }}</span
-          >
-
-          <span v-if="lead_time > 0" class="mx-2">
-            <i class="fas fa-hourglass small" />
-            {{ lead_time }} {{ $t("basket_items.lead_unit") }}</span
-          >
-        </p>
-
-        <variant-item-view-micro v-if="variant" :product-variant="variant" />
-
-        <template v-if="hasValuationChoices">
-          <small v-if="valuationSummary.length" class="d-block mt-1 text-medium-emphasis">
-            {{ valuationSummary.join(' · ') }}
-          </small>
-          <v-btn
-            ref="editValuationButton"
-            variant="text"
-            prepend-icon="edit"
-            size="small"
-            class="mt-1"
-            :disabled="busy || busy_delete"
-            @click="openValuationEditor"
-          >
-            {{ $t('basket_items.edit_add_ons') }}
-          </v-btn>
-        </template>
-
-        <p v-if="offer" class="offer">
-          <v-icon class="me-1" color="#00a89a" size="small"
-            >fa:fas fa-gift
-          </v-icon>
-          <span v-if="offer.percent !== 100">{{
-            $t("basket_items.offer", {
-              count: basketItem.offer_count,
-              percent: offer.percent,
-            })
-          }}</span>
-          <span v-else>{{
-            $t("basket_items.offer_free", { count: basketItem.offer_count })
-          }}</span>
-        </p>
-      </v-col>
-
-      <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Price ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-      <v-col cols="6" sm="3" :md="smallWidth ? 3 : 3">
-        <p v-if="basketItem.dis" class="discount-value">
           <u-price
-            :amount="
-              getBasketItemSumPriceDiscount($shop, basketItem) *
-              basketItem.count
-            "
-            line-through
+            :amount="current_item_price"
+            class="font-weight-medium"
           ></u-price>
-        </p>
-        <p class="shop-item-price m-0">
-          <u-price
-            :amount="
-              getBasketItemPrice($shop, basketItem) * basketItem.count -
-              basketItem.offer_amount
-            "
-          ></u-price>
-          <small v-if="subscription_price">/{{ subscription_period }}</small>
-        </p>
-        <div v-if="basketItem.cross_dis">
+          <!-- Change percent labels -->
           <v-chip
-            :title="$t('basket_page.cross_selling_discount')"
-            color="green"
+            v-if="price_error_percent > 1"
+            class="mx-2 p-1"
+            color="red"
             label
-            size="small"
+            size="x-small"
             variant="flat"
           >
-            <v-icon size="small" start>whatshot</v-icon>
-            <u-price :amount="-basketItem.cross_dis"></u-price>
+            <v-icon size="small">arrow_drop_up</v-icon>
+            {{ numeralFormat(price_error_percent, "0,0") }}%
           </v-chip>
-        </div>
-
-        <v-col v-if="Math.abs(price_error_percent) > 0.01">
-          <p class="m-1 text-muted small">
-            {{ $t("basket_items.price_changed") }}<br />
-
-            <u-price
-              :amount="current_item_price"
-              class="font-weight-medium"
-            ></u-price>
-            <!-- Change percent labels -->
-            <v-chip
-              v-if="price_error_percent > 1"
-              class="mx-2 p-1"
-              color="red"
-              label
-              size="x-small"
-              variant="flat"
-            >
-              <v-icon size="small">arrow_drop_up</v-icon>
-              {{ numeralFormat(price_error_percent, "0,0") }}%
-            </v-chip>
-            <v-chip
-              v-if="price_error_percent < -1"
-              class="mx-2 p-1"
-              color="green"
-              label
-              size="x-small"
-              variant="flat"
-            >
-              <v-icon size="small">arrow_drop_down</v-icon>
-              {{ numeralFormat(price_error_percent, "0,0") }}%
-            </v-chip>
-          </p>
-          <v-btn
-            class="mx-1"
-            color="#8BC34A"
-            icon
-            variant="text"
-            @click="spinnerSelectAction(basketItem.count)"
+          <v-chip
+            v-if="price_error_percent < -1"
+            class="mx-2 p-1"
+            color="green"
+            label
+            size="x-small"
+            variant="flat"
           >
-            <v-icon>check</v-icon>
-          </v-btn>
-          <v-btn
-            class="mx-1"
-            color="#C2185B"
-            icon
-            variant="text"
-            @click="spinnerSelectAction(0)"
-          >
-            <v-icon>close</v-icon>
-          </v-btn>
-        </v-col>
-      </v-col>
+            <v-icon size="small">arrow_drop_down</v-icon>
+            {{ numeralFormat(price_error_percent, "0,0") }}%
+          </v-chip>
+        </p>
+        <v-btn
+          class="mx-1"
+          color="success"
+          :aria-label="$t('global.actions.accept')"
+          :disabled="isServiceProduct && (serviceSaving || busy || busy_delete)"
+          icon
+          variant="text"
+          @click="spinnerSelectAction(basketItem.count)"
+        >
+          <v-icon>check</v-icon>
+        </v-btn>
+        <v-btn
+          class="mx-1"
+          color="error"
+          :aria-label="$t('global.commons.remove_item')"
+          :disabled="isServiceProduct && (serviceSaving || busy || busy_delete)"
+          icon
+          variant="text"
+          @click="spinnerSelectAction(0)"
+        >
+          <v-icon>close</v-icon>
+        </v-btn>
+      </div>
+    </template>
 
-      <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Count ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-      <v-col cols="6" sm="4" :md="smallWidth ? 4 : 3">
+    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Product Input Form ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
+    <s-product-service-form
+      v-if="isServiceProduct"
+      :basket="getBasket(product.type)"
+      :basket-item-id="basketItem.id"
+      :product="product"
+      :inert="busy || busy_delete || undefined"
+      live-capacity cart-view modern
+      @saving="serviceSaving = $event"
+      @capacity-limit="serviceCapacityLimit = $event"
+    />
+    <basket-item-user-message-form
+      :basket="getBasket(product.type)"
+      :product="product"
+      :variant-id="basketItem.variant_id"
+      :basket-item-id="basketItem.id"
+      modern
+    />
+
+    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Count ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
+    <template #actions>
+      <div class="s-cart-item__details">
+        <span v-if="stockStatus" class="s-cart-item__stock" :class="{ 's-cart-item__stock--short': !stockStatus.enough }">
+          <package-check v-if="stockStatus.enough" :size="14" :stroke-width="1.75" aria-hidden="true" />
+          <package-x v-else :size="14" :stroke-width="1.75" aria-hidden="true" />
+          {{ $t(stockStatus.label) }}
+        </span>
+        <span v-if="basketItem.count !== 1 && getBasketItemPrice($shop, basketItem)">
+          {{ basketItem.count }} {{ product.unit }} × <u-price :amount="getBasketItemPrice($shop, basketItem)" />
+        </span>
+        <span v-if="lead_time > 0" class="s-cart-item__detail"><clock-3 :size="14" :stroke-width="1.75" aria-hidden="true" />
+          {{ lead_time }} {{ $t('basket_items.lead_unit') }}
+        </span>
+        <span v-if="offer" class="s-cart-item__detail"><gift :size="14" :stroke-width="1.75" aria-hidden="true" />
+          {{ $t(offer.percent === 100 ? 'basket_items.offer_free' : 'basket_items.offer', { count: basketItem.offer_count, percent: offer.percent }) }}
+        </span>
+        <v-btn v-if="hasValuationChoices" ref="editValuationButton" variant="text"
+          prepend-icon="edit" size="small" :disabled="busy || busy_delete" @click="openValuationEditor">
+          {{ $t('basket_items.edit_add_ons') }}
+        </v-btn>
+      </div>
+      <div class="s-cart-item__controls">
         <s-shop-basket-item-count-select
-          v-model="basketItem.count"
-          :disabled="['area', 'volume'].includes(product.price_input)"
+          :model-value="basketItem.count"
+          @update:model-value="(count) => { if (!isServiceProduct) basketItem.count = count }"
+          :stepper="isServiceProduct"
+          :show-stock-warning="!stockStatus"
+          :pending="isServiceProduct && serviceSaving"
+          :disabled="managedCapacity ? available_quantity < Math.max(1, minimumCount) : ['area', 'volume'].includes(product.price_input)"
           :loading="busy"
           :loading-delete="busy_delete"
           :max="available_quantity"
-          :min="product?.limit_min ? product?.limit_min : 0"
+          :min="minimumCount"
           :unit="product.unit"
-          background-color="#111"
-          class="my-1"
+          background-color="#1a2225"
+          class="s-cart-item__quantity"
+          dense
           dark
           flat
-          :decimal="product?.unit_float ? 3 : 0"
+          :decimal="product?.unit_float && !managedCapacity ? 3 : 0"
           has-delete
           variant="solo"
           @change="(count) => spinnerSelectAction(count)"
@@ -250,32 +174,11 @@
           v-if="basketItem.tax"
           :currency="basketItem.currency"
           :tax="basketItem.tax"
-          class="s--shop-basket-item-tax-under-count"
+          align-end
+          dense
         />
-
-        <p
-          v-if="basketItem.count > available_quantity"
-          class="m-1 text-danger small"
-        ></p>
-      </v-col>
-    </v-row>
-
-    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Service Form ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-
-    <s-product-service-form
-      :basket="getBasket(product.type)"
-      :product="product"
-    ></s-product-service-form>
-
-    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Product Input Form ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-
-    <basket-item-user-message-form
-      :basket="getBasket(product.type)"
-      :product="product"
-      :variant-id="basketItem.variant_id"
-      :basket-item-id="basketItem.id"
-    ></basket-item-user-message-form>
-
+      </div>
+    </template>
     <v-dialog
       v-if="editPreferences"
       :model-value="true"
@@ -307,20 +210,22 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
-  </div>
+  </s-shop-basket-row>
 </template>
 
 <script lang="ts">
+import { Clock3, Gift, PackageCheck, PackageX } from "@lucide/vue";
 import VariantItemViewMicro from "../../../storefront/product/variant/VariantItemViewMicro.vue";
 import BasketItemUserMessageForm from "../../../storefront/order/product-input/BasketItemUserMessageForm.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import SShopBasketItemCountSelect from "./SShopBasketItemCountSelect.vue";
 import SProductServiceForm from "../../../storefront/product/service/form/SProductServiceForm.vue";
+import SShopBasketRow from "./SShopBasketRow.vue";
+import { getServiceQuantityLimit } from "../../product/service/service-appointment";
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
 import BillingPeriod from "@selldone/core-js/enums/subscription/BillingPeriod";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
-import UNumberInput from "@selldone/components-vue/ui/number/input/UNumberInput.vue";
 import SShopBasketItemTaxInfo from "./SShopBasketItemTaxInfo.vue";
 import SProductSectionValuation from "../../product/section/valuation/SProductSectionValuation.vue";
 
@@ -328,10 +233,14 @@ export default {
   name: "SShopBasketItem",
   mixins: [CurrencyMixin, ProductMixin],
   components: {
+    Clock3,
+    Gift,
+    PackageCheck,
+    PackageX,
     SProductSectionValuation,
     SShopBasketItemTaxInfo,
-    UNumberInput,
     SProductServiceForm,
+    SShopBasketRow,
     SShopBasketItemCountSelect,
     BasketItemUserMessageForm,
     VariantItemViewMicro,
@@ -351,11 +260,23 @@ export default {
       busy_delete: false,
       editPreferences: null,
       savingValuation: false,
+      serviceCapacityLimit: null,
+      serviceSaving: false,
     };
   },
   computed: {
     product() {
       return this.basketItem.product;
+    },
+    isServiceProduct() {
+      return this.product?.type === ProductType.SERVICE.code;
+    },
+    managedCapacity() {
+      return this.isServiceProduct && !!this.product.outputs?.capacity;
+    },
+    minimumCount() {
+      const minimum = this.product.limit_min || 0;
+      return this.managedCapacity ? Math.ceil(minimum) : minimum;
     },
     variant() {
       return this.basketItem.variant;
@@ -397,19 +318,23 @@ export default {
     },
 
     available_quantity() {
+      if (this.managedCapacity) return getServiceQuantityLimit(this.product, this.vendor_product, this.serviceCapacityLimit);
       // File:
       if (this.product.type === ProductType.FILE.code) return 1;
       // Subscription:
       if (this.product.type === ProductType.SUBSCRIPTION.code) return 999;
 
-      let N = this.product.quantity;
-
-      let found_variant_original = this.variant;
-      if (found_variant_original) {
-        N = found_variant_original.quantity;
-      }
-
-      return N;
+      if (this.vendor_product || this.basketItem.vendor_product_id) return this.vendor_product?.quantity;
+      if (this.variant || this.basketItem.variant_id) return this.variant?.quantity;
+      return this.product.quantity;
+    },
+    stockStatus() {
+      if (this.product.type !== ProductType.PHYSICAL.code || this.available_quantity == null) return null;
+      const quantity = Number(this.available_quantity);
+      if (!Number.isFinite(quantity) || this.available_quantity === "") return null;
+      if (quantity <= 0) return { enough: false, label: "global.commons.out_of_stock" };
+      if (quantity < this.basketItem.count) return { enough: false, label: "global.commons.not_in_stock" };
+      return { enough: true, label: "global.variant_filter.only_available" };
     },
 
     current_item_price() {
@@ -455,9 +380,9 @@ export default {
 
     is_booking() {
       return (
-        this.product.type === ProductType.SERVICE.code &&
+        this.isServiceProduct &&
         this.product.outputs &&
-        ServiceTypes[this.product.outputs.type]?.form.includes("booking")
+        ServiceTypes[this.product.outputs.type]?.form?.includes("booking")
       );
     },
 
@@ -540,83 +465,39 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-/*
-━━━━━━━━━━━━━━━━━━━━ 🎺 Variables ━━━━━━━━━━━━━━━━━━━━
- */
-
-/*
-━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
- */
-
-.s--shop-basket-item {
-  text-align: center;
-  font-weight: 400;
-  position: relative;
-
-  //  margin: 2px 0px 10px 0px;
-  padding: 6px 12px;
-  min-height: 88px;
-
-  &:hover {
-    background: #fafafa;
+.s-cart-item {
+  &__amount { font-size: 15px; font-weight: 650; }
+  &__amount > .u--price { font-weight: inherit; }
+  &__amount small, &__discount, &__details { color: var(--cart-row-muted); }
+  &__amount small, &__discount { font-size: 11.5px; font-weight: 450; }
+  &__details {
+    display: flex;
+    flex: 1 1 120px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 12px;
+    font-size: 12px;
+    line-height: 1.45;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    &:empty { display: none; }
   }
-
-  .shop-item-title {
-    display: block;
-    margin: 0;
-    min-height: 2em;
-    cursor: pointer;
-    font-weight: 500;
-    color: currentColor;
-
-    &:hover {
-      // font-weight: bolder;
-      text-decoration: underline !important;
-    }
+  &__detail, &__stock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    svg { flex: 0 0 auto; }
   }
-
-  .mini-info {
-    font-size: 0.9em;
-    color: #6c757d;
-    margin: 0;
+  &__stock {
+    svg { color: light-dark(#167762, #79cbb8); }
+    &--short svg { color: rgb(var(--v-theme-error)); }
   }
-
-  .shop-item-price {
-    font-size: 1.2rem;
-    font-weight: 500;
+  &__controls {
+    min-width: 0;
+    max-width: 100%;
+    margin-inline-start: auto;
   }
-
-  .select-order-count {
-    margin-top: 8px;
-    margin-left: auto;
-    margin-right: auto;
-    max-width: 160px;
-    font-size: 20px;
-  }
-
-  .options {
-    margin: 8px 6px;
-    font-size: 16px;
-  }
-
-  .discount-value {
-    color: #666;
-  }
-
-  .offer {
-    color: #00a89a;
-    font-size: 0.9rem;
-    font-weight: 500;
-
-    i {
-      vertical-align: baseline;
-    }
-  }
-}
-
-.s--shop-basket-item-tax-under-count {
-  max-width: 160px;
-  margin: 4px auto 0;
-  text-align: start;
+  &__quantity { width: fit-content; max-width: 100%; margin-inline-start: auto; }
+  &__price-change { margin-block-start: 4px; }
 }
 </style>

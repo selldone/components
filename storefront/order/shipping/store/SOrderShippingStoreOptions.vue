@@ -27,7 +27,8 @@
     :warehouse="storeShippingOption.warehouse"
     :selectedPickup="selected_pickup"
     @pickupSelected="selectPickup"
-    pickup-item-bg-color="#f4ffed"
+    :delivery-needs-address="!!selected_pickup && selected_pickup.address === basket.receiver_info?.address"
+    @select-address="$emit('select-address', !!selected_pickup)"
   ></s-cart-shipping-options>
 </template>
 
@@ -42,7 +43,7 @@ export default {
   },
   inject: ["$shop"],
 
-  emits: ["set-basket-config", "pickupSelected"],
+  emits: ["set-basket-config", "select-address"],
   props: {
     basket: {
       required: true,
@@ -65,42 +66,32 @@ export default {
     transportation: null,
   }),
 
-  watch: {
-    deliveryInfo() {
-      this.init();
-    },
-  },
-
   computed: {
     selected_pickup() {
-      return (
-        this.deliveryInfo.type === ShopTransportations.Pickup.code &&
-        this.basket.receiver_info
-      );
+      if (this.deliveryInfo.type !== ShopTransportations.Pickup.code) return null;
+      const method = this.storeShippingOption.transportations?.find((item) => item.type === ShopTransportations.Pickup.code);
+      const address = this.deliveryInfo.pickup_address || this.basket.receiver_info?.address;
+      return method?.pickups?.find((pickup) => pickup.address === address);
     },
-  },
-
-  created() {
-    this.init();
   },
 
   methods: {
-    init() {
-      // No need for now! We just support one warehouse (origin) for shipping directly from store.
-    },
     setBasketConfig() {
+      if (!this.transportation) return;
       this.deliveryInfo.type = this.transportation.type;
-      console.log("Store Shipping Update", this.deliveryInfo);
+      if (this.transportation.type !== ShopTransportations.Pickup.code) delete this.deliveryInfo.pickup_address;
       this.$emit("set-basket-config");
     },
 
     // ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Pickup ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅
     selectPickup({ pickup, transportation }) {
       this.transportation = transportation;
-      // console.log('selectPickup',pickup_address)
-      this.basket.receiver_info = Object.assign({}, pickup);
-      this.deliveryInfo.type = this.transportation?.type;
-
+      this.deliveryInfo.pickup_address = pickup.address;
+      const bill = this.basket.bill;
+      if (!bill?.connect_shipping_options?.length && !bill?.vendor_shipping_options?.length && !bill?.extra_shipping_counts) {
+        const receiver = this.basket.receiver_info;
+        this.basket.receiver_info = { ...pickup, phone: receiver?.phone || pickup.phone, name: receiver?.name || pickup.name };
+      }
       this.setBasketConfig();
     },
   },

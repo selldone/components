@@ -30,6 +30,7 @@
         :basket="basket"
         :vendorShippingOption="vendor_shipping_option"
         @set-basket-config="$emit('set-basket-config')"
+        @select-address="$emit('select-address')"
         :deliveryInfo="deliveryInfo"
       ></s-order-shipping-vendor-options>
     </div>
@@ -45,7 +46,7 @@ export default {
     SOrderShippingVendorOptions,
   },
   inject: ["$shop"],
-  emits: ["set-basket-config"],
+  emits: ["set-basket-config", "select-address"],
   props: {
     basket: {
       required: true,

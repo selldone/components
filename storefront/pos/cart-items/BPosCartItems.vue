@@ -199,6 +199,10 @@
               :amount="item.price * item.count"
               :currency="basket.currency"
             />
+            <span v-if="item.extra_pricing_id" class="b-pos-cart-items__tier">
+              <v-icon size="12" aria-hidden="true">layers</v-icon>
+              {{ $t("global.quantity_pricing.applied") }}
+            </span>
           </div>
         </div>
         <p
@@ -321,6 +325,10 @@
           <div class="price">
             <u-price :amount="item.price * item.count"></u-price>
           </div>
+          <span v-if="item.extra_pricing_id" class="b-pos-cart-items__tier">
+            <v-icon size="12" aria-hidden="true">layers</v-icon>
+            {{ $t("global.quantity_pricing.applied") }}
+          </span>
         </v-col>
       </v-row>
 
@@ -619,6 +627,18 @@ export default {
     font-weight: 500;
     line-height: 20px;
     font-variant-numeric: tabular-nums;
+  }
+
+  &__tier {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-block-start: 2px;
+    color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.72));
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
   }
 
   &__amount {

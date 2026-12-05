@@ -87,6 +87,7 @@
           v-for="item in show_items"
           :key="item.id"
           :basket-item="item"
+          class="mb-3"
           small-width
         ></s-shop-basket-item>
       </div>

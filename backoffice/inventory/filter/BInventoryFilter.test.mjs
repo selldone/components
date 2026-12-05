@@ -229,6 +229,19 @@ test("both filters offer exactly five product types and all five statuses regard
   }
 });
 
+test("a picker with a fixed type keeps every status filter selectable", async () => {
+  for (const modern of [false, true]) {
+    const f = await mounted(modern, [], { attrs: { hideProductTypes: true } });
+    try {
+      await open(f);
+      assert.deepEqual(rows(), codes.slice(5).map(option));
+      option("Open").click();
+      await settle();
+      expectSelection(f, ["Open"]);
+    } finally { f.close(); }
+  }
+});
+
 test("native pointer activation opens the Split controls on desktop and mobile", async () => {
   for (const width of [1280, 390]) {
     const f = await mounted(true, [], { width });

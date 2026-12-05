@@ -13,240 +13,143 @@
   -->
 
 <template>
-  <div class="s--shop-billing-address-form">
-    <v-btn-toggle
-      v-if="!forceShowForm"
-      v-model="same_billing"
-      @update:model-value="onBillingEdited"
-      class="rounded-toggles h-auto mx-auto border"
-      selected-class="bg-primary elevation-3"
-      rounded="lg"
-    >
-      <div class="align-center pe-2 ps-1 d-none d-sm-flex">
-        <img
-          :src="
-            dark
-              ? require('./assets/receipt-w.svg')
-              : require('./assets/receipt.svg')
-          "
-          width="24"
-          height="24"
-        />
+  <div class="s--shop-billing-address-form" :class="{ 'billing--dark': dark }">
+    <label v-if="!forceShowForm" class="billing-source">
+      <MapPin :size="17" :stroke-width="1.75" aria-hidden="true" />
+      <span>{{ $t(no_receiver_address ? "basket_page.no_billing_title" : "basket_page.same_billing_address") }}</span>
+      <input v-model="same_billing" type="checkbox" role="switch" :aria-controls="formId" @change="changeBillingSource" />
+      <span class="billing-switch" aria-hidden="true"></span>
+    </label>
+
+    <div :id="formId">
+      <div v-if="same_billing && !no_receiver_address" class="billing-summary">
+        <strong v-if="receiverInfo.name">{{ receiverInfo.name }}</strong>
+        <span>{{ MapHelper.GenerateFullAddressFromMapInfo(receiverInfo) }}</span>
       </div>
-      <v-btn
-        :value="true"
-        min-height="44"
-        rounded="lg"
-        :size="$vuetify.display.xs ? 'small' : undefined"
-      >
-        {{
-          no_receiver_address
-            ? $t("basket_page.no_billing_title")
-            : $t("basket_page.same_billing_address")
-        }}
-      </v-btn>
+      <p v-else-if="same_billing" class="billing-status">{{ $t("basket_page.no_billing_desc") }}</p>
 
-      <v-btn
-        :value="false"
-        min-height="44"
-        rounded="lg"
-        class="ms-2"
-        :size="$vuetify.display.xs ? 'small' : undefined"
-      >
-        {{
-          $t(
-            businessVatAvailable
-              ? "basket_page.business_vat.enter_details"
-              : "basket_page.custom_billing_info",
-          )
-        }}
-      </v-btn>
-    </v-btn-toggle>
+      <div v-else class="billing-fields">
+        <fieldset class="billing-account">
+          <legend>{{ $t("basket_page.invoice_recipient") }}</legend>
+          <div class="billing-type-options s-checkout-choice-group">
+            <label class="s-checkout-choice">
+              <input :name="formId + '-recipient'" type="radio" value="personal" :checked="!billing_business" @change="setRecipient(false)" />
+              <UserRound :size="17" :stroke-width="1.75" aria-hidden="true" />
+              <span>{{ $t("global.commons.personal") }}</span>
+            </label>
+            <label class="s-checkout-choice">
+              <input :name="formId + '-recipient'" type="radio" value="business" :checked="billing_business" @change="setRecipient(true)" />
+              <Building2 :size="17" :stroke-width="1.75" aria-hidden="true" />
+              <span>{{ $t("global.commons.business") }}</span>
+            </label>
+          </div>
+        </fieldset>
 
-    <div v-if="same_billing" class="small">
-      {{
-        no_receiver_address
-          ? $t("basket_page.no_billing_desc")
-          : receiverInfo?.address
-            ? MapHelper.GenerateFullAddressFromMapInfo(receiverInfo)
-            : $t("basket_page.same_billing_address_desc")
-      }}
-    </div>
-    <div v-else class="small">
-      {{ $t("basket_page.custom_billing_info_desc") }}
-    </div>
-
-    <v-expand-transition>
-      <v-container v-if="!same_billing" fluid>
-        <u-smart-switch
-          v-model="billing_business"
-          :dark="dark"
-          :false-description="$t('basket_page.billing_personal_desc')"
-          :false-title="$t('global.commons.personal')"
-          :true-description="$t('basket_page.billing_business_desc')"
-          :true-title="$t('global.commons.business')"
-          class="mb-6"
-          false-icon="person"
-          true-icon="business"
-          @change="onBillingEdited"
-          border
-        >
-        </u-smart-switch>
-
-        <v-expand-transition>
-          <div v-if="billing_business" class="text-start">
+        <div class="billing-controls">
+          <div class="billing-field">
+            <label class="billing-label" :for="formId + '-name'">
+              {{ $t(billing_business ? "global.commons.business_name" : "global.commons.full_name") }}
+            </label>
             <v-text-field
-              v-model="billing_tax_id"
-              :label="$t('global.commons.tax_id')"
-              :hint="
-                businessVatAvailable
-                  ? $t('basket_page.business_vat.number_hint')
-                  : undefined
-              "
-              :persistent-hint="businessVatAvailable"
-              :maxlength="businessVatAvailable ? 64 : undefined"
-              autocapitalize="characters"
-              :spellcheck="false"
-              @change="onBillingEdited"
-              variant="outlined"
-              class="mt-3"
-            ></v-text-field>
+              :id="formId + '-name'" v-model="recipientName"
+              :autocomplete="billing_business ? 'organization' : 'name'" :maxlength="showBusinessVatFields ? 200 : undefined"
+              density="compact" variant="outlined" hide-details="auto" @change="onBillingEdited"
+            />
           </div>
-        </v-expand-transition>
 
-        <v-text-field
-          v-model="billing_name"
-          :label="
-            $t(
-              showBusinessVatFields
-                ? 'global.commons.business_name'
-                : 'global.address_info.name',
-            )
-          "
-          :placeholder="showBusinessVatFields ? undefined : $t('global.placeholders.name')"
-          :autocomplete="showBusinessVatFields ? 'organization' : undefined"
-          :maxlength="showBusinessVatFields ? 200 : undefined"
-          persistent-placeholder
-          variant="outlined"
-          @change="onBillingEdited"
-          class="mt-3"
-        ></v-text-field>
-
-        <s-country-select
-          v-model="billing_country"
-          :errorMessages="
-            !billing_country
-              ? $t('basket_page.errors.select_billing_country')
-              : ''
-          "
-          :label="$t('global.address_info.country')"
-          :placeholder="$t('global.placeholders.select_a_country')"
-          persistent-placeholder
-          :loading="busy_regions"
-          variant="outlined"
-          item-value="alpha2"
-          required
-          @change="onBillingEdited"
-          class="mt-3"
-        ></s-country-select>
-
-        <v-select
-          v-if="tax_regions && tax_regions.length"
-          v-model="billing_state"
-          :errorMessages="
-            !billing_state ? $t('basket_page.errors.select_billing_state') : ''
-          "
-          :items="tax_regions"
-          :label="$t('global.address_info.state')"
-          variant="outlined"
-          required
-          @update:model-value="onBillingEdited"
-          class="mt-3"
-        >
-        </v-select>
-
-        <v-text-field
-          v-model="billing_address"
-          :label="
-            $t(
-              showBusinessVatFields
-                ? 'basket_page.business_vat.street_address'
-                : 'global.address_info.address',
-            )
-          "
-          :placeholder="$t('global.placeholders.address')"
-          :autocomplete="showBusinessVatFields ? 'street-address' : undefined"
-          :maxlength="showBusinessVatFields ? 250 : undefined"
-          persistent-placeholder
-          variant="outlined"
-          @change="onBillingEdited"
-          class="mt-3"
-        ></v-text-field>
-
-        <div v-if="showBusinessVatFields" class="text-start">
-          <v-row dense>
-            <v-col cols="12" sm="6">
-              <v-text-field
-                v-model="billing_city"
-                :label="$t('global.address_info.city')"
-                autocomplete="address-level2"
-                maxlength="128"
-                variant="outlined"
-                @change="onBillingEdited"
-              />
-            </v-col>
-            <v-col cols="12" sm="6">
-              <v-text-field
-                v-model="billing_postal"
-                :label="$t('global.address_info.postcode')"
-                autocomplete="postal-code"
-                maxlength="24"
-                variant="outlined"
-                @change="onBillingEdited"
-              />
-            </v-col>
-          </v-row>
-
-          <div v-if="billing_tax_id?.trim()" class="small">
-            {{ $t('basket_page.business_vat.verification_details') }}
+          <div v-if="billing_business" class="billing-field">
+            <label class="billing-label" :for="formId + '-tax'">{{ $t("global.commons.tax_id") }}</label>
+            <v-text-field
+              :id="formId + '-tax'" v-model="billing_tax_id" dir="ltr"
+              :hint="businessVatAvailable ? $t('basket_page.business_vat.number_hint') : undefined"
+              :persistent-hint="businessVatAvailable" :maxlength="businessVatAvailable ? 64 : undefined"
+              autocapitalize="characters" :spellcheck="false"
+              density="compact" variant="outlined" hide-details="auto" @change="onBillingEdited"
+            />
           </div>
-          <v-btn
-            v-if="billing_tax_id?.trim()"
-            class="my-2"
-            variant="outlined"
-            type="button"
-            min-height="44"
-            :disabled="!canVerifyBusinessVat"
-            :loading="businessVatChecking && verify_eu_vat"
-            @click="verifyBusinessVat"
-          >{{ $t('basket_page.business_vat.verify') }}</v-btn>
 
-          <div role="status">
-            <div v-if="businessVatMessage" class="d-flex align-start ga-2 small">
-              <v-icon
-                aria-hidden="true"
-                size="18"
-                :color="businessVatMessage === 'reverse_charge' ? 'success' : undefined"
-              >{{ businessVatMessage === 'reverse_charge' ? 'check_circle' : 'info_outline' }}</v-icon>
-              {{ $t(`basket_page.business_vat.${businessVatMessage}`) }}
+          <div class="billing-pair">
+            <div class="billing-field">
+              <label class="billing-label" :for="formId + '-country'">{{ $t("global.address_info.country") }}</label>
+              <s-country-select
+                :id="formId + '-country'" v-model="billing_country" :aria-label="$t('global.address_info.country')"
+                :placeholder="$t('global.placeholders.select_a_country')" :loading="busy_regions"
+                :error-messages="!billing_country ? $t('basket_page.errors.select_billing_country') : ''"
+                item-value="alpha2" dense variant="outlined" :hide-details="!!billing_country" required @change="changeCountry"
+              />
+            </div>
+            <div v-if="tax_regions.length" class="billing-field">
+              <label class="billing-label" :for="formId + '-state'">{{ $t("global.address_info.state") }}</label>
+              <v-select
+                :id="formId + '-state'" :model-value="billing_state" :items="tax_regions"
+                :error-messages="!billing_state ? $t('basket_page.errors.select_billing_state') : ''"
+                density="compact" variant="outlined" hide-details="auto" required @update:model-value="changeRegion"
+              />
+            </div>
+          </div>
+
+          <div class="billing-field">
+            <label class="billing-label" :for="formId + '-street'">{{ $t("basket_page.business_vat.street_address") }}</label>
+            <v-text-field
+              :id="formId + '-street'" v-model="billing_address" autocomplete="street-address"
+              :maxlength="showBusinessVatFields ? 250 : undefined"
+              density="compact" variant="outlined" hide-details="auto" @change="onBillingEdited"
+            />
+          </div>
+
+          <div v-if="showBusinessVatFields" class="billing-pair">
+            <div class="billing-field">
+              <label class="billing-label" :for="formId + '-city'">{{ $t("global.address_info.city") }}</label>
+              <v-text-field
+                :id="formId + '-city'" v-model="billing_city" autocomplete="address-level2" maxlength="128"
+                density="compact" variant="outlined" hide-details="auto" @change="onBillingEdited"
+              />
+            </div>
+            <div class="billing-field">
+              <label class="billing-label" :for="formId + '-postal'">{{ $t("global.address_info.postcode") }}</label>
+              <v-text-field
+                :id="formId + '-postal'" v-model="billing_postal" autocomplete="postal-code" maxlength="24"
+                density="compact" variant="outlined" hide-details="auto" @change="onBillingEdited"
+              />
+            </div>
+          </div>
+
+          <div v-if="showBusinessVatFields && billing_tax_id?.trim()" class="billing-verification">
+            <p class="billing-status" :id="formId + '-vat-help'">{{ $t("basket_page.business_vat.verification_details") }}</p>
+            <v-btn class="billing-verify" variant="outlined" type="button" min-height="44"
+              :aria-describedby="formId + '-vat-help'" :disabled="!canVerifyBusinessVat"
+              :loading="businessVatChecking && verify_eu_vat" @click="verifyBusinessVat">
+              <template #prepend><ShieldCheck :size="16" :stroke-width="1.75" aria-hidden="true" /></template>
+              {{ $t("basket_page.business_vat.verify") }}
+            </v-btn>
+            <div role="status">
+              <p v-if="businessVatMessage" class="billing-status">
+                <CircleCheck v-if="businessVatMessage === 'reverse_charge'" class="text-success"
+                  :size="16" :stroke-width="1.75" aria-hidden="true" />
+                <Info v-else :size="16" :stroke-width="1.75" aria-hidden="true" />
+                {{ $t(`basket_page.business_vat.${businessVatMessage}`) }}
+              </p>
             </div>
           </div>
         </div>
-      </v-container>
-    </v-expand-transition>
+      </div>
+    </div>
   </div>
 </template>
 
 <script lang="ts">
+import "../checkout-choice.scss";
+import { Building2, CircleCheck, Info, MapPin, ShieldCheck, UserRound } from "@lucide/vue";
+import { useId } from "vue";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 import SCountrySelect from "../../../ui/country/select/SCountrySelect.vue";
-import USmartSwitch from "../../../ui/smart/switch/USmartSwitch.vue";
 import { MapHelper } from "@selldone/core-js/helper/map/MapHelper";
 
 export default {
   name: "SShopBillingAddressForm",
-  components: { USmartSwitch, SCountrySelect },
+  components: { Building2, CircleCheck, Info, MapPin, ShieldCheck, UserRound, SCountrySelect },
+  setup: () => ({ formId: `billing-${useId()}` }),
   emits: ["update:modelValue", "change"],
   props: {
     modelValue: {},
@@ -269,8 +172,10 @@ export default {
     MapHelper: MapHelper,
 
     same_billing: true,
+    customDraftReady: false,
     billing_business: false,
     billing_name: null,
+    business_name: null,
     billing_country: null,
     billing_state: null,
     billing_state_code: null,
@@ -281,7 +186,6 @@ export default {
     verify_eu_vat: false,
 
     tax_regions: [],
-    last_country_regions: null,
     busy_regions: false,
   }),
 
@@ -290,19 +194,31 @@ export default {
       this.getTaxRegionsOfCountry();
     },
 
-    same_billing() {
-      this.loadValue();
+    forceShowForm(force) {
+      if (force && this.same_billing) {
+        this.same_billing = false;
+        this.changeBillingSource();
+      }
     },
   },
 
   computed: {
+    recipientName: {
+      get() {
+        return this.billing_business ? this.business_name : this.billing_name;
+      },
+      set(name) {
+        if (this.billing_business) this.business_name = name;
+        else this.billing_name = name;
+      },
+    },
     showBusinessVatFields() {
       return this.businessVatAvailable && this.billing_business;
     },
 
     canVerifyBusinessVat() {
-      return this.showBusinessVatFields && [
-        this.billing_tax_id, this.billing_country, this.billing_name,
+      return !this.same_billing && this.showBusinessVatFields && [
+        this.billing_tax_id, this.billing_country, this.business_name,
         this.billing_address, this.billing_city, this.billing_postal,
       ].every(value => value?.trim());
     },
@@ -327,7 +243,7 @@ export default {
 
     billing() {
       const values = {
-        name: !this.same_billing ? this.billing_name : this.receiverInfo?.name,
+        name: !this.same_billing ? this.recipientName : this.receiverInfo?.name,
         country: !this.same_billing
           ? this.billing_country
           : this.receiverInfo?.country,
@@ -368,46 +284,51 @@ export default {
   },
 
   created() {
-    this.same_billing = !this.modelValue?.custom;
-
-    this.loadValue();
-  },
-  mounted() {
-    if (this.forceShowForm) {
-      this.same_billing = false;
-    }
+    this.same_billing = !this.forceShowForm && !this.modelValue?.custom;
+    if (!this.same_billing) this.initCustomDraft();
   },
 
   methods: {
-    loadValue() {
-      if (this.modelValue) {
-        this.billing_name = this.modelValue.name;
-        this.billing_country = this.modelValue.country;
-        this.billing_state = this.modelValue.state;
-        this.billing_state_code = this.modelValue.state_code;
-        this.billing_address = this.modelValue.address;
-        this.billing_business = this.modelValue.business;
-        this.billing_tax_id = this.modelValue.tax_id;
-        this.billing_city = this.modelValue.city;
-        this.billing_postal = this.modelValue.postal;
-        this.verify_eu_vat = !!this.modelValue.verify_eu_vat;
-      } else {
-        Object.assign(this.$data, this.$options.data()); // Reset values.
-        if (this.receiverInfo) {
-          this.billing_country = this.receiverInfo.country;
-          this.billing_state = this.receiverInfo.state;
-          this.billing_state_code = this.receiverInfo.state_code;
-          this.billing_address = this.receiverInfo.address;
-          this.billing_name = this.receiverInfo.name;
-        }
-      }
+    initCustomDraft() {
+      // Start from the latest delivery address, then keep the separate draft across source switches.
+      const source = this.modelValue?.custom ? this.modelValue : { ...this.modelValue, ...this.receiverInfo };
+      this.billing_business = !!source.business;
+      this.billing_name = source.business ? this.receiverInfo?.name : source.name;
+      this.business_name = source.business ? source.name : null;
+      this.billing_country = source.country;
+      this.billing_state = source.state;
+      this.billing_state_code = source.state_code;
+      this.billing_address = source.address;
+      this.billing_tax_id = source.tax_id;
+      this.billing_city = source.city;
+      this.billing_postal = source.postal;
+      this.verify_eu_vat = !!source.verify_eu_vat;
+      this.customDraftReady = true;
+    },
+    changeBillingSource() {
+      if (!this.same_billing && !this.customDraftReady) this.initCustomDraft();
+      this.onBillingEdited();
+    },
+    setRecipient(business) {
+      this.billing_business = business;
+      this.onBillingEdited();
+    },
+    changeCountry() {
+      this.billing_state = null;
+      this.billing_state_code = null;
+      this.onBillingEdited();
+    },
+    changeRegion(state) {
+      this.billing_state = state;
+      this.billing_state_code = null;
+      this.onBillingEdited();
     },
 
     updateValue() {
-      //console.log('-->',this.value,this.billing,this.receiverInfo)
-      this.$emit("update:modelValue", this.billing);
+      const billing = this.billing;
+      this.$emit("update:modelValue", billing);
       this.$nextTick(() => {
-        this.$emit("change", this.billing);
+        this.$emit("change", billing);
       });
     },
 
@@ -422,31 +343,19 @@ export default {
       this.updateValue();
     },
 
-    getTaxRegionsOfCountry() {
-      if (!this.billing_country) {
-        this.tax_regions = [];
-        return;
-      }
-
-      if (this.last_country_regions === this.billing_country) return;
-
-      this.busy_regions = true;
-
+    async getTaxRegionsOfCountry() {
       const country = this.billing_country;
-      axios
-        .get(window.XAPI.GET_TAX_REGIONS(this.shop_name, country))
-        .then(({ data }) => {
-          if (!data.error) {
-            this.last_country_regions = country;
-            this.tax_regions = data.tax_regions; // User must select a region!
-          }
-        })
-        .catch((error) => {
-          NotificationService.showLaravelError(error);
-        })
-        .finally(() => {
-          this.busy_regions = false;
-        });
+      this.tax_regions = [];
+      this.busy_regions = !!country;
+      if (!country) return;
+      try {
+        const { data } = await axios.get(window.XAPI.GET_TAX_REGIONS(this.shop_name, country));
+        if (this.billing_country === country && !data.error) this.tax_regions = data.tax_regions || [];
+      } catch (error) {
+        if (this.billing_country === country) NotificationService.showLaravelError(error);
+      } finally {
+        if (this.billing_country === country) this.busy_regions = false;
+      }
     },
   },
 };
@@ -461,5 +370,169 @@ export default {
 ━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
  */
 .s--shop-billing-address-form {
+  --billing-ink: var(--receipt-ink, light-dark(#222525, #fffafd));
+  --billing-muted: var(--receipt-muted, light-dark(#53615c, #d1c6d1));
+  --billing-line: var(--receipt-line, light-dark(#d5dcd8, #554f59));
+  --billing-edge: var(--receipt-border, light-dark(#b6c8bf, #857e89));
+  --billing-tint: var(--receipt-inset, light-dark(#edf5f0, #323d39));
+  --billing-accent: var(--receipt-mint, light-dark(#146c54, #99d8bd));
+  --billing-field: light-dark(#fff, color-mix(in srgb, var(--receipt-paper, #252029), white 5%));
+  --billing-shadow: light-dark(rgb(27 55 42 / 20%), rgb(0 0 0 / 42%));
+  container: billing-form / inline-size;
+  min-inline-size: 0;
+  color: var(--billing-ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+
+  &.receipt-billing { color-scheme: light; }
+  &.billing--dark { color-scheme: dark; }
+}
+
+.billing-source {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  cursor: pointer;
+
+  svg { flex: none; }
+}
+.billing-source input, .billing-type-options input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.billing-source {
+  font-size: 14px;
+  font-weight: 570;
+  svg { color: var(--billing-muted); }
+}
+
+.billing-switch {
+  display: flex;
+  align-items: center;
+  flex: none;
+  inline-size: 35px;
+  block-size: 21px;
+  margin-inline-start: auto;
+  padding-inline: 3px;
+  border: 1px solid var(--billing-edge);
+  border-radius: 20px;
+  background: var(--billing-field);
+
+  &::before {
+    content: "";
+    inline-size: 13px;
+    block-size: 13px;
+    border-radius: 50%;
+    background: var(--billing-muted);
+    box-shadow: 0 1px 2px var(--billing-shadow);
+  }
+}
+.billing-source input:checked + .billing-switch {
+  justify-content: flex-end;
+  background: var(--billing-accent);
+  border-color: var(--billing-accent);
+  box-shadow: 0 2px 4px -1px var(--billing-shadow);
+  &::before { background: var(--billing-field); }
+}
+.billing-source input:focus-visible + .billing-switch,
+.billing-verify:focus-visible {
+  outline: 2px solid var(--billing-accent);
+  outline-offset: 3px;
+}
+
+.billing-summary {
+  display: grid;
+  gap: 2px;
+  margin-block-start: 5px;
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: var(--billing-tint);
+  color: var(--billing-muted);
+  font-size: 13px;
+  strong { color: var(--billing-ink); font-weight: 600; }
+}
+
+.billing-account {
+  min-inline-size: 0;
+  margin: 14px 0 16px;
+  border: 0;
+  padding: 0;
+}
+.billing-label, .billing-account legend {
+  display: block;
+  margin: 0 0 6px;
+  padding: 0;
+  color: var(--billing-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.billing-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.billing-controls { display: grid; gap: 12px; }
+.billing-pair > :only-child { grid-column: 1 / -1; }
+.billing-field {
+  min-inline-size: 0;
+
+  :deep(.v-field) {
+    --v-input-control-height: 41px;
+    --v-field-padding-start: 10px;
+    --v-field-padding-end: 10px;
+    border-radius: 7px;
+    background: var(--billing-field);
+    color: var(--billing-ink);
+    font-size: 13px;
+    letter-spacing: normal;
+  }
+  :deep(.v-field:not(.v-field--error) .v-field__outline) {
+    --v-field-border-opacity: 1;
+    color: var(--billing-line);
+  }
+  :deep(.v-field--focused:not(.v-field--error) .v-field__outline) {
+    color: var(--billing-accent);
+  }
+}
+.billing-verification {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.billing-verify {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--billing-line);
+  border-radius: 7px;
+  background: var(--billing-tint);
+  color: var(--billing-accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.billing-status, .billing-verification p {
+  margin: 0;
+  color: var(--billing-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+@container billing-form (max-width: 320px) {
+  .billing-pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  .billing-field :deep(.v-field) { --v-input-control-height: 44px; font-size: 16px; }
+  .billing-verify { min-block-size: 44px; }
 }
 </style>

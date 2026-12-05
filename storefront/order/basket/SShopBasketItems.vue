@@ -13,12 +13,11 @@
   -->
 
 <template>
-  <div class="s--shop-basket-items border-between-vertical">
+  <div class="s--shop-basket-items">
     <s-shop-basket-item
       v-for="item in items"
       :key="item.id"
       :basket-item="item"
-      :small-width="$vuetify.display.mdAndDown"
     >
     </s-shop-basket-item>
   </div>
@@ -34,6 +33,7 @@ export default {
   },
   inject: ["$shop"],
   props: {
+    service: Boolean,
     items: {
       required: true,
       type: Array,
@@ -58,5 +58,8 @@ export default {
  */
 
 .s--shop-basket-items {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
 }
 </style>

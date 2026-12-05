@@ -20,13 +20,26 @@
     :class="{
       '-preview': previewMode,
       's-product-section-valuation--compact-preview': compactPreview,
+      's-product-section-valuation--photo-cards': photoCards,
     }"
     class="s-product-section-valuation pricing-form text-start"
   >
     <u-loading-progress v-if="busy_save"></u-loading-progress>
+    <template v-for="(item, index) in structure" :key="item.name">
+      <button
+        v-if="index === extraFieldsStart"
+        type="button"
+        class="valuation-more"
+        :aria-expanded="extrasOpen"
+        :aria-controls="structure.slice(index).map((_, i) => `valuation-field-${$.uid}-${index + i}`).join(' ')"
+        @click="extrasOpen = !extrasOpen"
+      >
+        {{ $t('global.commons.more_options') }}
+        <v-icon :icon="extrasOpen ? 'expand_less' : 'expand_more'" size="18" aria-hidden="true" />
+      </button>
     <div
-      v-for="(item, index) in structure"
-      :key="index"
+      v-show="extraFieldsStart < 0 || index < extraFieldsStart || extrasOpen"
+      :id="`valuation-field-${$.uid}-${index}`"
       class="s-product-section-valuation__field"
       :class="{
         's-product-section-valuation__field--next-required':
@@ -35,7 +48,7 @@
     >
       <label
         v-if="
-          compactPreview &&
+          separateLabels && !cardGroups[index] &&
           (!item.type ||
             item.type === 'number' ||
             (item.type === 'select' && hasOptions(item)))
@@ -44,16 +57,62 @@
         class="s-product-section-valuation__label"
       >
         {{ item.title }}
+        <small v-if="photoCards">{{ $t(item.type === 'select' ? 'global.commons.required' : 'global.commons.optional') }}</small>
       </label>
-      <v-expand-transition group>
+      <fieldset v-if="cardGroups[index]" class="valuation-choices" :aria-label="item.title" :disabled="readonly || busy_save">
+        <legend>
+          <span>{{ item.title }}</span>
+          <span class="valuation-choices__meta">
+            <button v-if="preferences_valuation[item.name] != null && !readonly"
+                    type="button" class="valuation-choices__clear" :disabled="busy_save" @click="setChoice(item, null)">
+              {{ $t('global.actions.clear') }}
+            </button>
+            <small>{{ $t(item.type === 'select' ? 'global.commons.required' : 'global.commons.optional') }}</small>
+          </span>
+        </legend>
+        <div class="valuation-choices__grid" :class="{
+          'valuation-choices__grid--switch': item.type === 'switch',
+          'valuation-choices__grid--plain': item.type === 'select' && !cardGroups[index].pictured,
+        }">
+          <label
+            v-for="choice in cardGroups[index].choices"
+            :key="String(choice.value)"
+            class="valuation-choice"
+            :class="{ 'valuation-choice--disabled': choice.disabled, 'valuation-choice--selected': choice.selected }"
+          >
+            <input
+              type="radio"
+              :name="`valuation-option-${$.uid}-${index}`"
+              :checked="choice.selected"
+              :disabled="choice.disabled"
+              :required="item.type === 'select' && !readonly"
+              :value="choice.value"
+              @change="setChoice(item, choice.value)"
+            />
+            <span v-if="choice.image || (cardGroups[index].pictured && item.type === 'select')" class="valuation-choice__media">
+              <img v-if="choice.image" :key="choice.image" :src="choice.image" alt="" loading="lazy" @error="$event.target.hidden = true" />
+            </span>
+            <span class="valuation-choice__body">
+              <strong>{{ choice.title }}</strong>
+              <span v-if="choice.description" class="valuation-choice__detail">{{ choice.description }}</span>
+              <span v-if="choice.delta !== null" class="valuation-choice__price">
+                <template v-if="choice.delta === 0">{{ $t('global.valuation_choices.included') }}</template>
+                <bdi v-else dir="ltr">{{ choice.delta > 0 ? '+' : '−' }}<u-price :amount="Math.abs(choice.delta)" :currency="priceCurrency" /></bdi>
+              </span>
+            </span>
+            <span class="valuation-choice__radio" aria-hidden="true"></span>
+          </label>
+        </div>
+      </fieldset>
+      <v-expand-transition v-else group>
         <!-- Normal -->
         <v-text-field
           v-if="!item.type"
-          :id="compactPreview ? `valuation-choice-${$.uid}-${index}` : undefined"
+          :id="separateLabels ? `valuation-choice-${$.uid}-${index}` : undefined"
           v-model="preferences_valuation[item.name]"
-          :label="compactPreview ? undefined : item.title"
-          :density="compactPreview ? 'compact' : undefined"
-          :hide-details="compactPreview ? 'auto' : undefined"
+          :label="separateLabels ? undefined : item.title"
+          :density="separateLabels ? 'compact' : undefined"
+          :hide-details="separateLabels ? 'auto' : undefined"
           :persistent-placeholder="!!item.placeholder"
           :placeholder="item.placeholder"
           :readonly="readonly || busy_save"
@@ -70,42 +129,55 @@
         </v-text-field>
 
         <!-- Number -->
-        <u-number-input
-          v-else-if="item.type === 'number'"
-          :id="compactPreview ? `valuation-choice-${$.uid}-${index}` : undefined"
-          v-model="preferences_valuation[item.name]"
-          :label="compactPreview ? undefined : item.title"
-          :dense="compactPreview"
-          :hide-details="compactPreview"
-          :text-center="!compactPreview"
-          :min="0"
-          :readonly="readonly || busy_save"
-          background-color="transparent"
-          :dark="$vuetify.theme.current.dark"
-          class="s-product-section-valuation__input"
-          variant="outlined"
-          rounded="lg"
-          @blur="debounceSavePreferences()"
-          @update:model-value="$emit('update:preferences', preferences)"
-        >
-        </u-number-input>
+        <div v-else-if="item.type === 'number'" :class="{ 'valuation-number': photoCards }">
+          <div :class="{ 'valuation-number__stepper': photoCards }">
+            <button v-if="photoCards" type="button" :aria-label="$t('global.valuation_choices.decrease', { field: item.title })"
+                    :disabled="readonly || busy_save || !(preferences_valuation[item.name] > 0)" @click="stepNumber(item, -1)">
+              <v-icon icon="remove" size="16" aria-hidden="true" />
+            </button>
+            <u-number-input
+              :id="separateLabels ? `valuation-choice-${$.uid}-${index}` : undefined"
+              v-model="preferences_valuation[item.name]"
+              :label="separateLabels ? undefined : item.title"
+              :dense="separateLabels"
+              :hide-details="separateLabels"
+              :text-center="photoCards || !separateLabels"
+              :min="0"
+              :readonly="readonly || busy_save"
+              background-color="transparent"
+              :dark="$vuetify.theme.current.dark"
+              class="s-product-section-valuation__input"
+              :variant="photoCards ? 'plain' : 'outlined'"
+              rounded="lg"
+              @blur="debounceSavePreferences()"
+              @update:model-value="$emit('update:preferences', preferences)"
+            />
+            <button v-if="photoCards" type="button" :aria-label="$t('global.valuation_choices.increase', { field: item.title })"
+                    :disabled="readonly || busy_save" @click="stepNumber(item, 1)">
+              <v-icon icon="add" size="16" aria-hidden="true" />
+            </button>
+          </div>
+          <small v-if="numberUnitPrices[index] != null" class="valuation-number__rate">
+            <u-price :amount="numberUnitPrices[index]" :currency="priceCurrency" /> / {{ $t('global.commons.unit') }}
+          </small>
+        </div>
 
         <!-- Select -->
         <v-select
           v-else-if="item.type === 'select' && hasOptions(item)"
-          :id="compactPreview ? `valuation-choice-${$.uid}-${index}` : undefined"
+          :id="separateLabels ? `valuation-choice-${$.uid}-${index}` : undefined"
           v-model="preferences_valuation[item.name]"
           :chips="item.multiple"
           :disabled="readonly"
           :items="selectItems(item)"
-          :label="compactPreview ? undefined : item.title"
-          :density="compactPreview ? 'compact' : undefined"
-          :hide-details="compactPreview ? 'auto' : undefined"
+          :label="separateLabels ? undefined : item.title"
+          :density="separateLabels ? 'compact' : undefined"
+          :hide-details="separateLabels ? 'auto' : undefined"
           :multiple="item.multiple"
-          :persistent-placeholder="compactPreview || !!item.placeholder"
+          :persistent-placeholder="separateLabels || !!item.placeholder"
           :placeholder="
             item.placeholder ||
-            (compactPreview ? $t('valuation_add.modern.preview_choose_option') : undefined)
+            (photoCards ? $t('global.valuation_choices.choose_option') : compactPreview ? $t('valuation_add.modern.preview_choose_option') : undefined)
           "
           :readonly="readonly || busy_save"
           :return-object="false"
@@ -173,6 +245,7 @@
         </u-smart-switch>
       </v-expand-transition>
     </div>
+    </template>
 
     <slot></slot>
   </div>
@@ -212,6 +285,9 @@ export default {
     manualSave: Boolean,
     previewMode: Boolean,
     compactPreview: Boolean,
+    photoCards: Boolean,
+    priceForPreferences: Function,
+    priceCurrency: String,
   },
 
   data: () => ({
@@ -222,9 +298,32 @@ export default {
     preferences_valuation: {},
 
     busy_save: false,
+    extrasOpen: false,
   }),
 
   computed: {
+    separateLabels() {
+      return this.compactPreview || this.photoCards;
+    },
+    extraFieldsStart() {
+      if (!this.photoCards || !this.structure?.length) return -1;
+      // Only fold optional trailing fields. A merchant's interleaved field order is meaningful.
+      let start = this.structure.length;
+      while (start && (!this.structure[start - 1].type || this.structure[start - 1].type === "number")) start--;
+      return start > 0 && start < this.structure.length ? start : -1;
+    },
+    cardGroups() {
+      if (!this.photoCards || !this.preferences_valuation) return [];
+      return (this.structure || []).map((item) => this.cardGroup(item));
+    },
+    numberUnitPrices() {
+      if (!this.photoCards || !this.priceForPreferences || !this.priceCurrency) return [];
+      return (this.structure || []).map(item => {
+        if (item.type !== "number" || !item.pricing || !item.factor) return null;
+        const zero = this.priceWithChoice(item, 0), one = this.priceWithChoice(item, 1);
+        return Number.isFinite(zero) && Number.isFinite(one) ? one - zero : null;
+      });
+    },
     valuationProduct() {
       return this.product ?? this.$product;
     },
@@ -247,7 +346,16 @@ export default {
     selected_values() {
       if (!this.preferences_valuation) return [];
 
-      return Object.values(this.preferences_valuation);
+      if (this.valuationProduct?.type !== "PHYSICAL") return Object.values(this.preferences_valuation);
+      // Physical checkout compares named switch states and select values only.
+      return (this.structure || []).flatMap((row) => {
+        const value = this.preferences_valuation[row.name];
+        if (row.type === "select" && value != null && value !== "") return (Array.isArray(value) ? value : [value]).map(String);
+        if (row.type !== "switch") return [];
+        if ([true, 1, "1", "true"].includes(value)) return [row.name + "-TRUE"];
+        if ([false, 0, "0", "false"].includes(value)) return [row.name + "-FALSE"];
+        return [];
+      });
     },
 
     basket() {
@@ -287,6 +395,44 @@ export default {
   },
 
   methods: {
+    stepNumber(item, step) {
+      const current = Number(this.preferences_valuation[item.name] || 0);
+      if (Number.isFinite(current)) this.setChoice(item, Math.max(0, current + step));
+    },
+    priceWithChoice(item, value) {
+      return this.priceForPreferences?.({ ...this.preferences, valuation: { ...this.preferences_valuation, [item.name]: value } });
+    },
+    cardGroup(item) {
+      const isSwitch = item.type === "switch";
+      if (!isSwitch && (item.type !== "select" || item.multiple || !item.selects?.length || item.selects.length > 6)) return null;
+      const values = isSwitch ? [false, true] : this.filterSelects(item.selects, this.preferences_valuation[item.name]);
+      if (!values.length) return null;
+      const pictured = !isSwitch && values.some(value => getValuationChoiceImage(item, value));
+      if (!isSwitch && !pictured && !item.pricing) return null;
+
+      const before = item.pricing && this.priceCurrency ? this.priceWithChoice(item, null) : null;
+      const choices = values.map(value => {
+        const after = Number.isFinite(before) ? this.priceWithChoice(item, value) : null;
+        const side = String(value);
+        const condition = isSwitch ? item.name + (value ? "-TRUE" : "-FALSE") : value;
+        return {
+          value,
+          selected: isSwitch ? this.selected_values.includes(condition) : this.preferences_valuation[item.name] === value,
+          title: isSwitch ? item[side + "_title"] || this.$t(value ? "global.actions.yes" : "global.actions.no") : value,
+          description: isSwitch ? item[side + "_desc"] : null,
+          image: getValuationChoiceImage(item, value),
+          disabled: isSwitch && !this.checkAvailable(condition),
+          delta: !item.pricing ? 0 : Number.isFinite(after) ? after - before : null,
+        };
+      });
+      return choices.every(choice => choice.disabled) ? null : { pictured, choices };
+    },
+    setChoice(item, value) {
+      if (this.readonly || this.busy_save) return;
+      this.preferences_valuation[item.name] = value;
+      this.$emit("update:preferences", this.preferences);
+      this.debounceSavePreferences();
+    },
     selectItems(item) {
       const options = this.filterSelects(
         item.selects,
@@ -341,17 +487,11 @@ export default {
     checkAvailable(item) {
       if (!this.unavailable || !this.unavailable.length) return true;
 
-      return !this.unavailable.some((unval) => {
-        const arr = unval.split(":"); // Extract two side of keys.
-        //  console.log('split',arr,'item',item,'selected_values',this.selected_values,  arr.includes(item),this.selected_values.includes(arr[0]) || this.selected_values.includes(arr[1]))
-        // Item + previously selected items not be in constraints:
-        return (
-          //1. Item included in the split array
-          arr.includes(item) &&
-          //2. Selected items included in the split array
-          (this.selected_values.includes(arr[0]) ||
-            this.selected_values.includes(arr[1]))
-        );
+      return !this.unavailable.some((pair) => {
+        if (typeof pair !== "string") return false;
+        const [left, right] = pair.split(":");
+        return (String(item) === left && this.selected_values.includes(right)) ||
+          (String(item) === right && this.selected_values.includes(left));
       });
     },
 
@@ -504,7 +644,8 @@ export default {
   }
 }
 
-.s-product-section-valuation--compact-preview {
+.s-product-section-valuation--compact-preview,
+.s-product-section-valuation--photo-cards {
   max-width: none;
   padding: 0;
   border: 0;
@@ -535,5 +676,174 @@ export default {
       font-size: inherit;
     }
   }
+}
+
+.s-product-section-valuation--photo-cards {
+  container-type: inline-size;
+  --choice-border: rgba(var(--v-theme-on-surface), .15);
+  --choice-muted: rgba(var(--v-theme-on-surface), .68);
+  margin: 0;
+  color: inherit;
+  .s-product-section-valuation__field { margin-block-end: 17px; }
+  .s-product-section-valuation__label,
+  .valuation-choices legend {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 0;
+    margin-block-end: 8px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+  .s-product-section-valuation__label small, .valuation-choices legend small {
+    flex-shrink: 0;
+    color: var(--choice-muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .s-product-section-valuation__field--next-required .valuation-choices__grid {
+    outline: 1.5px solid rgb(var(--v-theme-primary));
+    outline-offset: 3px;
+  }
+  .valuation-more, .valuation-choices__clear {
+    font-family: inherit;
+    &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  }
+  .valuation-more {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    inline-size: 100%;
+    min-height: 44px;
+    padding-inline: 1px;
+    border-block-start: 1px solid var(--choice-border);
+    font-size: 13px;
+    text-align: start;
+    font-weight: 550;
+  }
+  .valuation-choices__clear {
+    padding-inline: 4px;
+    color: rgb(var(--v-theme-primary));
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .valuation-number__stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--choice-border);
+    border-radius: 8px;
+    button {
+      width: 38px;
+      min-height: 38px;
+      border-radius: 7px;
+      &:disabled { opacity: .44; }
+      &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); }
+    }
+    .s-product-section-valuation__input { width: 64px; min-width: 0; }
+    :deep(.v-field__input) { min-height: 38px; padding: 0; text-align: center; }
+  }
+  .valuation-number__rate {
+    display: block;
+    margin-block-start: 5px;
+    color: var(--choice-muted);
+    font-size: 12px;
+  }
+}
+.valuation-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  &__meta { display: flex; flex-shrink: 0; align-items: baseline; gap: 6px; }
+  &__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 94px), 1fr));
+    gap: 7px;
+    border-radius: 9px;
+    @container (min-width: 362px) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    &:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+    &:has(> :nth-child(2):last-child), &--switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    &--plain { grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); }
+  }
+}
+.valuation-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--choice-border);
+  border-radius: 9px;
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  cursor: pointer;
+  &:hover:not(:has(input:disabled)) { border-color: rgb(var(--v-theme-primary)); }
+  &:has(input:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+  input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  &--disabled { opacity: .58; cursor: default; }
+  &--selected {
+    border-color: rgb(var(--v-theme-primary));
+    box-shadow: inset 0 0 0 1px rgb(var(--v-theme-primary));
+    background: color-mix(in srgb, rgb(var(--v-theme-primary)) 6%, rgb(var(--v-theme-surface)));
+  }
+  &__radio {
+    position: absolute;
+    inset-inline-end: 7px;
+    inset-block-start: 7px;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    border: 1px solid var(--choice-muted);
+    border-radius: 50%;
+    background: rgb(var(--v-theme-surface));
+  }
+  &--selected &__radio {
+    border: 4px solid rgb(var(--v-theme-surface));
+    outline: 1px solid rgb(var(--v-theme-primary));
+    background: rgb(var(--v-theme-primary));
+  }
+  &__media {
+    display: block;
+    overflow: hidden;
+    width: 100%;
+    aspect-ratio: 1.42;
+    background: rgba(var(--v-theme-on-surface), .045);
+    img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    img[hidden] { display: none; }
+  }
+  &__body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 8px 9px;
+    overflow-wrap: anywhere;
+    text-align: start;
+    strong { font-size: 13px; font-weight: 600; line-height: 1.45; }
+  }
+  &__detail, &__price { color: var(--choice-muted); font-size: 12px; line-height: 1.4; }
+  &__price { font-variant-numeric: tabular-nums; }
+}
+.valuation-choices__grid--switch .valuation-choice,
+.valuation-choices__grid--plain .valuation-choice {
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  min-height: 51px;
+  padding: 8px 9px;
+  .valuation-choice__body { flex: 1; padding: 0; }
+  .valuation-choice__media { flex: 0 0 33px; width: 33px; height: 33px; border-radius: 6px; }
+  .valuation-choice__radio { position: static; }
+}
+@container (max-width: 330px) {
+  .valuation-choices__grid.valuation-choices__grid--switch { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer:coarse) {
+  .s-product-section-valuation--photo-cards .valuation-choices__clear { min-height: 44px; }
+  .s-product-section-valuation--photo-cards .valuation-number__stepper button { width: 44px; min-height: 44px; }
 }
 </style>

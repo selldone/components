@@ -2,8 +2,13 @@ const WEEKDAYS = [
   "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 ];
 
+export function getServiceQuantityLimit(product, offer, remaining) {
+  return Math.floor(Math.min(product.quantity, offer?.quantity ?? Infinity,
+    product.limit_max || Infinity, remaining ?? Infinity));
+}
+
 export function getServiceTimezone(outputs) {
-  if (typeof outputs?.timezone !== "string" || !outputs.timezone) return null;
+  if (typeof outputs?.timezone !== "string" || !outputs.timezone || /^[+-]/.test(outputs.timezone)) return null;
   try {
     new Intl.DateTimeFormat("en", { timeZone: outputs.timezone }).format();
     return outputs.timezone;

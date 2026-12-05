@@ -42,25 +42,25 @@
       <div
         v-for="(task, i) in items_show"
         :key="val(task) && isString(val(task)) ? val(task) : i"
-        :class="{
+        :class="[itemClass, {
           'bg-dark': dark && !backgroundColor,
           'bg-white': !dark && !backgroundColor,
           'disabled pen': task.disabled,
           pen: !accessible && !clearable && forceShowAll && localModelValue === val(task),
-        }"
+        }]"
         :role="accessible ? forceShowAll ? 'radio' : 'button' : undefined"
         :aria-checked="accessible && forceShowAll ? localModelValue === val(task) : undefined"
         :aria-disabled="accessible ? disabled || readonly || loading || !!task.disabled : undefined"
         :tabindex="accessible ? disabled || readonly || loading || task.disabled ? -1 : !forceShowAll || task === tabStopItem ? 0 : -1 : undefined"
         :style="{ backgroundColor: backgroundColor }"
-        class="p-2 pp row-hover usn"
+        class="p-2 pp usn"
         @click="onClickItem(task)"
         @keydown="onKeydown($event, task)"
       >
         <div class="d-flex align-center mnh">
           <div
             :class="{ 'avatar-gradient': val(task) === localModelValue }"
-            class="me-2 -thin -gray flex-grow-0"
+            class="s--smart-select__marker me-2 -thin -gray flex-grow-0"
           >
             <v-sheet
               v-if="val(task) === localModelValue"
@@ -85,15 +85,17 @@
           </div>
           <div class="flex-grow-1">
             <slot :item="task" name="prepend-title"></slot>
-            <b
-              v-html="
-                !itemText
-                  ? task
-                  : isOptionFunction(itemText)
-                    ? itemText(task)
-                    : $t(task[itemText])
-              "
-            > </b>
+            <slot :item="task" name="title">
+              <b
+                v-html="
+                  !itemText
+                    ? task
+                    : isOptionFunction(itemText)
+                      ? itemText(task)
+                      : $t(task[itemText])
+                "
+              ></b>
+            </slot>
             <slot :item="task" name="append-title"></slot>
             <div v-if="itemDescription" class="op-0-7 small">
               {{
@@ -152,6 +154,7 @@ export default {
     itemDescription: {},
     itemIcon: {},
     itemImage: {},
+    itemClass: { type: String, default: "row-hover" },
     label: {},
     hint: {},
     forceShowAll: { default: false, type: Boolean },

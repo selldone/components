@@ -18,6 +18,7 @@
       disabled: busy_delete,
       'b-product-extra-pricing-row': modern,
       'b-product-extra-pricing-row--workspace': workspaceMode,
+      'b-product-extra-pricing-row--quantity-list': comparison,
     }"
     class="text-start"
   >
@@ -31,11 +32,35 @@
         >circle
       </v-icon>
       <component :is="modern ? 'span' : 'b'">{{
-        numeralFormat(extraPricing.min, workspaceMode ? "0,0" : "0.[00]a")
+        comparison ? $n(Number(extraPricing.min)) + '+' : numeralFormat(extraPricing.min, workspaceMode ? "0,0" : "0.[00]a")
       }}</component>
+      <small v-if="comparison?.warning" class="b-product-extra-pricing-row__caution">
+        <v-icon size="14" color="warning" aria-hidden="true">warning_amber</v-icon>
+        {{ $t(comparison.warning) }}
+      </small>
     </td>
 
-    <td>
+    <td v-if="comparison">
+      <span class="b-product-extra-pricing-row__caption">{{ $t('add_product.pricing.workspace.tier_unit_price') }}</span>
+      <u-price :amount="extraPricing.price" :currency="currency" />
+    </td>
+    <td v-if="comparison">
+      <span class="b-product-extra-pricing-row__caption">{{ $t('add_product.pricing.discount_input') }}</span>
+      <u-price v-if="Number(extraPricing.discount)" :amount="extraPricing.discount" :currency="currency" />
+      <span v-else>—</span>
+      <small v-if="Number(extraPricing.discount) && (extraPricing.dis_start || extraPricing.dis_end)" class="b-product-extra-pricing-row__caution">
+        {{ $t('add_product.pricing.workspace.tier_date_restricted') }}
+      </small>
+    </td>
+    <td v-if="comparison" class="b-product-extra-pricing-row__effective">
+      <span class="b-product-extra-pricing-row__caption">{{ $t('add_product.pricing.workspace.after_discount') }}</span>
+      <u-price v-if="comparison.amount !== null" :amount="comparison.amount" :currency="currency" />
+      <span v-else>—</span>
+      <span v-if="comparison.width > 0" class="b-product-extra-pricing-row__track" aria-hidden="true">
+        <span :style="{ inlineSize: comparison.width + '%' }" />
+      </span>
+    </td>
+    <td v-if="!comparison">
       <span
         v-if="modern"
         class="b-product-extra-pricing-row__caption sd-modern-list-header"
@@ -56,7 +81,7 @@
       <span v-if="price_label" class="ms-2">{{ price_label }}</span>
     </td>
 
-    <td>
+    <td v-if="!comparison">
       <span
         v-if="modern"
         class="b-product-extra-pricing-row__caption sd-modern-list-header"
@@ -164,7 +189,7 @@
     </td>
   </tr>
   <tr
-    v-if="error_msg"
+    v-if="!comparison && error_msg"
     :class="{ 'b-product-extra-pricing-row--message': modern }"
   >
     <td class="small" colspan="4">
@@ -241,6 +266,7 @@ export default {
     modern: { type: Boolean, default: false },
     workspace: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
+    comparison: Object,
     shop: {
       required: true,
       type: Object,
@@ -523,18 +549,18 @@ export default {
   }
 
   @media (max-width: 600px) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    padding-block: 12px;
-    border-block-start: 1px solid var(--sd-modern-border);
-    > td {
-      display: block;
-      padding: 0 !important;
-      border: 0;
-    }
-    &__caption {
-      display: block;
+    &:not(.b-product-extra-pricing-row--quantity-list) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding-block: 12px;
+      border-block-start: 1px solid var(--sd-modern-border);
+      > td {
+        display: block;
+        padding: 0 !important;
+        border: 0;
+      }
+      .b-product-extra-pricing-row__caption { display: block; }
     }
   }
   @media (max-width: 799px), (pointer: coarse) {
@@ -577,25 +603,57 @@ export default {
     padding: 14px 8px !important;
   }
   @media (max-width: 600px) {
-    grid-template-columns: minmax(0, 1fr) 96px;
-    gap: 10px 15px;
-    padding-block: 16px;
-    > td {
-      padding: 0 !important;
+    &:not(.b-product-extra-pricing-row--quantity-list) {
+      grid-template-columns: minmax(0, 1fr) 96px;
+      gap: 10px 15px;
+      padding-block: 16px;
+      > td { padding: 0 !important; }
+      > td:nth-child(2) { grid-row: 2; grid-column: 1; }
+      > td:nth-child(3) { grid-row: 2; grid-column: 2; text-align: end; }
+      > td:last-child { grid-row: 1; grid-column: 2; }
     }
-    > td:nth-child(2) {
-      grid-row: 2;
-      grid-column: 1;
+  }
+}
+.b-product-extra-pricing-row--quantity-list {
+  > td {
+    border-block-start: 1px solid var(--sd-modern-border);
+    padding: 9px 10px !important;
+  }
+  > td:first-child { font-weight: 600; }
+  .b-product-extra-pricing-row__caution {
+    display: block;
+    margin-block-start: 2px;
+    color: var(--sd-modern-muted);
+    font-weight: 400;
+    font-size: 11px;
+  }
+  .b-product-extra-pricing-row__effective :deep(.u--price) { font-weight: 600; }
+  .b-product-extra-pricing-row__track {
+    display: block;
+    inline-size: min(100%, 74px);
+    block-size: 3px;
+    margin-block-start: 5px;
+    border-radius: 2px;
+    background: rgba(var(--v-theme-primary), .10);
+    > span {
+      display: block;
+      block-size: 100%;
+      border-radius: inherit;
+      background: rgba(var(--v-theme-primary), .6);
     }
-    > td:nth-child(3) {
-      grid-row: 2;
-      grid-column: 2;
-      text-align: end;
-    }
-    > td:last-child {
-      grid-row: 1;
-      grid-column: 2;
-    }
+  }
+}
+@container product-extra-pricing-list (max-width: 520px) {
+  .b-product-extra-pricing-row--quantity-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: 8px;
+    align-items: center;
+    padding-block: 10px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    > td { display: block; grid-column: auto; grid-row: auto; padding: 0 !important; border: 0; text-align: start; }
+    > td:last-child { grid-column: 3; grid-row: 1 / span 2; }
+    .b-product-extra-pricing-row__caption { display: block; color: var(--sd-modern-muted); font-weight: 400; }
   }
 }
 </style>

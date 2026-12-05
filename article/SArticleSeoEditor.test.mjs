@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import test from "node:test";
+import { JSDOM } from "jsdom";
 import { parse, compileScript, compileTemplate, compileStyle } from "@vue/compiler-sfc";
 import * as Vue from "vue";
 import { renderToString } from "@vue/server-renderer";
@@ -25,18 +26,25 @@ const transpile = (source) => ts.transpileModule(source, {
 }).outputText;
 const passthrough = { render() { return Vue.h("div", this.$attrs, this.$slots.default?.()); } };
 const score = { props: ["value"], render() { return Vue.h("i", { "data-score": this.value }); } };
-const scriptExports = {}, templateExports = {};
+const scriptExports = {}, templateExports = {}, urlExports = {};
+vm.runInNewContext(transpile(readFileSync(new URL("../../core-js/helper/url/ShopURLs.ts", import.meta.url), "utf8")), {
+  exports: urlExports, require: () => ({}),
+});
 vm.runInNewContext(transpile(descriptor.script.content), {
   exports: scriptExports,
-  require: (name) => ({ default: name.includes("UProgressScore") ? score : passthrough }),
+  require(name) {
+    if (name === "vue") return Vue;
+    if (name.startsWith("@selldone/core-js/helper")) return urlExports;
+    return { default: name.includes("UProgressScore") ? score : passthrough };
+  },
 });
 vm.runInNewContext(transpile(template.code), { exports: templateExports, require: () => Vue });
 const component = scriptExports.default;
 const plain = (value) => JSON.parse(JSON.stringify(value));
-function fixture({ workspace = false, productWorkspace = false, disabled = false, image = "/article/cover.jpg", images = [] } = {}) {
+function fixture({ workspace = false, productWorkspace = false, productPreview = null, disabled = false, image = "/article/cover.jpg", images = [] } = {}) {
   const events = [], scores = [], controls = [];
   const state = {
-    ...component.data(), workspace, productWorkspace, disabled, images,
+    ...component.data(), workspace, productWorkspace, productPreview, disabled, images,
     article: { title: "Article title", description: "Saved summary", slug: "saved-slug", page_title: "Saved page title", image },
     $emit: (...args) => events.push(args),
     $nextTick(callback) { callback.call(this); },
@@ -49,7 +57,8 @@ function fixture({ workspace = false, productWorkspace = false, disabled = false
 async function render(f) {
   const data = Object.fromEntries(Object.keys(component.data()).map((key) => [key, f.state[key]]));
   const app = Vue.createSSRApp({ ...component, data: () => data, render: templateExports.render }, {
-    workspace: f.state.workspace, productWorkspace: f.state.productWorkspace, disabled: f.state.disabled, article: f.state.article, images: f.state.images,
+    workspace: f.state.workspace, productWorkspace: f.state.productWorkspace, productPreview: f.state.productPreview,
+    disabled: f.state.disabled, article: f.state.article, images: f.state.images,
     onChange: () => f.events.push(["change"]),
   });
   app.config.globalProperties.$t = (key) => key;
@@ -125,6 +134,32 @@ test("Product metadata explains product URL and title semantics while Blog retai
   assert.match(blogHtml, /global.article.workspace.page_title_hint/);
   assert.equal(blog.controls[1].placeholder, "Article title");
   assert.equal(component.props.productWorkspace.default, false);
+  assert.doesNotMatch(html + blogHtml, /s--article-seo-editor__search-preview/);
+});
+
+test("Product search preview displays the metadata draft and falls back to the product name", async () => {
+  const f = fixture({ workspace: true, productWorkspace: true, productPreview: {
+    title: "Storefront product", productId: 31,
+    shop: { title: "Fixture store", domain: "https://shop.example" },
+  } });
+  f.state.refresh();
+  const preview = async () => new JSDOM(await render(f)).window.document.querySelector(".s--article-seo-editor__search-preview");
+  const result = (element, field) => element.querySelector(`.s--article-seo-editor__result-${field}`).textContent.trim();
+  const saved = await preview();
+  assert.equal(result(saved, "title"), "Saved page title");
+  assert.match(result(saved, "url"), /shop\.example.*saved-slug/);
+  assert.equal(result(saved, "description"), "Saved summary");
+
+  const [slug, title, description] = f.controls;
+  slug.update("draft-slug");
+  title.update("");
+  description.update("Draft description <b>shown as text</b>");
+  f.state.refresh();
+  const draft = await preview();
+  assert.equal(result(draft, "title"), "Storefront product");
+  assert.match(result(draft, "url"), /shop\.example.*draft-slug/);
+  assert.equal(result(draft, "description"), "Draft description <b>shown as text</b>");
+  assert.deepEqual(plain(f.events), [["change"], ["change"], ["change"]]);
 });
 
 test("workspace model updates change the article draft immediately without blur or a save request", async () => {

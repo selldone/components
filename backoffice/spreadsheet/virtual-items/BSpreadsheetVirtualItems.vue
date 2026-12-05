@@ -13,29 +13,39 @@
   -->
 
 <template>
-  <div :aria-busy="converting_file">
-    <v-file-input
-      v-if="!converted_file"
-      v-model="input_files"
-      :disabled="!canSelectFile"
-      accept=".csv,.xls,.xlsx"
-      prepend-icon=""
-      hide-details
-      label="Select virtual items .csv / .xls / .xlsx file"
-      show-size
-      variant="solo"
-      @update:model-value="selectFile"
-      class="mb-6"
-    >
-      <template v-slot:prepend-inner>
-        <img
-          class="me-3"
-          height="24"
-          src="../../../assets/file/excel.svg"
-          width="24"
-        />
-      </template>
-    </v-file-input>
+  <div :class="{ 'b-spreadsheet-virtual-items--modern': modern }" :aria-busy="converting_file">
+    <div :class="{ 'b-spreadsheet-virtual-items__picker': modern }">
+      <div v-if="modern" class="b-spreadsheet-virtual-items__description">
+        <v-icon size="22" aria-hidden="true">upload_file</v-icon>
+        <div>
+          <strong>{{ $t('add_virtual_item.modern.file_title') }}</strong>
+          <p>{{ $t('add_virtual_item.modern.file_formats') }}</p>
+        </div>
+      </div>
+      <v-file-input
+        v-if="modern || !converted_file"
+        v-model="input_files"
+        :class="modern ? 'b-spreadsheet-virtual-items__input' : 'mb-6'"
+        :disabled="!canSelectFile"
+        :density="modern ? 'compact' : undefined"
+        accept=".csv,.xls,.xlsx"
+        prepend-icon=""
+        hide-details
+        :label="modern ? $t('importer.product_workspace.select_file') : 'Select virtual items .csv / .xls / .xlsx file'"
+        show-size
+        :variant="modern ? 'outlined' : 'solo'"
+        @update:model-value="selectFile"
+      >
+        <template v-if="!modern" v-slot:prepend-inner>
+          <img
+            class="me-3"
+            height="24"
+            src="../../../assets/file/excel.svg"
+            width="24"
+          />
+        </template>
+      </v-file-input>
+    </div>
 
     <b-spreadsheet-conversion-progress
 
@@ -51,6 +61,7 @@
       :cols="cols"
       :headers="headers"
       :items="items"
+      :modern="modern"
       :styler="styler"
     ></b-spreadsheet>
   </div>
@@ -72,6 +83,7 @@ export default {
     BSpreadsheet,
   },
   props: {
+    modern: Boolean,
     canSelectFile: {
       type: Boolean,
       default: true,
@@ -256,3 +268,45 @@ export default {
   },
 };
 </script>
+
+<style lang="scss" scoped>
+.b-spreadsheet-virtual-items--modern {
+  min-width: 0;
+
+  .b-spreadsheet-virtual-items__picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 13px;
+    border: 1px dashed rgba(var(--v-theme-on-surface), 0.26);
+    border-radius: 10px;
+  }
+
+  .b-spreadsheet-virtual-items__description {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    .v-icon,
+    p {
+      color: var(--sd-modern-muted);
+    }
+
+    strong {
+      font-weight: 600;
+    }
+
+    p {
+      margin: 0;
+      font-size: var(--sd-modern-font-small);
+    }
+  }
+
+  .b-spreadsheet-virtual-items__input {
+    flex: 1 1 180px;
+    min-width: 0;
+    --v-input-control-height: 44px;
+  }
+}
+</style>

@@ -1,18 +1,5 @@
 <template>
   <section class="b-product-file-uploader text-start">
-    <header class="b-product-file-uploader__header">
-      <div>
-        <v-icon size="19" aria-hidden="true">cloud_upload</v-icon>
-        <h2>{{ $t("product_file.modern.upload_title") }}</h2>
-      </div>
-      <v-btn
-        v-if="completedCount"
-        class="sd-modern-button sd-modern-button--small b-product-file-uploader__clear"
-        variant="text"
-        @click="queue.clearCompleted()"
-        >{{ $t("product_file.modern.uploader.clear_completed") }}</v-btn
-      >
-    </header>
     <div
       class="b-product-file-uploader__drop"
       :class="{
@@ -24,14 +11,20 @@
       @dragover.prevent
       @drop.prevent="dropFiles"
     >
-      <div>
-        <strong>{{ $t("product_file.modern.drop_title") }}</strong>
-        <p>{{ $t("product_file.modern.drop_hint") }}</p>
+      <span class="b-product-file-uploader__drop-icon" aria-hidden="true">
+        <v-icon size="23">cloud_upload</v-icon>
+      </span>
+      <div class="b-product-file-uploader__drop-copy">
+        <h2>{{ $t("product_file.modern.upload_title") }}</h2>
+        <p>
+          {{ $t("product_file.modern.drop_title") }}.
+          {{ $t("product_file.modern.drop_hint") }}
+        </p>
       </div>
       <v-btn
-        class="sd-modern-button sd-modern-button--primary"
+        class="sd-modern-button sd-modern-button--primary b-product-file-uploader__select"
         color="primary"
-        variant="elevated"
+        variant="flat"
         prepend-icon="add"
         :disabled="disabled"
         @click="selectFiles"
@@ -66,17 +59,26 @@
       <div ref="contentBody" class="b-product-file-uploader__content-body">
         <template v-if="rows.length">
           <div class="b-product-file-uploader__queue-heading">
-            <span>{{
-              $t(
-                activeCount
-                  ? "product_file.modern.uploader.active_summary"
-                  : "product_file.modern.uploader.total_files",
-                { count: activeCount || rows.length },
-              )
-            }}</span>
-            <span v-if="completedCount">{{
-              $t("product_file.modern.uploader.completed_title")
-            }}</span>
+            <div class="b-product-file-uploader__queue-summary">
+              <span>{{
+                $t(
+                  activeCount
+                    ? "product_file.modern.uploader.active_summary"
+                    : "product_file.modern.uploader.total_files",
+                  { count: activeCount || rows.length },
+                )
+              }}</span>
+              <span v-if="completedCount">{{
+                $t("product_file.modern.uploader.completed_title")
+              }}</span>
+            </div>
+            <v-btn
+              v-if="completedCount"
+              class="sd-modern-button sd-modern-button--small b-product-file-uploader__clear"
+              variant="text"
+              @click="queue.clearCompleted()"
+              >{{ $t("product_file.modern.uploader.clear_completed") }}</v-btn
+            >
           </div>
           <transition-group
             tag="ul"
@@ -494,52 +496,6 @@
             {{ $t("product_file.modern.uploader.keep_page_open") }}
           </p>
         </template>
-        <figure
-          v-else
-          class="sd-modern-illustration b-product-file-uploader__empty"
-        >
-          <div class="b-product-file-uploader__empty-stage" aria-hidden="true">
-            <svg viewBox="0 0 160 68" width="160" height="68" focusable="false">
-              <path
-                class="b-product-file-uploader__empty-route"
-                d="M 47 35 C 64 35 62 35 78 35"
-              />
-              <svg
-                class="sd-modern-illustration__icon b-product-file-uploader__empty-file"
-                x="22"
-                y="20"
-                width="30"
-                height="30"
-                viewBox="0 0 24 24"
-                focusable="false"
-              >
-                <path
-                  d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"
-                />
-                <path d="M14 3v5h5M8 13h8M8 17h5" />
-              </svg>
-              <svg
-                class="sd-modern-illustration__icon b-product-file-uploader__empty-tray"
-                x="83"
-                y="15"
-                width="42"
-                height="42"
-                viewBox="0 0 24 24"
-                focusable="false"
-              >
-                <path
-                  d="M4 9h16l2 9v2H2v-2ZM2 17h6l2 3h4l2-3h6M12 4v8m-3-3 3 3 3-3"
-                />
-              </svg>
-            </svg>
-          </div>
-          <figcaption>
-            <strong>{{
-              $t("product_file.modern.uploader.queue_empty")
-            }}</strong>
-            <p>{{ $t("product_file.modern.uploader.queue_empty_hint") }}</p>
-          </figcaption>
-        </figure>
       </div>
     </div>
   </section>
@@ -881,105 +837,57 @@ export default {
     flex: 1;
     min-width: 0;
   }
-  &__empty {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    flex: 1;
-    min-height: 140px;
-    margin: 0;
-    padding: 16px 8px;
-    text-align: center;
-  }
-  &__empty-stage {
-    pointer-events: none;
-    color: var(--sd-modern-muted);
-    opacity: 0.55;
-  }
-  &__empty-stage > svg {
-    display: block;
-    width: 160px;
-    max-width: 100%;
-    height: 68px;
-  }
-  &__empty-route {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1;
-    stroke-dasharray: 2 5;
-    stroke-linecap: round;
-  }
-  &__empty-file {
-    animation: file-queue-ready 2.4s ease-out both;
-    transform-origin: center;
-  }
-  &__empty-tray {
-    color: rgb(var(--sd-modern-illustration-accent-rgb));
-  }
-  &__empty strong {
-    display: block;
-    font-size: 13px;
-    line-height: 21px;
-    font-weight: 500;
-  }
-  &__empty p {
-    margin: 4px 0 0;
-    color: var(--sd-modern-muted);
-    font-size: 12px;
-    line-height: 19px;
-  }
-  &__header,
-  &__header > div {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-  }
-  &__header {
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  h2 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 500;
-    line-height: 24px;
-  }
   &__drop {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     align-items: center;
-    justify-content: space-between;
-    min-height: 88px;
-    margin-block-start: 16px;
-    padding: 16px;
-    border: 1px dashed var(--sd-modern-border);
-    border-radius: 14px;
+    padding: 14px;
+    border: 1px dashed color-mix(in srgb, var(--sd-modern-muted) 46%, transparent);
+    border-radius: 12px;
     background: var(--sd-modern-inset);
   }
   &__drop--over {
     border-color: rgb(var(--v-theme-primary));
+    background: color-mix(in srgb, rgb(var(--v-theme-primary)) 6%, var(--sd-modern-inset));
   }
   &__drop--disabled {
     opacity: 0.65;
   }
-  &__drop > div {
-    min-width: 0;
+  &__drop-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 42px;
+    inline-size: 42px;
+    block-size: 42px;
+    border-radius: 10px;
+    color: rgb(var(--v-theme-primary));
+    background: rgba(var(--v-theme-primary), 0.1);
   }
-  &__drop strong {
+  &__drop-copy {
+    flex: 1;
+    min-inline-size: 0;
+
+    h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 22px;
+    }
+
+    p {
+      margin: 0;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 19px;
+    }
+  }
+  &__select.v-btn {
+    flex: none;
+    min-block-size: 40px;
+    block-size: auto;
+    padding-inline: 14px;
     font-size: 13px;
-    font-weight: 500;
-    line-height: 21px;
-  }
-  &__drop p {
-    margin: 3px 0 0;
-    color: var(--sd-modern-muted);
-    font-size: 12px;
-    line-height: 19px;
-  }
-  &__drop .v-btn {
-    flex-shrink: 0;
+    font-weight: 600;
   }
   &__limit {
     margin: 8px 0 0;
@@ -995,10 +903,15 @@ export default {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  &__queue-heading {
+  &__queue-heading,
+  &__queue-summary {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 10px;
+  }
+  &__queue-heading {
+    justify-content: space-between;
     margin-block: 16px 6px;
     color: var(--sd-modern-muted);
     font-size: 11px;
@@ -1274,6 +1187,7 @@ export default {
   transform: translateY(5px);
 }
 .smart-invert .b-product-file-uploader__trace :is(polyline, circle),
+.smart-invert .b-product-file-uploader__drop-icon,
 .smart-invert .b-product-file-uploader__progress > span,
 .smart-invert .b-product-file-uploader__history-series,
 .smart-invert .b-product-file-uploader__history-color,
@@ -1289,38 +1203,11 @@ export default {
     transform: translateX(100%);
   }
 }
-@keyframes file-queue-ready {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-@media (max-width: 600px) {
-  .b-product-file-uploader {
-    &__drop {
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    &__icon {
-      width: 24px;
-      height: 28px;
-    }
-    &__trace {
-      width: 96px;
-      max-width: 100%;
-    }
-    &__meta {
-      font-size: 12px;
-      line-height: 19px;
-    }
-  }
-}
 @container product-file-uploader (max-width: 600px) {
   .b-product-file-uploader {
+    &__select.v-btn {
+      min-block-size: 44px;
+    }
     &__icon {
       width: 24px;
       height: 28px;
@@ -1351,15 +1238,13 @@ export default {
     }
   }
 }
-@media (max-width: 440px) {
+@container product-file-uploader (max-width: 415px) {
   .b-product-file-uploader {
-    &__header {
-      flex-wrap: nowrap;
-      gap: 8px;
+    &__drop {
+      flex-wrap: wrap;
     }
-    &__header > div {
-      min-width: 0;
-      gap: 7px;
+    &__select.v-btn {
+      inline-size: 100%;
     }
     &__clear.v-btn {
       flex-shrink: 0;
@@ -1367,9 +1252,6 @@ export default {
       padding-inline: 8px;
       font-size: 11px;
       line-height: 18px;
-    }
-    &__trace {
-      display: none;
     }
     // Keep the native previous/current/next controls together in narrow cards.
     &__footer :deep(.v-pagination__item:not(.v-pagination__item--is-active)) {
@@ -1380,14 +1262,14 @@ export default {
     }
   }
 }
+@media (pointer: coarse) {
+  .b-product-file-uploader__select.v-btn {
+    min-block-size: 44px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .b-product-file-uploader__progress--active > span::after {
     animation: none;
-  }
-  .b-product-file-uploader__empty-file {
-    animation: none;
-    opacity: 1;
-    transform: none;
   }
   .product-upload-row-enter-active,
   .product-upload-row-leave-active,

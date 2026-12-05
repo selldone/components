@@ -23,21 +23,25 @@
       :color="modern ? 'primary' : busy_request ? '#673AB7' : 'green'"
     ></u-loading-progress>
 
-    <header v-if="modern" class="sd-modern-header b-product-files__header">
-      <div class="sd-modern-title">
-        <v-icon aria-hidden="true" size="26">file_copy</v-icon>
-        <div>
-          <h1 class="sd-modern-title-text">
-            {{ $t("product_file.modern.title") }}
-          </h1>
-          <p class="sd-modern-subtitle">
-            {{ $t("product_file.modern.subtitle") }}
-          </p>
-        </div>
+    <component
+      v-if="modern && pageHeader"
+      :is="pageHeader"
+      :title="$t('product_file.modern.title')"
+      :subtitle="$t('product_file.modern.subtitle')"
+      icon="file_copy"
+    />
+    <header v-else-if="modern" class="sd-modern-header b-product-files__header">
+      <div>
+        <h1 class="sd-modern-title-text">
+          {{ $t("product_file.modern.title") }}
+        </h1>
+        <p class="sd-modern-subtitle">
+          {{ $t("product_file.modern.subtitle") }}
+        </p>
       </div>
     </header>
 
-    <div :class="{ 'b-product-files__tools': modern }">
+    <div :class="{ 'b-product-files__layout': modern }">
       <!-- ████████████████████ Upload ████████████████████ -->
       <section
         :class="
@@ -166,15 +170,730 @@
       </section>
       <!-- ████████████████████ Usage ████████████████████ -->
 
+      <section v-if="!modern && !IS_VENDOR_PANEL" class="widget-box mb-5">
+        <u-widget-header
+          :title="$t('global.commons.usage')"
+          icon="data_usage"
+        ></u-widget-header>
+        <v-list-subheader></v-list-subheader>
+
+        <v-row align="center" no-gutters>
+          <v-col cols="12" sm="6">
+            <u-chart-radial-bar
+              :colors="[
+                usage_percent > 80
+                  ? '#D32F2F'
+                  : usage_percent > 60
+                    ? '#FFA000'
+                    : '#3F51B5',
+              ]"
+              :labels="[$t('global.commons.capacity')]"
+              :series="[usage_percent]"
+              :to-colors="[
+                usage_percent > 80
+                  ? '#FF5722'
+                  : usage_percent > 60
+                    ? '#FFEB3B'
+                    : '#1976D2',
+              ]"
+              height="168"
+            >
+            </u-chart-radial-bar>
+          </v-col>
+          <v-col class="text-subtitle-2 max-w-300" cols="12" sm="6">
+            <u-text-value-box
+              :label="$t('global.commons.capacity')"
+              :value="numeralFormat(max_total_files_bytes, '0 ib')"
+              icon="storage"
+            ></u-text-value-box>
+            <u-text-value-box
+              :label="$t('global.commons.usage')"
+              :value="numeralFormat(used_bytes, '0.[00] ib')"
+              icon="donut_small"
+            ></u-text-value-box>
+            <u-text-value-box
+              :label="$t('global.commons.file_max_size')"
+              :value="numeralFormat(max_file_size_bytes, '0 ib')"
+              icon="insert_page_break"
+            ></u-text-value-box>
+            <u-text-value-box
+              icon="snippet_folder"
+              :label="$t('product_file.file_count_limit')"
+            >
+              <template v-slot:value>
+                <b class="text-green">{{ files.length }}</b> / 20
+              </template>
+            </u-text-value-box>
+          </v-col>
+        </v-row>
+      </section>
+      <!-- ████████████████████ Files List ████████████████████ -->
+
       <section
-        v-if="!IS_VENDOR_PANEL"
         :class="
-          modern
-            ? 'sd-modern-widget b-product-files__storage'
-            : 'widget-box mb-5'
+          modern ? 'sd-modern-widget b-product-files__library' : 'widget-box mb-5'
         "
       >
-        <template v-if="modern">
+        <div
+          v-if="modern"
+          class="sd-modern-list-toolbar b-product-files__list-title"
+        >
+          <div class="b-product-files__section-title">
+            <v-icon size="19" aria-hidden="true">folder_open</v-icon>
+            <h2>{{ $t("global.commons.files_list") }}</h2>
+            <span class="b-product-files__count">{{ files.length }}</span>
+          </div>
+          <div class="b-product-files__list-actions">
+            <template v-if="files.length">
+              <label class="b-product-files__sort-select">
+                <v-icon size="16" aria-hidden="true">swap_vert</v-icon>
+                <select
+                  :value="file_sort_key"
+                  :aria-label="$t('product_file.modern.sort_by')"
+                  @change="setFileSort($event.target.value)"
+                >
+                  <option value="">
+                    {{ $t("product_file.modern.manual_order") }}
+                  </option>
+                  <option
+                    v-for="column in file_sort_columns"
+                    :key="column.key"
+                    :value="column.key"
+                  >
+                    {{ column.title }}
+                  </option>
+                </select>
+              </label>
+              <v-tooltip
+                v-if="file_sort_key"
+                :text="
+                  $t(
+                    file_sort_desc
+                      ? 'product_file.modern.ascending'
+                      : 'product_file.modern.descending',
+                  )
+                "
+                location="top"
+                content-class="sd-modern-tooltip"
+              >
+                <template #activator="{ props }">
+                  <v-btn
+                    v-bind="props"
+                    class="sd-modern-icon-button"
+                    icon
+                    variant="text"
+                    :aria-label="
+                      $t(
+                        file_sort_desc
+                          ? 'product_file.modern.ascending'
+                          : 'product_file.modern.descending',
+                      )
+                    "
+                    @click="file_sort_desc = !file_sort_desc"
+                    ><v-icon aria-hidden="true">{{
+                      file_sort_desc ? "arrow_upward" : "arrow_downward"
+                    }}</v-icon></v-btn
+                  >
+                </template>
+              </v-tooltip>
+            </template>
+            <v-tooltip
+              :text="$t('global.actions.refresh')"
+              location="top"
+              content-class="sd-modern-tooltip"
+              ><template #activator="{ props }"
+                ><v-btn
+                  v-bind="props"
+                  class="sd-modern-icon-button"
+                  icon
+                  variant="text"
+                  :disabled="file_busy"
+                  :aria-label="$t('global.actions.refresh')"
+                  @click="fetchFiles()"
+                  ><v-icon>refresh</v-icon></v-btn
+                ></template
+              ></v-tooltip
+            >
+          </div>
+        </div>
+        <u-widget-header
+          v-else
+          :add-caption="$t('global.actions.refresh')"
+          :add-loading="busy_fetch"
+          :title="$t('global.commons.files_list')"
+          add-icon="refresh"
+          add-text
+          icon="folder"
+          @click:add="fetchFiles()"
+        ></u-widget-header>
+        <v-list-subheader v-if="!modern">
+          <div>
+            <v-icon class="me-1">open_with</v-icon>
+            {{ $t("product_file.drag_sort_msg") }}
+          </div>
+        </v-list-subheader>
+
+        <!-- File product type > sample/paid items -->
+        <div v-if="modern && !content" class="b-product-files__access-guide">
+          <div>
+            <v-icon size="15" aria-hidden="true">lock_outline</v-icon>
+            <p>
+              <strong>{{ $t("product_file.modern.paid") }}</strong
+              ><span>{{ $t("product_file.modern.paid_help") }}</span>
+            </p>
+          </div>
+          <div>
+            <v-icon size="15" aria-hidden="true">task</v-icon>
+            <p>
+              <strong>{{ $t("product_file.modern.free_sample") }}</strong
+              ><span>{{
+                $t("product_file.modern.sample_help", { size: "50 MiB" })
+              }}</span>
+            </p>
+          </div>
+        </div>
+        <template v-if="!modern && !content">
+          <v-list-subheader>
+            <div>
+              <v-chip class="me-1" color="#673AB7" label size="small">
+                <v-icon size="small" start>diamond</v-icon>
+                {{ $t("global.commons.paid") }}
+              </v-chip>
+              {{ $t("product_file.paid_mode_msg") }}
+            </div>
+          </v-list-subheader>
+          <v-list-subheader>
+            <div>
+              <v-chip class="me-1" color="#009688" label size="small">
+                {{ $t("global.commons.sample") }}
+              </v-chip>
+              {{ $t("product_file.free_mode_msg") }}
+            </div>
+          </v-list-subheader>
+
+          <v-list-subheader>
+            <div>
+              <span
+                >●
+                {{
+                  has_gust_shop
+                    ? $t("product_file.has_gust_shopping_msg")
+                    : $t("product_file.only_registered_shopping_msg")
+                }}</span
+              >
+              <v-btn
+                v-if="!IS_VENDOR_PANEL"
+                :to="{ name: 'BPageShopSettingFlow' }"
+                class="mx-1 tnt"
+                color="primary"
+                size="small"
+                variant="text"
+              >
+                <v-icon size="x-small" start>edit</v-icon>
+                {{ $t("global.actions.change_setting") }}
+              </v-btn>
+            </div>
+          </v-list-subheader>
+        </template>
+        <div v-if="modern && fetch_error" class="sd-modern-notice" role="alert">
+          <v-icon aria-hidden="true">error_outline</v-icon
+          ><span class="sd-modern-notice__content">{{
+            $t("product_file.modern.fetch_error")
+          }}</span
+          ><v-btn
+            class="sd-modern-button sd-modern-button--small"
+            variant="text"
+            :disabled="file_busy"
+            @click="fetchFiles()"
+            >{{ $t("global.actions.refresh") }}</v-btn
+          >
+        </div>
+        <div
+          :role="modern ? 'table' : undefined"
+          :aria-label="modern ? $t('global.commons.files_list') : undefined"
+        >
+          <div
+            v-if="modern && files.length"
+            class="b-product-files__columns sd-modern-list-header"
+            role="row"
+          >
+            <span
+              role="columnheader"
+              :aria-label="$t('product_file.modern.reorder')"
+            ></span>
+            <span
+              v-for="column in file_sort_columns"
+              :key="column.key"
+              role="columnheader"
+              :aria-sort="
+                file_sort_key === column.key
+                  ? file_sort_desc
+                    ? 'descending'
+                    : 'ascending'
+                  : 'none'
+              "
+            >
+              <button
+                type="button"
+                class="b-product-files__sort-heading"
+                @click="setFileSort(column.key)"
+              >
+                {{ column.title
+                }}<v-icon
+                  v-if="file_sort_key === column.key"
+                  size="13"
+                  aria-hidden="true"
+                  >{{
+                    file_sort_desc ? "arrow_downward" : "arrow_upward"
+                  }}</v-icon
+                >
+              </button>
+            </span>
+            <span
+              role="columnheader"
+              :aria-label="$t('global.commons.actions')"
+            ></span>
+          </div>
+          <!-- A native Refined root keeps Sortable's row references intact; TransitionGroup clones them. -->
+          <draggable
+            v-model="display_files"
+            v-bind="dragOptions"
+            item-key="id"
+            :role="modern ? 'rowgroup' : undefined"
+            :aria-busy="busy_fetch"
+            :disabled="modern && (file_busy || !!file_sort_key)"
+            :handle="modern ? '.b-product-files__drag' : undefined"
+            :component-data="
+              modern
+                ? undefined
+                : {
+                    tag: 'ul',
+                    name: !drag ? 'flip-list' : 'fade',
+                  }
+            "
+            :class="
+              modern
+                ? 'b-product-files__list'
+                : 'mt-3 border-between-vertical rounded-list-xl'
+            "
+            style="list-style-type: none"
+            :tag="modern ? 'ul' : 'transition-group'"
+            @end="drag = false"
+            @start="drag = true"
+            @update:modelValue="changeFilesOrder"
+          >
+            <template v-slot:item="{ element }">
+              <li
+                :key="element.id"
+                :role="modern ? 'row' : undefined"
+                :class="
+                  modern
+                    ? 'b-product-files__row-boundary'
+                    : 'widget-hover bg-white'
+                "
+              >
+                <div
+                  v-if="modern"
+                  class="b-product-files__row"
+                  role="presentation"
+                >
+                  <div class="b-product-files__order" role="cell">
+                    <v-menu>
+                      <template #activator="{ props }"
+                        ><v-tooltip
+                          :text="$t('product_file.modern.reorder')"
+                          location="top"
+                          content-class="sd-modern-tooltip"
+                          ><template #activator="{ props: tooltipProps }"
+                            ><button
+                              v-bind="{ ...props, ...tooltipProps }"
+                              type="button"
+                              class="b-product-files__drag"
+                              :disabled="file_busy || !!file_sort_key"
+                              :aria-label="$t('product_file.modern.reorder')"
+                            >
+                              <v-icon size="16" aria-hidden="true"
+                                >drag_indicator</v-icon
+                              >
+                            </button></template
+                          ></v-tooltip
+                        ></template
+                      >
+                      <v-list density="compact" class="text-start"
+                        ><v-list-item
+                          :disabled="
+                            file_busy || !!file_sort_key || files[0] === element
+                          "
+                          prepend-icon="arrow_upward"
+                          :title="$t('product_file.modern.move_up')"
+                          @click="moveFile(element, -1)" /><v-list-item
+                          :disabled="
+                            file_busy ||
+                            !!file_sort_key ||
+                            files[files.length - 1] === element
+                          "
+                          prepend-icon="arrow_downward"
+                          :title="$t('product_file.modern.move_down')"
+                          @click="moveFile(element, 1)"
+                      /></v-list>
+                    </v-menu>
+                  </div>
+                  <div class="b-product-files__identity" role="cell">
+                    <img
+                      :src="FileHelper.GetFileExtensionImage(element.name)"
+                      alt=""
+                      width="32"
+                      height="38"
+                    />
+                    <div>
+                      <v-tooltip
+                        :text="element.name"
+                        location="top"
+                        content-class="sd-modern-tooltip"
+                        ><template #activator="{ props }"
+                          ><button
+                            v-bind="props"
+                            type="button"
+                            class="b-product-files__name"
+                            :disabled="
+                              file_busy ||
+                              busy_name === element.id ||
+                              uploading_array.includes(element.id)
+                            "
+                            @click="renameFile(element)"
+                          >
+                            <bdi>{{ element.name }}</bdi>
+                          </button></template
+                        ></v-tooltip
+                      >
+                      <div class="b-product-files__dates">
+                        <time
+                          :datetime="element.created_at"
+                          :title="getLocalTimeString(element.created_at)"
+                          >{{ $t("global.commons.created_at") }}
+                          {{ getFromNowString(element.created_at) }}</time
+                        ><time
+                          v-if="element.download_at"
+                          :datetime="element.download_at"
+                          :title="getLocalTimeString(element.download_at)"
+                          >{{ $t("global.commons.download_at") }}
+                          {{ getFromNowString(element.download_at) }}</time
+                        ><span v-else-if="!element.downloads">{{
+                          $t("product_file.modern.no_downloads")
+                        }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="b-product-files__access" role="cell">
+                    <span
+                      v-if="!content"
+                      class="sd-modern-list-header b-product-files__mobile-label"
+                      >{{ $t("product_file.modern.access") }}</span
+                    >
+                    <v-btn
+                      v-if="!content"
+                      variant="text"
+                      class="b-product-files__access-button"
+                      :loading="busy_sample === element.id"
+                      :disabled="
+                        file_busy || uploading_array.includes(element.id)
+                      "
+                      @click="editAccess(element)"
+                      ><span
+                        v-if="element.sample"
+                        class="sd-modern-status__dot sd-modern-status__dot--success"
+                      /><v-icon v-else size="14" aria-hidden="true"
+                        >lock_outline</v-icon
+                      ><span>{{
+                        element.sample
+                          ? $t("product_file.modern.free_sample")
+                          : $t("product_file.modern.paid")
+                      }}</span
+                      ><v-icon size="14" aria-hidden="true"
+                        >expand_more</v-icon
+                      ></v-btn
+                    >
+                  </div>
+                  <div class="b-product-files__downloads" role="cell">
+                    <span
+                      class="sd-modern-list-header b-product-files__mobile-label"
+                      >{{ $t("global.commons.downloads") }}</span
+                    ><span>{{ numeralFormat(element.downloads, "0,0") }}</span
+                    ><v-tooltip
+                      v-if="
+                        element.downloads && element.downloads === max_downloads
+                      "
+                      :text="$t('product_file.modern.most_downloaded')"
+                      location="top"
+                      content-class="sd-modern-tooltip"
+                      ><template #activator="{ props }"
+                        ><v-icon
+                          v-bind="props"
+                          size="13"
+                          :aria-label="$t('product_file.modern.most_downloaded')"
+                          >local_fire_department</v-icon
+                        ></template
+                      ></v-tooltip
+                    >
+                  </div>
+                  <div class="b-product-files__size" role="cell">
+                    <span
+                      class="sd-modern-list-header b-product-files__mobile-label"
+                      >{{ $t("global.commons.size") }}</span
+                    ><bdi>{{
+                      element.size == null ? "—" : numeralFormat(element.size, "0.[0] ib")
+                    }}</bdi>
+                  </div>
+                  <div class="b-product-files__actions" role="cell">
+                    <v-tooltip
+                      :text="$t('product_file.modern.rename')"
+                      location="top"
+                      content-class="sd-modern-tooltip"
+                      ><template #activator="{ props }"
+                        ><v-btn
+                          v-bind="props"
+                          class="sd-modern-icon-button"
+                          variant="text"
+                          icon
+                          :loading="busy_name === element.id"
+                          :disabled="
+                            file_busy || uploading_array.includes(element.id)
+                          "
+                          :aria-label="$t('product_file.modern.rename')"
+                          @click="renameFile(element)"
+                          ><v-icon>edit</v-icon></v-btn
+                        ></template
+                      ></v-tooltip
+                    >
+                    <v-tooltip
+                      :text="$t('global.actions.download')"
+                      location="top"
+                      content-class="sd-modern-tooltip"
+                      ><template #activator="{ props }"
+                        ><v-btn
+                          v-bind="props"
+                          :href="getFileUrl(element)"
+                          :loading="element.uploading"
+                          :disabled="
+                            file_busy || uploading_array.includes(element.id)
+                          "
+                          class="sd-modern-icon-button"
+                          icon
+                          variant="text"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          :aria-label="$t('global.actions.download')"
+                          ><v-icon>download</v-icon></v-btn
+                        ></template
+                      ></v-tooltip
+                    >
+                    <u-progress-radial
+                      v-if="uploading_array.includes(element.id)"
+                      :completed-steps="uploading_progress[element.id]"
+                      :diameter="32"
+                      :stroke-width="3"
+                      :total-steps="100"
+                      :aria-label="$t('global.commons.uploading')"
+                      ><v-icon size="16">file_upload</v-icon></u-progress-radial
+                    >
+                    <v-tooltip
+                      v-else
+                      :text="$t('global.actions.delete')"
+                      location="top"
+                      content-class="sd-modern-tooltip"
+                      ><template #activator="{ props }"
+                        ><v-btn
+                          v-bind="props"
+                          :loading="busy_delete === element"
+                          :disabled="file_busy"
+                          class="sd-modern-icon-button"
+                          icon
+                          variant="text"
+                          :aria-label="$t('global.actions.delete')"
+                          @click="deleteFile(element)"
+                          ><v-icon>delete_outline</v-icon></v-btn
+                        ></template
+                      ></v-tooltip
+                    >
+                  </div>
+                </div>
+                <v-list-item v-else>
+                  <template v-slot:prepend>
+                    <v-avatar class="cursor-move" rounded="0">
+                      <img
+                        :src="FileHelper.GetFileExtensionImage(element.name)"
+                      />
+                    </v-avatar>
+                  </template>
+
+                  <v-list-item-title class="text-subtitle-2 d-flex align-center">
+                    <span
+                      :class="{ disabled: busy_name === element.id }"
+                      class="editable-blue py-2 inline-block flex-grow-1 single-line"
+                      contenteditable="true"
+                      dir="ltr"
+                      @blur="
+                        (e) => setFileName(element, e.target.innerText, e.target)
+                      "
+                      @keydown.enter="
+                        (e) => {
+                          setFileName(element, e.target.innerText, e.target);
+                          e.preventDefault();
+                        }
+                      "
+                    >
+                      {{ element.name }}
+                    </span>
+                    <!-- File product type > sample/paid items -->
+                    <v-btn
+                      v-if="!content"
+                      :class="{
+                        pen: !element.sample && isFileTooLargeForSample(element),
+                      }"
+                      :color="element.sample ? '#009688' : '#673AB7'"
+                      :loading="busy_sample === element.id"
+                      class="mx-2 tnt"
+                      min-width="72"
+                      size="small"
+                      title="Toggle free/paid mode."
+                      variant="flat"
+                      @click="setSample(element, !element.sample)"
+                    >
+                      <v-icon v-if="!element.sample" start
+                        >{{ isFileTooLargeForSample(element) ? "lock" : "diamond" }}
+                      </v-icon>
+                      {{
+                        element.sample
+                          ? $t("global.commons.sample")
+                          : $t("global.commons.paid")
+                      }}
+                    </v-btn>
+                  </v-list-item-title>
+                  <v-list-item-subtitle class="py-1 usn">
+                    {{ $t("global.commons.created_at") }}:
+                    <b :title="getLocalTimeString(element.created_at)">{{
+                      getFromNowString(element.created_at)
+                    }}</b>
+                  </v-list-item-subtitle>
+                  <v-list-item-subtitle
+                    v-if="element.download_at"
+                    class="pb-1 usn"
+                  >
+                    {{ $t("global.commons.download_at") }}:
+                    <b :title="getLocalTimeString(element.download_at)">{{
+                      getFromNowString(element.download_at)
+                    }}</b>
+                  </v-list-item-subtitle>
+                  <v-list-item-subtitle class="usn">
+                    {{ $t("global.commons.downloads") }}:
+                    <b>{{ numeralFormat(element.downloads, "0,0") }}</b>
+                    <span
+                      v-if="element.downloads === max_downloads"
+                      class="text-black"
+                      title="Most downloaded!"
+                      >🔥</span
+                    >
+                  </v-list-item-subtitle>
+
+                  <template v-slot:append>
+                    <v-list-item-action class="d-flex flex-column" end>
+                      <div class="text-center small" style="min-width: 36px">
+                        {{
+                          uploading_array.includes(element.id)
+                            ? $t("global.commons.uploading")
+                            : $t("global.actions.delete")
+                        }}
+                      </div>
+
+                      <u-progress-radial
+                        v-if="uploading_array.includes(element.id)"
+                        :completedSteps="uploading_progress[element.id]"
+                        :diameter="40"
+                        :stroke-width="6"
+                        :totalSteps="100"
+                      >
+                        <v-icon size="small">file_upload</v-icon>
+                      </u-progress-radial>
+                      <v-btn
+                        v-else
+                        :loading="busy_delete === element"
+                        color="red"
+                        icon
+                        title="Delete"
+                        variant="text"
+                        @click="deleteFile(element)"
+                      >
+                        <v-icon>close</v-icon>
+                      </v-btn>
+                    </v-list-item-action>
+
+                    <v-list-item-action
+                      class="d-flex flex-column"
+                      end
+                      style="flex-basis: 50px"
+                    >
+                      <div
+                        class="text-center small font-weight-black english-field"
+                        dir="ltr"
+                        style="min-width: 36px"
+                      >
+                        {{ element.size == null ? "—" : numeralFormat(element.size, "0.[0] ib") }}
+                      </div>
+
+                      <v-btn
+                        :href="getFileUrl(element)"
+                        :loading="element.uploading"
+                        color="blue"
+                        icon
+                        target="_blank"
+                        title="Download"
+                        variant="text"
+                      >
+                        <v-icon>cloud_download</v-icon>
+                      </v-btn>
+                    </v-list-item-action>
+                  </template>
+                </v-list-item>
+              </li>
+            </template>
+          </draggable>
+        </div>
+        <b-list-empty-state
+          v-if="modern && !files.length && !busy_fetch && !fetch_error"
+          kind="content"
+          :title="$t('product_file.modern.empty_title')"
+          :description="$t('product_file.modern.empty_hint')"
+        />
+        <p
+          v-if="!modern && !files.length"
+          class="text-h2 text-muted text-center m-3 text-uppercase"
+        >
+          {{ $t("product_file.no_file") }}
+        </p>
+        <footer
+          v-if="modern"
+          class="sd-modern-table-footer b-product-files__footer"
+        >
+          <span
+            ><v-icon size="14" aria-hidden="true">drag_indicator</v-icon
+            >{{
+              $t(
+                file_sort_key
+                  ? "product_file.modern.sorted_order_hint"
+                  : "product_file.drag_sort_msg",
+              )
+            }}</span
+          ><span dir="ltr">{{ files.length }} / 20</span>
+        </footer>
+      </section>
+
+      <!-- ████████████████████ Storage ████████████████████ -->
+      <aside
+        v-if="modern && !IS_VENDOR_PANEL"
+        class="b-product-files__rail"
+        :aria-label="$t('global.commons.usage')"
+      >
+        <section class="sd-modern-widget b-product-files__storage">
           <div class="b-product-files__section-title">
             <v-icon size="19" aria-hidden="true">storage</v-icon>
             <h2>{{ $t("product_file.modern.shop_storage") }}</h2>
@@ -197,9 +916,7 @@
             </v-tooltip>
           </div>
           <div class="b-product-files__usage">
-            <span dir="ltr">{{
-              numeralFormat(used_bytes, "0.[0] ib")
-            }}</span>
+            <bdi dir="ltr">{{ used_storage.amount }} <span>{{ used_storage.unit }}</span></bdi>
             <p>
               {{
                 $t("product_file.modern.storage_of", {
@@ -214,7 +931,7 @@
           <v-progress-linear
             :model-value="usage_percent"
             color="primary"
-            height="4"
+            height="5"
             rounded
             :aria-label="$t('product_file.modern.shop_storage')"
           />
@@ -242,722 +959,16 @@
               ><span dir="ltr">50 MiB</span></u-text-value-dashed
             >
           </div>
+        </section>
+        <section class="sd-modern-widget b-product-files__storage">
+          <div class="b-product-files__section-title">
+            <v-icon size="18" aria-hidden="true">bar_chart</v-icon>
+            <h2>{{ $t("product_file.modern.product_storage") }}</h2>
+          </div>
           <b-product-file-storage-chart :files="files" />
-        </template>
-        <template v-else>
-          <u-widget-header
-            :title="$t('global.commons.usage')"
-            icon="data_usage"
-          ></u-widget-header>
-          <v-list-subheader></v-list-subheader>
+        </section>
+      </aside>
 
-          <v-row align="center" no-gutters>
-            <v-col cols="12" sm="6">
-              <u-chart-radial-bar
-                :colors="[
-                  usage_percent > 80
-                    ? '#D32F2F'
-                    : usage_percent > 60
-                      ? '#FFA000'
-                      : '#3F51B5',
-                ]"
-                :labels="[$t('global.commons.capacity')]"
-                :series="[usage_percent]"
-                :to-colors="[
-                  usage_percent > 80
-                    ? '#FF5722'
-                    : usage_percent > 60
-                      ? '#FFEB3B'
-                      : '#1976D2',
-                ]"
-                height="168"
-              >
-              </u-chart-radial-bar>
-            </v-col>
-            <v-col class="text-subtitle-2 max-w-300" cols="12" sm="6">
-              <u-text-value-box
-                :label="$t('global.commons.capacity')"
-                :value="numeralFormat(max_total_files_bytes, '0 ib')"
-                icon="storage"
-              ></u-text-value-box>
-              <u-text-value-box
-                :label="$t('global.commons.usage')"
-                :value="numeralFormat(used_bytes, '0.[00] ib')"
-                icon="donut_small"
-              ></u-text-value-box>
-              <u-text-value-box
-                :label="$t('global.commons.file_max_size')"
-                :value="numeralFormat(max_file_size_bytes, '0 ib')"
-                icon="insert_page_break"
-              ></u-text-value-box>
-              <u-text-value-box
-                icon="snippet_folder"
-                :label="$t('product_file.file_count_limit')"
-              >
-                <template v-slot:value>
-                  <b class="text-green">{{ files.length }}</b> / 20
-                </template>
-              </u-text-value-box>
-            </v-col>
-          </v-row>
-        </template>
-      </section>
-    </div>
-    <!-- ████████████████████ Files List ████████████████████ -->
-
-    <section
-      :class="
-        modern ? 'sd-modern-widget b-product-files__library' : 'widget-box mb-5'
-      "
-    >
-      <div v-if="modern" class="b-product-files__list-title">
-        <div class="b-product-files__section-title">
-          <v-icon size="19" aria-hidden="true">folder_open</v-icon>
-          <h2>{{ $t("global.commons.files_list") }}</h2>
-          <span class="b-product-files__muted">{{ files.length }}</span>
-        </div>
-        <v-tooltip
-          :text="$t('global.actions.refresh')"
-          location="top"
-          content-class="sd-modern-tooltip"
-          ><template #activator="{ props }"
-            ><v-btn
-              v-bind="props"
-              class="sd-modern-icon-button"
-              icon
-              variant="text"
-              :disabled="file_busy"
-              :aria-label="$t('global.actions.refresh')"
-              @click="fetchFiles()"
-              ><v-icon>refresh</v-icon></v-btn
-            ></template
-          ></v-tooltip
-        >
-      </div>
-      <u-widget-header
-        v-else
-        :add-caption="$t('global.actions.refresh')"
-        :add-loading="busy_fetch"
-        :title="$t('global.commons.files_list')"
-        add-icon="refresh"
-        add-text
-        icon="folder"
-        @click:add="fetchFiles()"
-      ></u-widget-header>
-      <v-list-subheader v-if="!modern">
-        <div>
-          <v-icon class="me-1">open_with</v-icon>
-          {{ $t("product_file.drag_sort_msg") }}
-        </div>
-      </v-list-subheader>
-
-      <!-- File product type > sample/paid items -->
-      <div v-if="modern && !content" class="b-product-files__access-guide">
-        <div>
-          <v-icon size="15" aria-hidden="true">lock_outline</v-icon>
-          <p>
-            <strong>{{ $t("product_file.modern.paid") }}</strong
-            ><span>{{ $t("product_file.modern.paid_help") }}</span>
-          </p>
-        </div>
-        <div>
-          <v-icon size="15" aria-hidden="true">task</v-icon>
-          <p>
-            <strong>{{ $t("product_file.modern.free_sample") }}</strong
-            ><span>{{
-              $t("product_file.modern.sample_help", { size: "50 MiB" })
-            }}</span>
-          </p>
-        </div>
-      </div>
-      <template v-if="!modern && !content">
-        <v-list-subheader>
-          <div>
-            <v-chip class="me-1" color="#673AB7" label size="small">
-              <v-icon size="small" start>diamond</v-icon>
-              {{ $t("global.commons.paid") }}
-            </v-chip>
-            {{ $t("product_file.paid_mode_msg") }}
-          </div>
-        </v-list-subheader>
-        <v-list-subheader>
-          <div>
-            <v-chip class="me-1" color="#009688" label size="small">
-              {{ $t("global.commons.sample") }}
-            </v-chip>
-            {{ $t("product_file.free_mode_msg") }}
-          </div>
-        </v-list-subheader>
-
-        <v-list-subheader>
-          <div>
-            <span
-              >●
-              {{
-                has_gust_shop
-                  ? $t("product_file.has_gust_shopping_msg")
-                  : $t("product_file.only_registered_shopping_msg")
-              }}</span
-            >
-            <v-btn
-              v-if="!IS_VENDOR_PANEL"
-              :to="{ name: 'BPageShopSettingFlow' }"
-              class="mx-1 tnt"
-              color="primary"
-              size="small"
-              variant="text"
-            >
-              <v-icon size="x-small" start>edit</v-icon>
-              {{ $t("global.actions.change_setting") }}
-            </v-btn>
-          </div>
-        </v-list-subheader>
-      </template>
-      <div v-if="modern && fetch_error" class="sd-modern-notice" role="alert">
-        <v-icon aria-hidden="true">error_outline</v-icon
-        ><span class="sd-modern-notice__content">{{
-          $t("product_file.modern.fetch_error")
-        }}</span
-        ><v-btn
-          class="sd-modern-button sd-modern-button--small"
-          variant="text"
-          :disabled="file_busy"
-          @click="fetchFiles()"
-          >{{ $t("global.actions.refresh") }}</v-btn
-        >
-      </div>
-      <div v-if="modern && files.length" class="b-product-files__sort-tools">
-        <label class="b-product-files__mobile-sort">
-          <span>{{ $t("product_file.modern.sort_by") }}</span>
-          <select
-            :value="file_sort_key"
-            @change="setFileSort($event.target.value)"
-          >
-            <option value="">
-              {{ $t("product_file.modern.manual_order") }}
-            </option>
-            <option
-              v-for="column in file_sort_columns"
-              :key="column.key"
-              :value="column.key"
-            >
-              {{ column.title }}
-            </option>
-          </select>
-        </label>
-        <v-tooltip
-          v-if="file_sort_key"
-          :text="
-            $t(
-              file_sort_desc
-                ? 'product_file.modern.ascending'
-                : 'product_file.modern.descending',
-            )
-          "
-          location="top"
-          content-class="sd-modern-tooltip"
-        >
-          <template #activator="{ props }">
-            <v-btn
-              v-bind="props"
-              class="sd-modern-icon-button b-product-files__sort-direction"
-              icon
-              variant="text"
-              :aria-label="
-                $t(
-                  file_sort_desc
-                    ? 'product_file.modern.ascending'
-                    : 'product_file.modern.descending',
-                )
-              "
-              @click="file_sort_desc = !file_sort_desc"
-              ><v-icon aria-hidden="true">{{
-                file_sort_desc ? "arrow_upward" : "arrow_downward"
-              }}</v-icon></v-btn
-            >
-          </template>
-        </v-tooltip>
-        <v-btn
-          v-if="file_sort_key"
-          class="sd-modern-button sd-modern-button--inline b-product-files__sort-reset"
-          variant="text"
-          @click="setFileSort('')"
-        >
-          {{ $t("product_file.modern.manual_order") }}
-        </v-btn>
-      </div>
-      <div
-        :role="modern ? 'table' : undefined"
-        :aria-label="modern ? $t('global.commons.files_list') : undefined"
-      >
-        <div
-          v-if="modern && files.length"
-          class="b-product-files__columns sd-modern-list-header"
-          role="row"
-        >
-          <span
-            role="columnheader"
-            :aria-label="$t('product_file.modern.reorder')"
-          ></span>
-          <span
-            v-for="column in file_sort_columns"
-            :key="column.key"
-            role="columnheader"
-            :aria-sort="
-              file_sort_key === column.key
-                ? file_sort_desc
-                  ? 'descending'
-                  : 'ascending'
-                : 'none'
-            "
-          >
-            <button
-              type="button"
-              class="b-product-files__sort-heading"
-              @click="setFileSort(column.key)"
-            >
-              {{ column.title
-              }}<v-icon
-                v-if="file_sort_key === column.key"
-                size="13"
-                aria-hidden="true"
-                >{{
-                  file_sort_desc ? "arrow_downward" : "arrow_upward"
-                }}</v-icon
-              >
-            </button>
-          </span>
-          <span
-            role="columnheader"
-            :aria-label="$t('global.commons.actions')"
-          ></span>
-        </div>
-        <!-- A native Refined root keeps Sortable's row references intact; TransitionGroup clones them. -->
-        <draggable
-          v-model="display_files"
-          v-bind="dragOptions"
-          item-key="id"
-          :role="modern ? 'rowgroup' : undefined"
-          :aria-busy="busy_fetch"
-          :disabled="modern && (file_busy || !!file_sort_key)"
-          :handle="modern ? '.b-product-files__drag' : undefined"
-          :component-data="
-            modern
-              ? undefined
-              : {
-                  tag: 'ul',
-                  name: !drag ? 'flip-list' : 'fade',
-                }
-          "
-          :class="
-            modern
-              ? 'b-product-files__list'
-              : 'mt-3 border-between-vertical rounded-list-xl'
-          "
-          style="list-style-type: none"
-          :tag="modern ? 'ul' : 'transition-group'"
-          @end="drag = false"
-          @start="drag = true"
-          @update:modelValue="changeFilesOrder"
-        >
-          <template v-slot:item="{ element }">
-            <li
-              :key="element.id"
-              :role="modern ? 'row' : undefined"
-              :class="
-                modern
-                  ? 'b-product-files__row-boundary'
-                  : 'widget-hover bg-white'
-              "
-            >
-              <div
-                v-if="modern"
-                class="b-product-files__row"
-                role="presentation"
-              >
-                <div class="b-product-files__order" role="cell">
-                  <v-menu>
-                    <template #activator="{ props }"
-                      ><v-tooltip
-                        :text="$t('product_file.modern.reorder')"
-                        location="top"
-                        content-class="sd-modern-tooltip"
-                        ><template #activator="{ props: tooltipProps }"
-                          ><button
-                            v-bind="{ ...props, ...tooltipProps }"
-                            type="button"
-                            class="b-product-files__drag"
-                            :disabled="file_busy || !!file_sort_key"
-                            :aria-label="$t('product_file.modern.reorder')"
-                          >
-                            <v-icon size="16" aria-hidden="true"
-                              >drag_indicator</v-icon
-                            >
-                          </button></template
-                        ></v-tooltip
-                      ></template
-                    >
-                    <v-list density="compact" class="text-start"
-                      ><v-list-item
-                        :disabled="
-                          file_busy || !!file_sort_key || files[0] === element
-                        "
-                        prepend-icon="arrow_upward"
-                        :title="$t('product_file.modern.move_up')"
-                        @click="moveFile(element, -1)" /><v-list-item
-                        :disabled="
-                          file_busy ||
-                          !!file_sort_key ||
-                          files[files.length - 1] === element
-                        "
-                        prepend-icon="arrow_downward"
-                        :title="$t('product_file.modern.move_down')"
-                        @click="moveFile(element, 1)"
-                    /></v-list>
-                  </v-menu>
-                </div>
-                <div class="b-product-files__identity" role="cell">
-                  <img
-                    :src="FileHelper.GetFileExtensionImage(element.name)"
-                    alt=""
-                    width="32"
-                    height="38"
-                  />
-                  <div>
-                    <v-tooltip
-                      :text="element.name"
-                      location="top"
-                      content-class="sd-modern-tooltip"
-                      ><template #activator="{ props }"
-                        ><button
-                          v-bind="props"
-                          type="button"
-                          class="b-product-files__name"
-                          :disabled="
-                            file_busy ||
-                            busy_name === element.id ||
-                            uploading_array.includes(element.id)
-                          "
-                          @click="renameFile(element)"
-                        >
-                          <bdi>{{ element.name }}</bdi>
-                        </button></template
-                      ></v-tooltip
-                    >
-                    <div class="b-product-files__dates">
-                      <time
-                        :datetime="element.created_at"
-                        :title="getLocalTimeString(element.created_at)"
-                        >{{ $t("global.commons.created_at") }}
-                        {{ getFromNowString(element.created_at) }}</time
-                      ><time
-                        v-if="element.download_at"
-                        :datetime="element.download_at"
-                        :title="getLocalTimeString(element.download_at)"
-                        >{{ $t("global.commons.download_at") }}
-                        {{ getFromNowString(element.download_at) }}</time
-                      ><span v-else-if="!element.downloads">{{
-                        $t("product_file.modern.no_downloads")
-                      }}</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="b-product-files__access" role="cell">
-                  <v-btn
-                    v-if="!content"
-                    variant="text"
-                    class="b-product-files__access-button"
-                    :loading="busy_sample === element.id"
-                    :disabled="
-                      file_busy || uploading_array.includes(element.id)
-                    "
-                    @click="editAccess(element)"
-                    ><span
-                      v-if="element.sample"
-                      class="sd-modern-status__dot sd-modern-status__dot--success"
-                    /><v-icon v-else size="14" aria-hidden="true"
-                      >lock_outline</v-icon
-                    ><span>{{
-                      element.sample
-                        ? $t("product_file.modern.free_sample")
-                        : $t("product_file.modern.paid")
-                    }}</span
-                    ><v-icon size="14" aria-hidden="true"
-                      >expand_more</v-icon
-                    ></v-btn
-                  >
-                </div>
-                <div class="b-product-files__downloads" role="cell">
-                  <span
-                    class="sd-modern-list-header b-product-files__mobile-label"
-                    >{{ $t("global.commons.downloads") }}</span
-                  ><span>{{ numeralFormat(element.downloads, "0,0") }}</span
-                  ><v-tooltip
-                    v-if="
-                      element.downloads && element.downloads === max_downloads
-                    "
-                    :text="$t('product_file.modern.most_downloaded')"
-                    location="top"
-                    content-class="sd-modern-tooltip"
-                    ><template #activator="{ props }"
-                      ><v-icon
-                        v-bind="props"
-                        size="13"
-                        :aria-label="$t('product_file.modern.most_downloaded')"
-                        >local_fire_department</v-icon
-                      ></template
-                    ></v-tooltip
-                  >
-                </div>
-                <div class="b-product-files__size" role="cell">
-                  <span
-                    class="sd-modern-list-header b-product-files__mobile-label"
-                    >{{ $t("global.commons.size") }}</span
-                  ><bdi>{{
-                    element.size == null ? "—" : numeralFormat(element.size, "0.[0] ib")
-                  }}</bdi>
-                </div>
-                <div class="b-product-files__actions" role="cell">
-                  <v-tooltip
-                    :text="$t('product_file.modern.rename')"
-                    location="top"
-                    content-class="sd-modern-tooltip"
-                    ><template #activator="{ props }"
-                      ><v-btn
-                        v-bind="props"
-                        class="sd-modern-icon-button"
-                        variant="text"
-                        icon
-                        :loading="busy_name === element.id"
-                        :disabled="
-                          file_busy || uploading_array.includes(element.id)
-                        "
-                        :aria-label="$t('product_file.modern.rename')"
-                        @click="renameFile(element)"
-                        ><v-icon>edit</v-icon></v-btn
-                      ></template
-                    ></v-tooltip
-                  >
-                  <v-tooltip
-                    :text="$t('global.actions.download')"
-                    location="top"
-                    content-class="sd-modern-tooltip"
-                    ><template #activator="{ props }"
-                      ><v-btn
-                        v-bind="props"
-                        :href="getFileUrl(element)"
-                        :loading="element.uploading"
-                        :disabled="
-                          file_busy || uploading_array.includes(element.id)
-                        "
-                        class="sd-modern-icon-button"
-                        icon
-                        variant="text"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        :aria-label="$t('global.actions.download')"
-                        ><v-icon>download</v-icon></v-btn
-                      ></template
-                    ></v-tooltip
-                  >
-                  <u-progress-radial
-                    v-if="uploading_array.includes(element.id)"
-                    :completed-steps="uploading_progress[element.id]"
-                    :diameter="32"
-                    :stroke-width="3"
-                    :total-steps="100"
-                    :aria-label="$t('global.commons.uploading')"
-                    ><v-icon size="16">file_upload</v-icon></u-progress-radial
-                  >
-                  <v-tooltip
-                    v-else
-                    :text="$t('global.actions.delete')"
-                    location="top"
-                    content-class="sd-modern-tooltip"
-                    ><template #activator="{ props }"
-                      ><v-btn
-                        v-bind="props"
-                        :loading="busy_delete === element"
-                        :disabled="file_busy"
-                        class="sd-modern-icon-button"
-                        icon
-                        variant="text"
-                        :aria-label="$t('global.actions.delete')"
-                        @click="deleteFile(element)"
-                        ><v-icon>delete_outline</v-icon></v-btn
-                      ></template
-                    ></v-tooltip
-                  >
-                </div>
-              </div>
-              <v-list-item v-else>
-                <template v-slot:prepend>
-                  <v-avatar class="cursor-move" rounded="0">
-                    <img
-                      :src="FileHelper.GetFileExtensionImage(element.name)"
-                    />
-                  </v-avatar>
-                </template>
-
-                <v-list-item-title class="text-subtitle-2 d-flex align-center">
-                  <span
-                    :class="{ disabled: busy_name === element.id }"
-                    class="editable-blue py-2 inline-block flex-grow-1 single-line"
-                    contenteditable="true"
-                    dir="ltr"
-                    @blur="
-                      (e) => setFileName(element, e.target.innerText, e.target)
-                    "
-                    @keydown.enter="
-                      (e) => {
-                        setFileName(element, e.target.innerText, e.target);
-                        e.preventDefault();
-                      }
-                    "
-                  >
-                    {{ element.name }}
-                  </span>
-                  <!-- File product type > sample/paid items -->
-                  <v-btn
-                    v-if="!content"
-                    :class="{
-                      pen: !element.sample && isFileTooLargeForSample(element),
-                    }"
-                    :color="element.sample ? '#009688' : '#673AB7'"
-                    :loading="busy_sample === element.id"
-                    class="mx-2 tnt"
-                    min-width="72"
-                    size="small"
-                    title="Toggle free/paid mode."
-                    variant="flat"
-                    @click="setSample(element, !element.sample)"
-                  >
-                    <v-icon v-if="!element.sample" start
-                      >{{ isFileTooLargeForSample(element) ? "lock" : "diamond" }}
-                    </v-icon>
-                    {{
-                      element.sample
-                        ? $t("global.commons.sample")
-                        : $t("global.commons.paid")
-                    }}
-                  </v-btn>
-                </v-list-item-title>
-                <v-list-item-subtitle class="py-1 usn">
-                  {{ $t("global.commons.created_at") }}:
-                  <b :title="getLocalTimeString(element.created_at)">{{
-                    getFromNowString(element.created_at)
-                  }}</b>
-                </v-list-item-subtitle>
-                <v-list-item-subtitle
-                  v-if="element.download_at"
-                  class="pb-1 usn"
-                >
-                  {{ $t("global.commons.download_at") }}:
-                  <b :title="getLocalTimeString(element.download_at)">{{
-                    getFromNowString(element.download_at)
-                  }}</b>
-                </v-list-item-subtitle>
-                <v-list-item-subtitle class="usn">
-                  {{ $t("global.commons.downloads") }}:
-                  <b>{{ numeralFormat(element.downloads, "0,0") }}</b>
-                  <span
-                    v-if="element.downloads === max_downloads"
-                    class="text-black"
-                    title="Most downloaded!"
-                    >🔥</span
-                  >
-                </v-list-item-subtitle>
-
-                <template v-slot:append>
-                  <v-list-item-action class="d-flex flex-column" end>
-                    <div class="text-center small" style="min-width: 36px">
-                      {{
-                        uploading_array.includes(element.id)
-                          ? $t("global.commons.uploading")
-                          : $t("global.actions.delete")
-                      }}
-                    </div>
-
-                    <u-progress-radial
-                      v-if="uploading_array.includes(element.id)"
-                      :completedSteps="uploading_progress[element.id]"
-                      :diameter="40"
-                      :stroke-width="6"
-                      :totalSteps="100"
-                    >
-                      <v-icon size="small">file_upload</v-icon>
-                    </u-progress-radial>
-                    <v-btn
-                      v-else
-                      :loading="busy_delete === element"
-                      color="red"
-                      icon
-                      title="Delete"
-                      variant="text"
-                      @click="deleteFile(element)"
-                    >
-                      <v-icon>close</v-icon>
-                    </v-btn>
-                  </v-list-item-action>
-
-                  <v-list-item-action
-                    class="d-flex flex-column"
-                    end
-                    style="flex-basis: 50px"
-                  >
-                    <div
-                      class="text-center small font-weight-black english-field"
-                      dir="ltr"
-                      style="min-width: 36px"
-                    >
-                      {{ element.size == null ? "—" : numeralFormat(element.size, "0.[0] ib") }}
-                    </div>
-
-                    <v-btn
-                      :href="getFileUrl(element)"
-                      :loading="element.uploading"
-                      color="blue"
-                      icon
-                      target="_blank"
-                      title="Download"
-                      variant="text"
-                    >
-                      <v-icon>cloud_download</v-icon>
-                    </v-btn>
-                  </v-list-item-action>
-                </template>
-              </v-list-item>
-            </li>
-          </template>
-        </draggable>
-      </div>
-      <b-list-empty-state
-        v-if="modern && !files.length && !busy_fetch && !fetch_error"
-        kind="content"
-        :title="$t('product_file.modern.empty_title')"
-        :description="$t('product_file.modern.empty_hint')"
-      />
-      <p
-        v-if="!modern && !files.length"
-        class="text-h2 text-muted text-center m-3 text-uppercase"
-      >
-        {{ $t("product_file.no_file") }}
-      </p>
-      <footer
-        v-if="modern"
-        class="sd-modern-table-footer b-product-files__footer"
-      >
-        <span
-          ><v-icon size="14" aria-hidden="true">drag_indicator</v-icon
-          >{{
-            $t(
-              file_sort_key
-                ? "product_file.modern.sorted_order_hint"
-                : "product_file.drag_sort_msg",
-            )
-          }}</span
-        ><span dir="ltr">{{ files.length }} / 20</span>
-      </footer>
       <div v-if="modern && !content" class="b-product-files__guest">
         <v-icon size="16" aria-hidden="true">group</v-icon>
         <p>
@@ -971,12 +982,13 @@
           v-if="!IS_VENDOR_PANEL"
           :to="{ name: 'BPageShopSettingFlow' }"
           class="sd-modern-button sd-modern-button--small sd-modern-button--inline"
+          :append-icon="$vuetify.locale.isRtl ? 'arrow_back' : 'arrow_forward'"
           variant="text"
           color="primary"
           >{{ $t("product_file.modern.checkout_settings") }}</v-btn
         >
       </div>
-    </section>
+    </div>
 
     <v-dialog
       v-if="modern"
@@ -1163,6 +1175,7 @@ export default {
   },
   props: {
     modern: { type: Boolean, default: false },
+    pageHeader: Object,
     shop: {
       required: true,
       type: Object,
@@ -1544,6 +1557,10 @@ export default {
     },
     used_bytes() {
       return this.shop.capacity ?? 0;
+    },
+    used_storage() {
+      const [amount, unit] = this.numeralFormat(this.used_bytes, "0.[0] ib").split(" ");
+      return { amount, unit };
     },
     available_bytes() {
       return Math.max(
@@ -2244,6 +2261,10 @@ export default {
 
 <style lang="scss" scoped>
 .b-product-files {
+  container: product-files / inline-size;
+  --product-file-row-control: 32px;
+  --product-file-handle: 18px;
+  --product-file-actions: calc(3 * var(--product-file-row-control) + 16px);
   min-width: 0;
   color: rgb(var(--v-theme-on-surface));
   font-family: inherit;
@@ -2251,85 +2272,91 @@ export default {
   line-height: 22px;
 
   &__header {
-    margin-block-end: 28px;
-  }
-  &__header .sd-modern-title {
-    gap: 14px;
-    font-weight: 500;
+    margin-block-end: 21px;
   }
   &__header .sd-modern-title-text {
     font-size: 23px;
-    font-weight: 500;
-    line-height: 32px;
+    font-weight: 625;
+    line-height: 31px;
+    letter-spacing: -0.42px;
   }
   &__header .sd-modern-subtitle {
-    margin-block-start: 5px;
+    margin: 0;
     font-size: 13px;
-    line-height: 22px;
+    line-height: 19px;
   }
-  &__tools {
+  &__layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-    gap: 20px;
-    align-items: stretch;
-    margin-block-end: 20px;
-  }
-  &__tools:has(> :only-child) {
     grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
   }
   .sd-modern-widget {
-    padding: 24px;
-    border: 0;
-    border-radius: 20px;
+    border-radius: 18px;
     box-shadow: none;
   }
   &__section-title {
     display: flex;
     align-items: center;
-    min-height: 28px;
-    gap: 9px;
+    min-height: 22px;
+    gap: 8px;
     min-width: 0;
   }
-  &__section-title h2,
-  &__list-title h2 {
+  &__section-title h2 {
     margin: 0;
     font-size: 15px;
-    font-weight: 500;
-    line-height: 24px;
+    font-weight: 625;
+    line-height: 22px;
   }
   &__section-title > .v-icon {
     color: var(--sd-modern-muted);
   }
-  &__muted {
+  &__count {
+    min-width: 20px;
+    padding-inline: 5px;
+    border-radius: 6px;
+    background: var(--sd-modern-inset);
     font-size: 12px;
+    line-height: 20px;
+    text-align: center;
     color: var(--sd-modern-muted);
   }
-  &__upload {
-    display: flex;
-    flex-direction: column;
+  &__upload.sd-modern-widget {
+    padding: 10px;
   }
-  &__upload > :deep(.b-product-file-uploader) {
-    flex: 1;
+  &__library.sd-modern-widget {
+    container: product-files-list / inline-size;
+    --sd-modern-icon-button-size: var(--product-file-row-control);
+    padding: 16px 14px 0;
   }
-  &__storage {
-    display: flex;
-    flex-direction: column;
+  &__rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    min-width: 0;
   }
-  &__storage :deep(.b-product-file-storage) {
-    margin-block-start: 12px;
+  &__storage.sd-modern-widget {
+    padding: 16px;
   }
   &__usage {
-    margin-block: 18px 14px;
+    margin-block: 8px 12px;
   }
-  &__usage > span {
+  &__usage > bdi {
     display: inline-block;
-    font-size: 29px;
-    line-height: 36px;
-    font-weight: 400;
+    font-size: 27px;
+    line-height: 34px;
+    font-weight: 600;
+    letter-spacing: -0.65px;
     font-variant-numeric: tabular-nums;
   }
+  &__usage > bdi > span {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--sd-modern-muted);
+  }
   &__usage > p {
-    margin: 5px 0 0;
+    margin: 0;
     font-size: 12px;
     line-height: 20px;
     color: var(--sd-modern-muted);
@@ -2338,35 +2365,74 @@ export default {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    margin-block-start: 15px;
+    margin-block-start: 10px;
     font-size: 12px;
     line-height: 20px;
     color: var(--sd-modern-muted);
   }
   &__limits :deep(.s--value-dashed) {
-    gap: 7px;
+    align-items: baseline;
+    gap: 5px;
+  }
+  &__limits :deep(.dashed-flex-space) {
+    margin-inline: 0;
   }
   &__limits span[dir] {
-    font-size: 13px;
+    flex-shrink: 0;
+    white-space: nowrap;
     font-variant-numeric: tabular-nums;
     color: rgb(var(--v-theme-on-surface));
   }
-  &__list-title {
+  &__list-title.sd-modern-list-toolbar {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 0 5px;
+    border: 0;
+  }
+  &__list-actions,
+  &__sort-select {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 14px;
+    gap: 8px;
+    min-width: 0;
+  }
+  &__list-actions {
+    margin-inline-start: auto;
+  }
+  &__sort-select {
+    gap: 4px;
+    color: var(--sd-modern-muted);
+  }
+  &__sort-select select {
+    min-width: 0;
+    max-width: 150px;
+    min-height: 32px;
+    padding-inline: 4px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    appearance: auto;
+  }
+  &__sort-select select:hover {
+    background: var(--sd-modern-inset);
+  }
+  &__sort-select option {
+    background: rgb(var(--v-theme-surface));
+    color: rgb(var(--v-theme-on-surface));
   }
   &__access-guide {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 20px;
-    padding-block: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    padding: 8px 5px 10px;
   }
   &__access-guide > div {
     display: flex;
     align-items: flex-start;
-    gap: 8px;
+    gap: 5px;
   }
   &__access-guide > div > .v-icon {
     margin-block-start: 3px;
@@ -2375,7 +2441,7 @@ export default {
   &__access-guide p {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 5px;
     margin: 0;
     font-size: 12px;
     line-height: 21px;
@@ -2389,25 +2455,13 @@ export default {
   &__columns,
   &__row {
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) 126px 80px 70px 112px;
-    gap: 12px;
+    grid-template-columns: var(--product-file-handle) minmax(0, 1fr) 105px 76px 65px var(--product-file-actions);
+    gap: 8px;
     align-items: center;
   }
   &__columns {
-    padding: 6px 12px;
+    padding: 2px 12px;
     border-block: 1px solid var(--sd-modern-border);
-  }
-  &__sort-tools {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-block-end: 0;
-  }
-  &__mobile-sort,
-  &__sort-direction {
-    display: none;
   }
   &__sort-heading {
     display: inline-flex;
@@ -2426,9 +2480,7 @@ export default {
     cursor: pointer;
   }
   &__sort-heading:focus-visible,
-  &__sort-reset:focus-visible,
-  &__sort-direction:focus-visible,
-  &__mobile-sort select:focus-visible {
+  &__sort-select select:focus-visible {
     outline: 2px solid rgb(var(--v-theme-primary));
     outline-offset: 3px;
   }
@@ -2442,7 +2494,7 @@ export default {
   }
   &__row {
     min-height: 56px;
-    padding: 6px 12px;
+    padding: 9px 12px;
     border-radius: 12px;
   }
   &__row:hover {
@@ -2452,7 +2504,7 @@ export default {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
+    width: var(--product-file-handle);
     height: 32px;
     border: 0;
     background: transparent;
@@ -2465,7 +2517,7 @@ export default {
   &__identity {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 8px;
     min-width: 0;
   }
   &__identity > img {
@@ -2484,7 +2536,7 @@ export default {
     color: inherit;
     font: inherit;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     line-height: 22px;
     overflow: hidden;
     white-space: nowrap;
@@ -2494,11 +2546,11 @@ export default {
   }
   &__dates {
     display: flex;
-    flex-wrap: nowrap;
-    gap: 0 10px;
+    flex-wrap: wrap;
+    gap: 0 8px;
     margin-block-start: 0;
     font-size: 11px;
-    line-height: 18px;
+    line-height: 15px;
     color: var(--sd-modern-muted);
   }
   &__dates > * {
@@ -2509,6 +2561,7 @@ export default {
   }
   &__access-button.v-btn {
     min-width: 0;
+    max-width: 100%;
     min-height: 32px;
     height: auto;
     padding: 5px 0;
@@ -2520,7 +2573,9 @@ export default {
     text-transform: none;
   }
   &__access-button :deep(.v-btn__content) {
-    gap: 7px;
+    min-width: 0;
+    gap: 5px;
+    white-space: normal;
   }
   &__downloads,
   &__size {
@@ -2546,8 +2601,10 @@ export default {
   &__footer.sd-modern-table-footer {
     display: flex;
     justify-content: space-between;
+    align-items: center;
+    min-height: 44px;
     gap: 12px;
-    padding: 10px 12px 0;
+    padding: 5px 12px;
     margin: 0;
     border: 0;
     font-size: 11px;
@@ -2561,26 +2618,24 @@ export default {
   }
   &__guest {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 9px;
-    margin-block-start: 16px;
-    padding-block-start: 16px;
-    border-block-start: 1px solid var(--sd-modern-border);
+    padding-inline: 5px;
   }
   &__guest > .v-icon {
     flex-shrink: 0;
-    margin-block-start: 3px;
     color: var(--sd-modern-muted);
   }
   &__guest > p {
-    flex: 1;
+    flex: 1 1 220px;
     margin: 0;
     font-size: 12px;
     line-height: 22px;
     color: var(--sd-modern-muted);
   }
   &__guest .sd-modern-button {
-    flex-shrink: 0;
+    margin-inline-start: auto;
   }
   &__drag:focus-visible,
   &__name:focus-visible {
@@ -2588,164 +2643,94 @@ export default {
     outline-offset: 3px;
   }
 
-  @media (max-width: 950px), (pointer: coarse) {
-    &__dates {
-      flex-wrap: wrap;
+  @container product-files (width > 865px) {
+    &__layout:has(> .b-product-files__rail) {
+      grid-template-columns: minmax(0, 1fr) clamp(222px, 26%, 250px);
     }
-    &__sort-tools {
-      margin-block: 4px 12px;
+    &__upload,
+    &__guest {
+      grid-column: 1 / -1;
     }
-    &__mobile-sort {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-inline-end: auto;
-      min-width: 0;
-    }
-    &__mobile-sort > span {
-      color: var(--sd-modern-muted);
-      font-size: 11px;
-    }
-    &__mobile-sort select {
-      min-width: 0;
-      max-width: 150px;
-      min-height: 44px;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-    }
-    &__sort-direction {
-      display: inline-flex;
-    }
-    &__sort-reset {
-      min-height: 44px;
+    &__rail {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
-  @media (max-width: 950px) {
+  @container product-files (width <= 415px) {
+    &__rail {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    &__library.sd-modern-widget {
+      padding-inline: 9px;
+    }
+  }
+  @container product-files-list (width <= 590px) {
     &__columns {
       display: none;
     }
     &__row {
-      grid-template-columns: 18px minmax(0, 1fr) 112px;
-      gap: 8px 12px;
+      grid-template-columns: var(--product-file-handle) minmax(0, 1fr) minmax(68px, 1fr) minmax(54px, 0.75fr);
+      gap: 4px 8px;
     }
     &__order {
       grid-column: 1;
-      grid-row: 1 / 4;
+      grid-row: 1;
       align-self: start;
     }
     &__identity {
-      grid-column: 2;
+      grid-column: 2 / -1;
       grid-row: 1;
     }
     &__access {
-      grid-column: 2;
+      grid-column: 1 / 3;
       grid-row: 2;
     }
     &__downloads {
-      grid-column: 2;
-      grid-row: 3;
+      grid-column: 3;
+      grid-row: 2;
     }
     &__size {
-      grid-column: 3;
+      grid-column: 4;
+      grid-row: 2;
+    }
+    &__actions {
+      grid-column: 1 / -1;
       grid-row: 3;
-    }
-    &__actions {
-      grid-column: 3;
-      grid-row: 1 / 3;
-    }
-    &__mobile-label {
-      display: inline;
-    }
-  }
-  @media (max-width: 700px) {
-    &__tools {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
-    }
-    .sd-modern-widget {
-      padding: 20px;
-    }
-    &__header .sd-modern-title-text {
-      font-size: 21px;
-      line-height: 28px;
-    }
-    &__access-guide {
-      grid-template-columns: 1fr;
-      gap: 8px;
-    }
-    &__identity {
-      grid-column: 2 / 4;
-    }
-    &__access {
-      grid-column: 2 / 4;
-    }
-    &__downloads {
-      grid-column: 2;
-    }
-    &__size {
-      grid-column: 2;
-      grid-row: 4;
-    }
-    &__actions {
-      grid-row: 3 / 5;
-    }
-    &__guest {
-      flex-wrap: wrap;
-    }
-    &__guest > p {
-      flex-basis: 80%;
-    }
-    &__guest .sd-modern-button {
-      margin-inline-start: 21px;
-    }
-  }
-  @media (max-width: 440px), (pointer: coarse) {
-    &__columns {
-      display: none;
-    }
-    &__mobile-label {
-      display: inline;
-    }
-    &__row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px 8px;
-      padding-inline: 12px;
-    }
-    &__identity {
-      flex: 1 1 calc(100% - 52px);
     }
     &__access,
     &__downloads,
-    &__size,
-    &__actions {
-      flex: 0 0 auto;
-      max-width: 100%;
+    &__size {
+      flex-wrap: wrap;
+      align-self: start;
+      gap: 0 5px;
+      min-width: 0;
     }
-    &__access:empty {
-      display: none;
+    &__access:not(:empty) {
+      display: flex;
     }
-    &__actions {
-      margin-inline-start: auto;
+    &__mobile-label {
+      display: block;
+      flex-basis: 100%;
+      overflow-wrap: anywhere;
     }
+    &__downloads > span:not(.b-product-files__mobile-label),
+    &__size > bdi {
+      line-height: var(--product-file-row-control);
+    }
+    &__dates > * {
+      white-space: normal;
+    }
+  }
+  @media (max-width: 440px), (pointer: coarse) {
+    --product-file-row-control: 44px;
+    --product-file-handle: var(--product-file-row-control);
+
     &__drag {
-      width: 44px;
       height: 44px;
     }
-    &__order {
-      flex: 0 0 44px;
-      align-self: flex-start;
-    }
+    &__sort-select select,
     &__access-button.v-btn,
     &__name {
       min-height: 44px;
-    }
-    &__actions .sd-modern-icon-button {
-      width: 44px;
-      height: 44px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

@@ -14,25 +14,39 @@
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <div v-bind="$attrs" :class="{ 'b-product-inventory-refined': modern, 'b-product-inventory-refined--workspace': modern && productWorkspace }">
-    <header v-if="modern && !productWorkspace" class="sd-modern-header b-product-inventory-refined__header">
+    <header v-if="modern && !productWorkspace && !(modeCards && $route?.name === 'BPageProductInventory')" class="sd-modern-header b-product-inventory-refined__header">
       <div>
         <h1>{{ $t('b_product_inventory.title') }}</h1>
-        <p class="sd-modern-subtitle">{{ $t('b_product_inventory.subtitle') }}</p>
+        <p v-if="!modeCards" class="sd-modern-subtitle">{{ $t('b_product_inventory.subtitle') }}</p>
       </div>
-      <div class="sd-modern-actions">
+      <div v-if="!modeCards" class="sd-modern-actions">
         <v-btn v-if="hasVariants && !add_by_dropShipping" class="sd-modern-button" color="primary" variant="flat" prepend-icon="add" @click="showEdit()">
           {{ $t('product_admin.inventory.variants.add_action') }}
         </v-btn>
         <u-smart-menu v-if="hasVariants || product_variants.length" :items="inventory_menu" :with-trashed="withTrashed" has-with-trashed @update:withTrashed="(val) => $emit('update:withTrashed', val)" />
       </div>
     </header>
+    <b-product-inventory-mode
+      v-if="modeCards"
+      :product="product"
+      :mode="variantMode ? 'variants' : 'single'"
+      :variants="liveVariants"
+      :busy="workspaceBusy"
+      :disabled="add_by_dropShipping"
+      :disable-single="!!liveVariants.length && (is_marketplace || !!product.vendor_id)"
+      :error="conversionError"
+      @dialog-open="conversionError = ''"
+      @select-variants="variantSetup = true"
+      @select-single="leaveVariantSetup"
+      @convert="convertToSingleStock"
+    />
     <!-- ----------------------- Physical------------------------ -->
 
     <div v-if="modern && productWorkspace && add_by_dropShipping" class="sd-modern-notice" role="status">
       <v-icon class="sd-modern-notice__icon" aria-hidden="true">link</v-icon>
       <span class="sd-modern-notice__content">{{ $t('add_product.inventory_modern.supplier_hint') }}</span>
     </div>
-    <component :is="modern && productWorkspace ? 'details' : 'div'" :class="modern ? 'sd-modern-widget b-product-inventory-refined__options' : 'widget-box -large mb-5'">
+    <component v-if="!modeCards || variantMode" :is="modern && productWorkspace ? 'details' : 'div'" :class="modern ? 'sd-modern-widget b-product-inventory-refined__options' : 'widget-box -large mb-5'">
       <summary v-if="modern && productWorkspace" class="b-product-inventory-refined__summary">
         <v-icon aria-hidden="true">tune</v-icon>
         <span class="b-product-inventory-refined__summary-copy">
@@ -42,14 +56,19 @@
         <v-icon class="b-product-inventory-refined__chevron" aria-hidden="true">expand_more</v-icon>
       </summary>
       <div :class="{ 'b-product-inventory-refined__options-body': modern && productWorkspace }">
-      <p v-if="modern && productWorkspace" class="b-product-inventory-refined__help">{{ $t('add_product.inventory_modern.options_intro') }}</p>
-      <header v-if="modern && !productWorkspace" class="sd-modern-header b-product-inventory-refined__section-header">
+      <header v-if="modern" class="sd-modern-header b-product-inventory-refined__options-header">
         <div>
-          <h2>{{ $t('b_product_inventory.options_title') }}</h2>
+          <h2 v-if="!productWorkspace" class="sd-modern-title-text">{{ $t('b_product_inventory.options_title') }}</h2>
           <p class="sd-modern-subtitle">{{ $t('b_product_inventory.options_subtitle') }}</p>
         </div>
-        <v-btn class="sd-modern-button sd-modern-button--small" variant="text" size="small" prepend-icon="edit" @click="edit_property_set_dialog = true">
-          {{ product.property_set?.title || $t('b_product_inventory.default_property_set') }}
+        <v-btn
+          class="sd-modern-button b-product-inventory-refined__property-set"
+          color="primary"
+          variant="text"
+          :aria-label="$t('b_product_inventory.change_property_set', { name: property_set_title })"
+          @click="edit_property_set_dialog = true"
+        >
+          {{ property_set_title }}
         </v-btn>
       </header>
       <u-widget-header
@@ -163,20 +182,20 @@
         >
         </b-product-variants-option-button>
       </div>
-      <template v-if="modern && productWorkspace">
-        <div class="b-product-inventory-refined__property">
-          <div><span class="b-product-inventory-refined__help">{{ $t('add_product.inventory_modern.property_set') }}</span><span>{{ property_set_title }}</span></div>
-          <v-btn class="sd-modern-button sd-modern-button--inline" variant="text" prepend-icon="edit" @click="edit_property_set_dialog = true">{{ $t('add_product.inventory_modern.change') }}</v-btn>
-        </div>
-        <p class="b-product-inventory-refined__help b-product-inventory-refined__options-scope">{{ $t('add_product.inventory_modern.options_scope') }}</p>
-      </template>
+      <footer v-if="modern" class="b-product-inventory-refined__options-footer">
+        <p>
+          <v-icon size="16" aria-hidden="true">info_outline</v-icon>
+          <span>{{ $t('add_product.inventory_modern.options_scope') }}</span>
+        </p>
+        <span role="status">{{ $t('b_product_inventory.option_count', { count: $n(validate_variants.length), total: $n(Object.keys(ProductVariants).length) }) }}</span>
+      </footer>
       </div>
     </component>
 
     <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Variants List ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
     <div
-      v-if="hasVariants || product_variants.length"
+      v-if="modeCards ? variantMode : (hasVariants || product_variants.length)"
       :class="modern ? 'sd-modern-widget sd-modern-data-table b-product-inventory-refined__list' : 'widget-box -large'"
     >
       <header v-if="modern" class="sd-modern-header b-product-inventory-refined__section-header">
@@ -184,12 +203,15 @@
           <h2>{{ $t('b_product_inventory.variants_title') }} <span class="b-product-inventory-refined__count">{{ product_variants.length }}</span></h2>
           <p class="sd-modern-subtitle">{{ $t('b_product_inventory.variants_hint') }}</p>
         </div>
-        <div v-if="productWorkspace" class="sd-modern-actions b-product-inventory-refined__list-actions">
-          <v-btn v-if="hasVariants && !add_by_dropShipping" class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" prepend-icon="add" @click="showEdit()">{{ $t('product_admin.inventory.variants.add_action') }}</v-btn>
-          <u-smart-menu modern icon="more_horiz" :title="$t('add_product.inventory_modern.more_tools')" :items="inventory_menu" :with-trashed="withTrashed" has-with-trashed @update:withTrashed="(val) => $emit('update:withTrashed', val)" />
+        <div class="sd-modern-actions b-product-inventory-refined__list-actions">
+          <v-btn v-if="(modeCards || (productWorkspace && hasVariants)) && !add_by_dropShipping" class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" prepend-icon="add" :disabled="modeCards && !validate_variants.length" @click="showEdit()">{{ $t('product_admin.inventory.variants.add_action') }}</v-btn>
+          <v-btn class="sd-modern-button" color="primary" variant="text" prepend-icon="auto_fix_high" :disabled="add_by_dropShipping" @click="showBulkAdd()">
+            {{ $t('product_inventory_management_physical.menu.add_bulk.title') }}
+          </v-btn>
+          <u-smart-menu v-if="productWorkspace || modeCards" modern icon="more_horiz" :title="$t('add_product.inventory_modern.more_tools')" :items="inventory_menu" :with-trashed="withTrashed" has-with-trashed @update:withTrashed="(val) => $emit('update:withTrashed', val)" />
         </div>
       </header>
-      <div v-if="modern" class="sd-modern-list-header b-product-inventory-refined__columns" aria-hidden="true">
+      <div v-if="modern && (!modeCards || product_variants.length)" class="sd-modern-list-header b-product-inventory-refined__columns" aria-hidden="true">
         <span>{{ $t('b_product_inventory.identifiers') }}</span>
         <span>{{ $t('b_product_inventory.options_title') }}</span>
         <span>{{ $t(productWorkspace ? 'b_product_inventory.base_price' : 'b_product_inventory.pricing') }}</span>
@@ -208,14 +230,8 @@
           :product-workspace="productWorkspace"
           :validate-variants="validate_variants"
           has-delete
-          @delete="
-            withTrashed
-              ? undefined
-              : DeleteItemByID(product_variants, product_variant.id)
-          "
-          @restore="
-            (_variant) => AddOrUpdateItemByID(product_variants, _variant)
-          "
+          @delete="onVariantDeleted(product_variant.id)"
+          @restore="onUpdateVariants"
           @select="showEdit(product_variant)"
         />
       </v-fade-transition>
@@ -229,14 +245,14 @@
         new variants.
       </div>
 
-      <p v-if="modern && !product_variants.length" class="b-product-inventory-refined__empty">{{ $t('b_product_inventory.empty') }}</p>
+      <p v-if="modern && !product_variants.length" class="b-product-inventory-refined__empty">{{ $t(modeCards ? 'b_product_inventory.stock_quantity.empty_setup' : 'b_product_inventory.empty') }}</p>
       <div v-if="modern && !productWorkspace && product_variants.length" class="b-product-inventory-refined__legend" role="group" :aria-label="$t('b_product_inventory.row_shading')">
         <span>{{ $t('b_product_inventory.row_shading') }}</span>
         <span><i class="b-product-inventory-refined__swatch inactive-overlay -amber" aria-hidden="true"></i>{{ $t('b_product_inventory.inactive') }}</span>
         <span><i class="b-product-inventory-refined__swatch inactive-overlay -red" aria-hidden="true"></i>{{ $t('b_product_inventory.missing_option') }}</span>
         <span><i class="b-product-inventory-refined__swatch inactive-overlay" aria-hidden="true"></i>{{ $t('b_product_inventory.shading_unavailable') }}</span>
       </div>
-      <footer v-if="modern" class="sd-modern-table-footer b-product-inventory-refined__footer">
+      <footer v-if="modern && (!modeCards || product_variants.length)" class="sd-modern-table-footer b-product-inventory-refined__footer">
         <span>{{ $t('b_product_inventory.variant_count', { count: product_variants.length }) }}</span>
         <div class="b-product-inventory-refined__pagination">
           <div class="b-product-inventory-refined__page-size">
@@ -256,37 +272,131 @@
     </div>
     <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ No variant Mode ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-    <div v-if="!hasVariants" :class="modern ? 'sd-modern-widget b-product-inventory-refined__quantity' : 'widget-box -large my-5'">
-      <header v-if="modern && productWorkspace" class="sd-modern-header b-product-inventory-refined__section-header"><div><h2><v-icon aria-hidden="true">inventory_2</v-icon>{{ $t('add_product.inventory_modern.product_stock') }}</h2></div></header>
-      <u-widget-header
-        v-else
-        :title="$t('global.commons.inventory')"
-        icon="shelves"
-      ></u-widget-header>
+    <div v-if="modeCards ? !variantMode : !hasVariants" :class="stock_editor ? 'sd-modern-widget b-product-stock' : modern ? 'sd-modern-widget b-product-inventory-refined__quantity' : 'widget-box -large my-5'">
+      <template v-if="stock_editor">
+        <header class="b-product-stock__heading">
+          <b-product-edit-info-icon name="Archive" :size="22" :stroke-width="1.8" />
+          <div>
+            <h2>{{ $t(modeCards ? 'b_product_inventory.stock_quantity.title' : 'add_product.inventory_modern.product_stock') }}</h2>
+            <p>{{ stock_help }}</p>
+          </div>
+        </header>
 
-      <component :is="modern && productWorkspace ? 'p' : 'VListSubheader'" :class="{ 'b-product-inventory-refined__help b-product-inventory-refined__stock-help': modern && productWorkspace }">
-        {{
-          add_by_dropShipping
-            ? $t("product_inventory_management_physical.subtitle.dropshipping")
-            : is_marketplace
-              ? $t("product_inventory_management_physical.subtitle.marketplace")
-              : $t(modern && productWorkspace ? 'add_product.inventory_modern.stock_hint' : "product_inventory_management_physical.subtitle.default")
-        }}
-      </component>
+        <div class="b-product-stock__controls" :class="{ 'b-product-stock__controls--single': modeCards }">
+          <div v-if="modeCards" class="b-product-stock__current">
+            <span>{{ $t('b_product_inventory.stock_quantity.current') }}</span>
+            <strong><bdi>{{ $n(Number(product.quantity), { maximumFractionDigits: unit_float ? 3 : 0 }) }}</bdi></strong>
+            <small>{{ product.unit || $t('b_product_inventory.stock_quantity.units') }}</small>
+          </div>
+          <div class="b-product-stock__field">
+            <label :id="`${stockInputId}-label`" :for="stockInputId">{{ $t(modeCards ? 'b_product_inventory.stock_quantity.input' : 'product_admin.inventory.variants.count_input') }}</label>
+            <div class="b-product-stock__stepper" :class="{ 'b-product-stock__stepper--invalid': !stock_quantity_valid }">
+              <button
+                type="button"
+                :aria-label="$t('add_product.inventory_modern.stock_decrease')"
+                :disabled="stock_locked || busy_count || !stock_quantity_valid || Number(quantity) <= 0"
+                @click="stepStock(-1)"
+              >
+                <v-icon icon="remove" size="16" aria-hidden="true" />
+                <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start" :text="$t('add_product.inventory_modern.stock_decrease')" />
+              </button>
+              <u-number-input
+                :id="stockInputId"
+                v-model="quantity"
+                :min="0"
+                :decimal="unit_float ? 3 : 0"
+                :disabled="stock_locked"
+                :readonly="busy_count"
+                :inputmode="unit_float ? 'decimal' : 'numeric'"
+                :aria-invalid="!stock_quantity_valid"
+                :aria-describedby="!stock_quantity_valid || (unit_float && !stock_locked) ? `${stockInputId}-hint` : undefined"
+                variant="plain"
+                class="b-product-stock__input"
+                hide-details
+                @keydown.up.prevent="stepStock(1)"
+                @keydown.down.prevent="stepStock(-1)"
+              />
+              <button
+                type="button"
+                :aria-label="$t('add_product.inventory_modern.stock_increase')"
+                :disabled="stock_locked || busy_count || !stock_quantity_valid"
+                @click="stepStock(1)"
+              >
+                <v-icon icon="add" size="16" aria-hidden="true" />
+                <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start" :text="$t('add_product.inventory_modern.stock_increase')" />
+              </button>
+            </div>
+          </div>
+          <v-btn
+            v-if="!stock_locked"
+            class="sd-modern-button sd-modern-button--primary b-product-stock__save"
+            type="button"
+            color="primary"
+            :variant="stock_quantity_valid && quantity_changed ? 'flat' : 'text'"
+            :loading="busy_count"
+            :disabled="!stock_quantity_valid || !quantity_changed"
+            :aria-busy="busy_count"
+            @click.stop="setDefaultQuantity"
+          >
+            <b-product-edit-info-icon name="Save" :size="15" :stroke-width="1.8" />
+            {{ $t(busy_count ? 'add_product.inventory_modern.stock_saving' : modeCards ? 'b_product_inventory.stock_quantity.save' : 'product_admin.inventory.variants.count_input_action') }}
+            <template #loader>
+              <v-progress-circular indeterminate :size="15" :width="2" aria-hidden="true" />
+              {{ $t('add_product.inventory_modern.stock_saving') }}
+            </template>
+          </v-btn>
+          <p v-if="!stock_quantity_valid || (unit_float && !stock_locked)" :id="`${stockInputId}-hint`" class="b-product-stock__hint">
+            {{ $t(stock_quantity_valid ? 'add_product.inventory_modern.stock_precision' : 'add_product.inventory_modern.stock_invalid') }}
+          </p>
+        </div>
 
-      <div :class="modern && productWorkspace ? 'b-product-inventory-refined__stock-input' : 'max-widget-width mx-auto'">
-        <u-number-input
-          v-model="quantity"
-          :disabled="add_by_dropShipping || is_marketplace"
-          :label="$t('product_admin.inventory.variants.count_input')"
-          :min="0"
-          :decimal="unit_float?3:0"
-          :class="modern && productWorkspace ? 'sd-modern-underlined-field' : 'strong-field mt-5'"
-          :hide-details="modern && productWorkspace"
-          show-buttons
-        >
-        </u-number-input>
-      </div>
+        <div v-if="!stock_locked && (!modeCards || quantity_changed || busy_count || stock_saved)" class="b-product-stock__footer">
+          <span v-if="!modeCards">
+            {{ $t('add_product.inventory_modern.stock_saved_quantity') }}
+            <bdi>{{ $n(Number(old_quantity ?? 0), { maximumFractionDigits: unit_float ? 3 : 0 }) }}</bdi>
+          </span>
+          <span role="status">
+            <v-icon v-if="stock_saved && !quantity_changed && !busy_count" icon="check" color="success" size="14" aria-hidden="true" />
+            {{ busy_count ? $t('add_product.inventory_modern.stock_saving') : stock_quantity_valid && quantity_changed ? $t('add_product.inventory_modern.stock_unsaved') : stock_saved ? $t('add_product.inventory_modern.stock_updated') : '' }}
+          </span>
+        </div>
+        <b-product-stock-history
+          v-if="stockHistory && !stockHistory.unavailable"
+          :time-series="stockHistory"
+          :fraction-digits="unit_float ? 3 : 0"
+          :unit="product.unit"
+          :movements="stockHistory.movements"
+        />
+        <p v-if="stockHistory?.refreshFailed" class="sd-modern-subtitle mt-3" role="status">
+          {{ $t('add_product.inventory_modern.stock_history.refresh_failed') }}
+        </p>
+      </template>
+      <template v-else>
+        <header v-if="modern && productWorkspace" class="sd-modern-header b-product-inventory-refined__section-header"><div><h2><v-icon aria-hidden="true">inventory_2</v-icon>{{ $t('add_product.inventory_modern.product_stock') }}</h2></div></header>
+        <u-widget-header
+          v-else
+          :title="$t('global.commons.inventory')"
+          icon="shelves"
+        ></u-widget-header>
+
+        <component :is="modern && productWorkspace ? 'p' : 'VListSubheader'" :class="{ 'b-product-inventory-refined__help b-product-inventory-refined__stock-help': modern && productWorkspace }">
+          {{ stock_help }}
+        </component>
+
+        <div :class="modern && productWorkspace ? 'b-product-inventory-refined__stock-input' : 'max-widget-width mx-auto'">
+          <u-number-input
+            v-model="quantity"
+            :disabled="stock_locked"
+            :label="$t('product_admin.inventory.variants.count_input')"
+            :min="0"
+            :decimal="unit_float?3:0"
+            :class="modern && productWorkspace ? 'sd-modern-underlined-field' : 'strong-field mt-5'"
+            :hide-details="modern && productWorkspace"
+            show-buttons
+          >
+          </u-number-input>
+        </div>
+      </template>
 
       <div v-if="is_marketplace" class="pa-2">
         <v-icon class="me-1">info_outline</v-icon>
@@ -306,7 +416,7 @@
       </div>
 
       <div
-        v-if="!(add_by_dropShipping || is_marketplace)"
+        v-if="!stock_editor && !stock_locked"
         class="widget-buttons"
       >
         <v-btn
@@ -323,6 +433,7 @@
         </v-btn>
       </div>
     </div>
+    <b-product-inventory-activity v-if="modeCards && !['BPageProductEdit', 'BPageProductInventory'].includes($route?.name)" :shop="shop" :product="product" :refresh-key="activityRevision" />
   </div>
 
   <!-- ███████████████████████ Dialog > Add/Edit ███████████████████████ -->
@@ -383,8 +494,13 @@
 </template>
 
 <script lang="ts">
+import { useId } from "vue";
 import BProductVariantItem from "../../../variants/item/BProductVariantItem.vue";
+import BProductInventoryMode from "./BProductInventoryMode.vue";
+import BProductInventoryActivity from "./BProductInventoryActivity.vue";
+import BProductStockHistory from "./BProductStockHistory.vue";
 import BProductVariantAdd from "../../../variants/add/BProductVariantAdd.vue";
+import BProductEditInfoIcon from "../../../edit/info/BProductEditInfoIcon.vue";
 import UNumberInput from "../../../../../ui/number/input/UNumberInput.vue";
 import { BusinessModel } from "@selldone/core-js/enums/shop/BusinessModel";
 
@@ -402,8 +518,12 @@ import BPropertySetProductDialog from "@selldone/components-vue/backoffice/prope
 
 export default {
   name: "BProductInventoryManagementPhysical",
+  emits: ["update:withTrashed", "stock-saved"],
   mixins: [],
   components: {
+    BProductInventoryMode,
+    BProductInventoryActivity,
+    BProductStockHistory,
     BPropertySetProductDialog,
     BProductVariantsOptionButton,
     BProductVariantsBulkAdd,
@@ -411,10 +531,13 @@ export default {
     USmartMenu,
 
     UNumberInput,
+    BProductEditInfoIcon,
     BProductVariantAdd,
     BProductVariantItem,
   },
   props: {
+    modeCards: Boolean,
+    stockHistory: Object,
     modern: { type: Boolean, default: false },
     productWorkspace: { type: Boolean, default: false },
     shop: {
@@ -443,8 +566,15 @@ export default {
       default: 10,
     },
   },
+  setup() {
+    return { stockInputId: `product-stock-${useId()}` };
+  },
   data() {
     return {
+      variantSetup: this.modeCards && this.withTrashed,
+      converting: false,
+      conversionError: '',
+      activityRevision: 0,
       ProductVariants: ProductVariants,
       GetVariantNameByCode: GetVariantNameByCode,
       GetVariantIconByCode: GetVariantIconByCode,
@@ -471,6 +601,7 @@ export default {
 
       quantity: 0,
       old_quantity: 0,
+      stock_saved: false,
 
       dialog: false,
       dialog_pre: false,
@@ -486,8 +617,32 @@ export default {
   },
 
   computed: {
+    liveVariants() {
+      return (this.product.product_variants ?? []).filter(row => !row.deleted_at);
+    },
+    variantMode() {
+      return this.variantSetup || this.liveVariants.length > 0;
+    },
     workspaceBusy() {
-      return this.busy_count || this.busy_save;
+      return this.busy_count || this.busy_save || this.converting;
+    },
+    stock_editor() {
+      return this.modeCards || (this.modern && this.productWorkspace && this.$route?.name === "BPageProductEdit");
+    },
+    stock_locked() {
+      return this.add_by_dropShipping || this.is_marketplace;
+    },
+    stock_help() {
+      if (this.add_by_dropShipping) return this.$t("product_inventory_management_physical.subtitle.dropshipping");
+      if (this.is_marketplace) return this.$t("product_inventory_management_physical.subtitle.marketplace");
+      if (this.modeCards) return this.$t('b_product_inventory.stock_quantity.subtitle');
+      return this.$t(this.modern && this.productWorkspace
+        ? "add_product.inventory_modern.stock_hint"
+        : "product_inventory_management_physical.subtitle.default");
+    },
+    stock_quantity_valid() {
+      const quantity = Number(this.quantity);
+      return Number.isFinite(quantity) && quantity >= 0;
     },
     // Set count only matters once the typed quantity differs from the saved one (the input may emit strings).
     quantity_changed() {
@@ -573,6 +728,15 @@ export default {
   },
 
   watch: {
+    'product.product_variants'(rows) {
+      if (this.modeCards) this.product_variants = rows ?? [];
+    },
+    'product.quantity'(quantity) {
+      if (this.modeCards && !this.quantity_changed) this.quantity = this.old_quantity = quantity;
+    },
+    quantity() {
+      if (this.quantity_changed) this.stock_saved = false;
+    },
     page_size() {
       if (this.modern) this.page = 1;
     },
@@ -627,6 +791,46 @@ export default {
     }
   },
   methods: {
+    leaveVariantSetup() {
+      if (this.liveVariants.length || this.workspaceBusy) return;
+      this.resetSingleStock();
+    },
+    resetSingleStock() {
+      this.variantSetup = false;
+      for (const axis of Object.keys(ProductVariants)) this[`has_${axis}`] = false;
+      this.quantity = this.old_quantity = this.product.quantity;
+      if (this.withTrashed) this.$emit('update:withTrashed', false);
+    },
+    async convertToSingleStock(payload) {
+      if (!this.modeCards || this.workspaceBusy || this.stock_locked || this.product.vendor_id || !this.liveVariants.length) return;
+      const product = this.product;
+      this.converting = true;
+      this.conversionError = '';
+      try {
+        const { data } = await axios.delete(
+          window.API.DELETE_VARIANT(this.shop.id, product.id, 'all'), { data: payload },
+        );
+        if (product !== this.product) return;
+        if (data.error || !data.success) {
+          this.conversionError = data.error_msg || this.$t('b_product_inventory.stock_quantity.convert_failed');
+          return;
+        }
+        product.variants = data.variants;
+        product.quantity = data.quantity;
+        product.product_variants = [];
+        this.product_variants = product.product_variants;
+        this.resetSingleStock();
+        this.stock_saved = true;
+        this.page = 1;
+        this.activityRevision++;
+        if (this.stockHistory) this.$emit("stock-saved");
+      } catch (error) {
+        this.conversionError = Object.values(error.response?.data?.errors ?? {}).flat()[0] ||
+          error.response?.data?.message || this.$t('b_product_inventory.stock_quantity.convert_failed');
+      } finally {
+        this.converting = false;
+      }
+    },
     clampPage() {
       if (this.modern) this.page = Math.max(1, Math.min(this.page, this.pages_count || 1));
     },
@@ -740,6 +944,10 @@ export default {
         });
     },
 
+    onVariantDeleted(id) {
+      if (!this.withTrashed) this.DeleteItemByID(this.product_variants, id);
+      this.activityRevision++;
+    },
     onUpdateVariants(...product_variants) {
       // Fix main product variants:
       if (
@@ -760,6 +968,13 @@ export default {
       });
 
       this.product_variants = this.product.product_variants;
+      if (this.modeCards) {
+        // Bulk Add can select dimensions independently of the options grid.
+        for (const axis of Object.keys(ProductVariants)) {
+          if (product_variants.some(row => !row.deleted_at && row[axis])) this[`has_${axis}`] = true;
+        }
+      }
+      this.activityRevision++;
     },
 
     uploadVariantImage(variant, attached_image_file) {
@@ -801,7 +1016,13 @@ export default {
 
     //――――――――――――――――――――――― Simple Quantity ―――――――――――――――――――――――
 
+    stepStock(step: number) {
+      if (this.stock_locked || this.busy_count || !this.stock_quantity_valid) return;
+      this.quantity = Number(Math.max(0, Number(this.quantity) + step).toFixed(this.unit_float ? 3 : 0));
+    },
+
     setDefaultQuantity() {
+      if (this.stock_editor && (this.stock_locked || this.busy_count || !this.stock_quantity_valid || !this.quantity_changed)) return;
       this.busy_count = true;
 
       (this.IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
@@ -825,7 +1046,13 @@ export default {
             ),
           );
           this.product.quantity = quantity;
+          this.activityRevision++;
+          if (this.stock_editor) {
+            this.quantity = quantity;
+            this.stock_saved = true;
+          }
           this.old_quantity = this.quantity;
+          if (this.stockHistory) this.$emit("stock-saved");
 
           this.$forceUpdate(); // Update vue component!
         })
@@ -872,7 +1099,35 @@ export default {
   &__section-header h2 { margin: 0; font-size: 16px; font-weight: 500; line-height: 22px; }
   &__section-header .sd-modern-subtitle { margin-block-start: 3px; font-size: 12px; line-height: 18px; }
   &__count { font-size: 12px; color: var(--sd-modern-muted); font-weight: 400; margin-inline-start: 5px; }
-  &__attributes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  &__options { container: variant-options / inline-size; }
+  &__options-header { gap: 10px; align-items: center; margin-block-end: 13px; }
+  &__options-header > div { flex: 1 1 220px; min-width: 0; }
+  &__options-header h2 { font-size: 17px; font-weight: 600; line-height: 24px; }
+  &__options-header .sd-modern-subtitle { margin-block-start: 2px; font-size: 13px; line-height: 19px; }
+  &__property-set {
+    max-width: 100%;
+    min-height: 40px;
+    padding: 7px 12px;
+    white-space: normal;
+  }
+  &__property-set :deep(.v-btn__content) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  &__attributes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  &__options-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-block-start: 12px;
+    padding-block-start: 9px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  &__options-footer p { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
+  &__options-footer p > .v-icon { flex: none; margin-block-start: 1px; }
+  &__options-footer > span { white-space: nowrap; }
   &__columns { display: grid; grid-template-columns: var(--inventory-columns); gap: 12px; padding: 0 12px 9px; border-block-end: 1px solid var(--sd-modern-border); }
   &__empty { margin: 0; padding: 30px 12px; text-align: center; color: var(--sd-modern-muted); }
   &__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 12px 12px 0; font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
@@ -893,14 +1148,12 @@ export default {
     --inventory-columns: minmax(135px, 1.2fr) minmax(110px, 1fr) minmax(150px, 1.4fr) 65px 85px 64px;
   }
   @media (max-width: 959px) {
-    &__attributes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     &__columns { display: none; }
   }
   @media (max-width: 599px) {
     .sd-modern-widget { padding: 12px; }
     &__header, &__section-header { align-items: flex-start; flex-wrap: wrap; }
     &__header .sd-modern-actions { width: 100%; }
-    &__attributes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     &__footer { align-items: flex-start; flex-direction: column; }
     &__pagination { width: 100%; justify-content: space-between; gap: 4px; }
     &__pagination :deep(.v-pagination__item), &__pagination :deep(.v-pagination__prev), &__pagination :deep(.v-pagination__next) { margin-inline: 0; }
@@ -908,7 +1161,16 @@ export default {
   }
   @media (max-width: 599px), (pointer: coarse) {
     &__page-size :deep(.v-field) { --v-input-control-height: 44px; }
+    &__property-set { min-height: 44px; }
   }
+}
+
+@container variant-options (max-width: 700px) {
+  .b-product-inventory-refined__attributes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container variant-options (max-width: 440px) {
+  .b-product-inventory-refined__attributes { grid-template-columns: minmax(0, 1fr); }
 }
 
 .b-product-inventory-refined--workspace {
@@ -943,15 +1205,11 @@ export default {
   .b-product-inventory-refined__options[open] .b-product-inventory-refined__chevron { transform: rotate(180deg); }
   .b-product-inventory-refined__options-body { padding: 0 23px 23px; box-sizing: border-box; }
   .b-product-inventory-refined__help { margin: 0; font-size: 12px; line-height: 20px; color: var(--sd-modern-muted); }
-  .b-product-inventory-refined__attributes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 18px; margin-block-start: 17px; }
-  .b-product-inventory-refined__property { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-start: 19px; }
-  .b-product-inventory-refined__property > div { display: grid; gap: 3px; min-width: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-  .b-product-inventory-refined__options-scope { margin-block-start: 18px; }
   .b-product-inventory-refined__section-header { gap: 15px; align-items: flex-start; margin-block-end: 23px; }
   .b-product-inventory-refined__section-header h2 { font-size: 16px; line-height: 24px; font-weight: 500; display: flex; align-items: center; gap: 9px; }
   .b-product-inventory-refined__section-header h2 > .v-icon { font-size: 18px; color: var(--sd-modern-muted); }
   .b-product-inventory-refined__section-header .sd-modern-subtitle { margin-block-start: 5px; font-size: 12px; line-height: 20px; }
-  .b-product-inventory-refined__list-actions { flex: 0 0 auto; flex-wrap: nowrap; gap: 9px; }
+  .b-product-inventory-refined__list-actions { flex: 0 1 auto; flex-wrap: wrap; gap: 9px; }
   .b-product-inventory-refined__list-actions :deep(.sd-modern-icon-button .v-icon) { font-size: 16px; }
   .b-product-inventory-refined__columns { display: grid; grid-template-columns: var(--inventory-columns); gap: 10px; padding: 0 12px 10px; }
   .b-product-inventory-refined__footer { margin-block-start: 4px; padding-block-start: 15px; font-size: 11px; line-height: 18px; }
@@ -977,7 +1235,6 @@ export default {
 
 @container product-inventory (max-width: 650px) {
   .b-product-inventory-refined--workspace .b-product-inventory-refined__columns { display: none; }
-  .b-product-inventory-refined--workspace .b-product-inventory-refined__attributes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @container product-inventory (max-width: 520px) {
@@ -1001,5 +1258,135 @@ export default {
     .b-product-inventory-refined__summary { padding-inline: 15px; gap: 9px; }
     .b-product-inventory-refined__options-body { padding-inline: 15px; }
   }
+}
+
+.b-product-inventory-refined .b-product-stock {
+  container: product-stock / inline-size;
+  min-inline-size: 0;
+  padding: 22px;
+  border-radius: 14px;
+
+  &__heading {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+    margin-block-end: 22px;
+
+    > svg { justify-self: center; color: var(--sd-modern-muted); }
+    h2 { margin: 0; font-size: 20px; font-weight: 550; line-height: 1.22; letter-spacing: -.015em; }
+    p { margin: 7px 0 0; color: var(--sd-modern-muted); font-size: 15px; line-height: 1.45; }
+  }
+
+  &__controls {
+    display: grid;
+    grid-template-columns: minmax(0, 255px) minmax(0, max-content);
+    align-items: end;
+    gap: 6px 12px;
+  }
+  &__controls--single {
+    grid-template-columns: minmax(140px, 1fr) minmax(160px, .75fr) max-content;
+    column-gap: 16px;
+  }
+  &__current {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    > span { flex-basis: 100%; color: var(--sd-modern-muted); font-size: 13px; }
+    strong { font-size: 36px; line-height: 1.15; font-weight: 550; font-variant-numeric: tabular-nums; }
+    small { color: var(--sd-modern-muted); font-size: 13px; }
+  }
+
+  &__field label { display: block; margin-block-end: 6px; font-size: 13px; font-weight: 550; }
+
+  &__stepper {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: stretch;
+    min-block-size: 46px;
+    border: 1px solid rgba(var(--v-theme-on-surface), .24);
+    border-radius: 9px;
+
+    &:focus-within { border-color: rgb(var(--v-theme-primary)); }
+    &--invalid { border-color: rgb(var(--v-theme-error)); }
+    > button {
+      display: grid;
+      place-items: center;
+      min-block-size: 44px;
+      border-radius: 8px;
+      &:hover:enabled { background: rgba(var(--v-theme-on-surface), .06); }
+      &:disabled { opacity: .43; }
+      &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; }
+    }
+  }
+
+  &__input {
+    min-inline-size: 0;
+    color: inherit;
+    :deep(.v-field) {
+      --v-input-control-height: 44px;
+      --v-input-padding-top: 0px;
+      --v-field-padding-top: 0px;
+      --v-field-padding-bottom: 0px;
+    }
+    :deep(.v-field__input) {
+      direction: ltr;
+      color: inherit;
+      font-size: 19px;
+      font-weight: 550;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+      &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; border-radius: 8px; }
+    }
+    :deep(.v-field__append-inner) { display: none; }
+  }
+
+  &__save {
+    --sd-modern-inset: var(--sd-modern-border);
+    min-inline-size: 132px;
+    max-inline-size: 100%;
+    min-block-size: 46px;
+    padding-inline: 16px;
+    border-radius: 9px;
+    font-weight: 550;
+    :deep(.v-btn__content), :deep(.v-btn__loader) { gap: 8px; white-space: normal; }
+  }
+
+  &__hint, &__footer { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  &__hint { grid-column: 1 / -1; margin: 0; }
+  &__footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 3px 14px;
+    min-block-size: 32px;
+    margin-block-start: 12px;
+    padding-block-start: 11px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    bdi { margin-inline-start: 5px; color: rgb(var(--v-theme-on-surface)); font-weight: 600; font-variant-numeric: tabular-nums; }
+  }
+}
+
+@container product-stock (max-width: 390px) {
+  .b-product-inventory-refined .b-product-stock {
+    &__heading { gap: 12px; }
+    &__controls { grid-template-columns: minmax(0, 1fr); }
+    &__save { grid-row: 3; min-inline-size: 0; }
+    &__hint { grid-row: 2; }
+  }
+}
+
+@container product-stock (max-width: 580px) {
+  .b-product-inventory-refined .b-product-stock__controls--single {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    .b-product-stock__current, .b-product-stock__save, .b-product-stock__hint { grid-row: auto; }
+  }
+}
+
+@container product-inventory (max-width: 435px) {
+  .b-product-inventory-refined--workspace .b-product-stock { padding: 16px; }
 }
 </style>

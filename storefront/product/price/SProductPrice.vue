@@ -13,7 +13,8 @@
   -->
 
 <template>
-  <span :title="`Price per parcel : ${calculatePrice} ${currency}`">
+  <slot v-if="$slots.default" :amount="smart_per_unit" :base-price="calculatePrice" :currency="currency" :unit="final_label" />
+  <span v-else :title="`Price per parcel : ${calculatePrice} ${currency}`">
     <u-price :amount="smart_per_unit" :currency="currency"></u-price>
     <span v-if="final_factor !== 1">/</span>
     {{ final_label }}

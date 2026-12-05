@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { parse } from "@vue/compiler-sfc";
+import { compileStyleAsync, compileTemplate, parse } from "@vue/compiler-sfc";
+import { ArrowRight, Barcode, QrCode } from "@lucide/vue";
 import ts from "typescript";
 
 const transpile = (source) => ts.transpileModule(source, {
@@ -22,8 +23,9 @@ vm.runInNewContext(transpile("export default " + options), {
   exports, URL, ProductEmbedHelper: helperExports.ProductEmbedHelper,
   DateMixin: {}, ProductMixin: {}, UChipDiscount: {}, UAvatarFolder: {}, BProductBreadcrumbs: {}, SFilesGroup: {},
   BProductTagsInput: {}, BNoteDialog: {}, SCountrySelect: {}, BProductVariantsTable: {}, UTimeProgressBar: {}, SWidgetBox: {},
-  BProductLocationsSummary: {},
-  ProductType: {}, ProductStatus: {}, MapHelper: {}, defineAsyncComponent: (loader) => loader,
+  BProductLocationsSummary: {}, BProductOverviewTitle: {},
+  ArrowRight, Barcode, QrCode,
+  ProductType: { FILE: { code: "FILE" } }, ProductStatus: {}, MapHelper: {}, defineAsyncComponent: (loader) => loader,
 });
 const component = exports.default;
 function fixture() {
@@ -67,4 +69,58 @@ test("preview and copied code follow the current product instead of retaining a 
   assert.equal(new URL(state.iframe_preview_src).pathname, "/iframe/embed/@demo/product/44");
   assert.ok(state.iframe_code.includes('/product/44"'));
   assert.ok(state.iframe_code.includes('title="New &amp; &lt;safe&gt; title"'));
+});
+
+test("the product overview template and scoped styles compile", async () => {
+  const { errors } = compileTemplate({
+    source: descriptor.template.content,
+    filename: "BProductInfoAbstractView.vue",
+    id: "product-info",
+    scoped: true,
+    transformAssetUrls: { includeAbsolute: true },
+  });
+  assert.deepEqual(errors, []);
+  const style = descriptor.styles[0];
+  const result = await compileStyleAsync({
+    source: style.content,
+    filename: "BProductInfoAbstractView.vue",
+    id: "product-info",
+    scoped: style.scoped,
+    preprocessLang: style.lang,
+  });
+  assert.deepEqual(result.errors, []);
+});
+
+test("downloadable pricing groups completed files by extension and sums stored bytes", () => {
+  const state = fixture();
+  state.product = {
+    type: "FILE",
+    price: "67000",
+    commission: "0",
+    discount: "1500",
+    files: [
+      { name: "lesson.PNG", size: 1024 },
+      { name: "practice.png", size: 2048 },
+      { name: "README", size: 0 },
+      { name: "pending.pdf", size: 4096, uploading: true },
+    ],
+  };
+  assert.equal(state.showDownloadPricing, true);
+  assert.equal(state.downloadDiscountRate, 1500 / 67000);
+  assert.equal(state.downloadFiles.count, 3);
+  assert.equal(state.downloadFiles.bytes, 3072);
+  assert.equal(JSON.stringify(state.downloadFiles.formats), '[["PNG",2],["",1]]');
+
+  state.product.files = [{ name: "guide.pdf", size: null }];
+  assert.equal(state.downloadFiles.count, 1);
+  assert.equal(state.downloadFiles.bytes, null);
+  state.product.files = [];
+  assert.equal(state.downloadFiles.count, 0);
+  state.product.files = null;
+  assert.equal(state.downloadFiles, null);
+
+  state.product.product_variants = [{ id: 1 }];
+  assert.equal(state.showDownloadPricing, false);
+  state.product = { type: "PHYSICAL" };
+  assert.equal(state.showDownloadPricing, false);
 });

@@ -21,13 +21,10 @@
     :sub-title="modern ? undefined : $t('product_flow.subtitle')"
   >
     <header v-if="modern" class="sd-modern-header">
-      <div class="sd-modern-title">
-        <v-icon class="sd-modern-icon sd-modern-icon--plain" aria-hidden="true">account_tree</v-icon>
-        <div>
-          <h2 class="sd-modern-title-text">{{ $t('product_flow.title') }}</h2>
-          <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.flow.subtitle') }}</p>
-        </div>
-      </div>
+      <b-product-overview-title icon="workflow">
+        <h2 class="sd-modern-title-text">{{ $t('product_flow.title') }}</h2>
+        <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.flow.subtitle') }}</p>
+      </b-product-overview-title>
     </header>
     <v-list :lines="3" class="border-between-vertical b-product-flow__checks" :rounded="modern ? false : 'xl'">
       <!-- --------------- Connect --------------- -->
@@ -274,6 +271,7 @@
 
 <script lang="ts">
 import { useId } from "vue";
+import BProductOverviewTitle from "@selldone/components-vue/backoffice/product/BProductOverviewTitle.vue";
 import SArticleFlow from "../../../article/add-on/flowchart/SArticleFlow.vue";
 import UPodsPanel from "../../../ui/pod/panel/UPodsPanel.vue";
 import UPodNode from "../../../ui/pod/node/UPodNode.vue";
@@ -311,6 +309,7 @@ export default {
   name: "FlowProduct",
   mixins: [ProductMixin],
   components: {
+    BProductOverviewTitle,
     SArticleFlow,
     UPrice,
     BProductFlowErrorsSubscription,
@@ -738,10 +737,6 @@ export default {
   container: product-flow / inline-size;
 
   .sd-modern-header { margin-bottom: 18px; }
-  .sd-modern-title { align-items: flex-start; }
-  .sd-modern-title-text { font-size: 16px; line-height: 24px; font-weight: 500; }
-  .sd-modern-subtitle { font-size: 12px; line-height: 19px; margin-top: 3px; }
-  .sd-modern-icon--plain { font-size: 16px; margin-top: 3px; }
 
   :deep(.b-product-flow__checks) { padding: 0; background: transparent; border-radius: 0; }
   :deep(.b-product-flow__checks > .v-row) { margin: 0; align-items: center; gap: 8px; }

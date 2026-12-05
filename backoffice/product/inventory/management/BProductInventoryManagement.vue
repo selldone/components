@@ -31,7 +31,7 @@
         :disabled="workspaceBusy || saveBlocked"
         value="variants"
       >
-        {{ $t('b_product_inventory.add_ons.tabs.variants') }}
+        {{ $t('b_product_inventory.stock_tab') }}
       </v-tab>
       <v-tab
         :id="`inventory-add-ons-tab-${$.uid}`"
@@ -51,6 +51,9 @@
       :aria-labelledby="showAddOns ? `inventory-variants-tab-${$.uid}` : undefined"
     >
       <b-product-inventory-management-physical
+        :key="product.id"
+        :mode-cards="showAddOns && modern"
+        :stock-history="stockHistory"
         :ref="(editor) => (physicalEditor = editor)"
         :for-studio="forStudio"
         :product="product"
@@ -60,6 +63,7 @@
         :modern="modern"
         :product-workspace="productWorkspace"
         @update:withTrashed="(val) => $emit('update:withTrashed', val)"
+        @stock-saved="$emit('stock-saved')"
       ></b-product-inventory-management-physical>
     </div>
 
@@ -83,6 +87,8 @@
     <!--  ███████████████████ Virtual ███████████████████ -->
     <b-product-inventory-management-virtual
       v-if="isVirtual"
+      :modern="modern && !forStudio && !productWorkspace"
+      :page-header="pageHeader"
       :product="product"
       :shop="shop"
       :vendor="vendor"
@@ -96,7 +102,8 @@
 
     <b-product-inventory-management-file
       v-if="isFile"
-      :modern="modern && !productWorkspace"
+      :modern="modern && !forStudio"
+      :page-header="pageHeader"
       :for-studio="forStudio"
       :product="product"
       :shop="shop"
@@ -105,8 +112,15 @@
 
     <!--  ███████████████████ Service ███████████████████ -->
 
+    <b-product-service-workspace
+      v-if="isService && modern && !forStudio && !productWorkspace"
+      :key="`${shop.id}:${product.id}`"
+      :shop="shop"
+      :product="product"
+      :read-only="serviceReadOnly || !!product.parent_id || !!product.deleted_at"
+    />
     <b-product-inventory-management-service
-      v-if="isService"
+      v-else-if="isService"
       :for-studio="forStudio"
       :product="product"
       :shop="shop"
@@ -119,6 +133,7 @@
       v-if="isSubscription"
       :for-studio="forStudio"
       :modern="modern"
+      :page-header="pageHeader"
       :product="product"
       :shop="shop"
       :vendor="vendor"
@@ -134,21 +149,28 @@ import BProductInventoryManagementVirtual from "../../../product/inventory/manag
 import BProductInventoryManagementPhysical from "../../../product/inventory/management/physical/BProductInventoryManagementPhysical.vue";
 import BProductInventoryManagementFile from "../../../product/inventory/management/file/BProductInventoryManagementFile.vue";
 import BProductInventoryManagementService from "../../../product/inventory/management/service/BProductInventoryManagementService.vue";
+import BProductServiceWorkspace from "@selldone/components-vue/backoffice/product/inventory/management/service/BProductServiceWorkspace.vue";
 import BProductInventoryManagementSubscription from "../../../product/inventory/management/subscription/BProductInventoryManagementSubscription.vue";
 import BProductAddOns from "@selldone/components-vue/backoffice/product/inventory/management/physical/BProductAddOns.vue";
 
 export default {
   name: "BProductInventoryManagement",
+  emits: ["update:withTrashed", "update:section", "stock-saved"],
   components: {
     BProductAddOns,
     BProductInventoryManagementSubscription,
     BProductInventoryManagementService,
+    BProductServiceWorkspace,
     BProductInventoryManagementFile,
     BProductInventoryManagementPhysical,
     BProductInventoryManagementVirtual,
   },
   props: {
     addOnsEnabled: Boolean,
+    section: String,
+    serviceReadOnly: Boolean,
+    pageHeader: Object,
+    stockHistory: Object,
     productWorkspace: { type: Boolean, default: false },
     modern: {
       type: Boolean,
@@ -176,10 +198,13 @@ export default {
     },
   },
   data() {
-    return { physicalEditor: null, addOnsEditor: null, activeSection: "variants", addOnsOpened: false };
+    return { physicalEditor: null, addOnsEditor: null, localSection: "variants", addOnsOpened: false };
   },
 
   computed: {
+    activeSection() {
+      return this.section ?? this.localSection;
+    },
     workspaceBusy() {
       return !!(this.physicalEditor?.workspaceBusy || this.addOnsEditor?.workspaceBusy);
     },
@@ -211,16 +236,22 @@ export default {
   },
 
   watch: {
+    activeSection: {
+      immediate: true,
+      handler(section) {
+        if (section === "addons") this.addOnsOpened = true;
+      },
+    },
     "product.id"() {
-      this.activeSection = "variants";
-      this.addOnsOpened = false;
+      this.localSection = "variants";
+      this.addOnsOpened = this.activeSection === "addons";
     },
   },
   methods: {
     selectSection(section) {
       if (this.workspaceBusy || this.saveBlocked) return;
-      this.activeSection = section;
-      if (section === "addons") this.addOnsOpened = true;
+      if (this.section == null) this.localSection = section;
+      this.$emit("update:section", section);
     },
   },
 };

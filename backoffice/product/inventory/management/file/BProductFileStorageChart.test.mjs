@@ -185,13 +185,17 @@ test('shared tooltip slot receives the actual slice and supports tap and Escape 
   assert.equal(f.instance.tooltipKey, 'one');
 });
 
-test('every format gets a leader callout and exact-value tooltip without a duplicate filename legend', async t => {
+test('every format gets a labeled bar with bytes and bounded per-file details', async t => {
   const f = await mount(t, chartFile, { files: distinctFormats() });
-  assert.equal(f.all(value => value.type === 'button').length, 0);
-  assert.equal(f.all(value => value.type === 'h3').length, 0);
-  assert.equal(f.all(value => value.type === 'svg')[0].props.viewBox, '0 0 360 180');
-  assert.equal(f.all(value => value.type === 'polyline').length, 6);
-  assert.equal(f.all(value => value.type === 'circle' && value.props.tabindex === '0').length, 6);
+  const rows = f.all(value => value.type === 'button');
+  assert.equal(rows.length, 6);
+  assert.match(text(rows[0]), /^PNG/);
+  const fills = f.all(value => value.props.class === 'b-product-file-storage__fill');
+  assert.equal(fills.length, rows.length);
+  for (const [index, fill] of fills.entries()) {
+    const share = (f.instance.slices[index].value / f.instance.total) * 100;
+    assert.equal(fill.props.style.inlineSize, `${share}%`);
+  }
   assert.match(text(f.all(value => value.type === 'figcaption')[0]), /File sizes for this product only/);
   const tooltipBodies = f.all(value => value.props.class === 'b-product-file-storage-tooltip text-start');
   const grouped = tooltipBodies.filter(value => text(value).includes('Other formats'));
@@ -206,22 +210,45 @@ test('every format gets a leader callout and exact-value tooltip without a dupli
   assert.match(text(png), /file-0\.png/);
 });
 
-test('empty product renders honest guidance without a donut or zero-valued samples', async t => {
-  const f = await mount(t, chartFile, { files: [] });
-  assert.match(text(f.root), /No stored files yet/);
-  assert.equal(f.all(value => value.type === 'svg').length, 0);
-  assert.equal(f.all(value => value.type === 'button').length, 0);
+test('format details open on hover or focus and tap and dismiss on Escape', async t => {
+  const f = await mount(t, chartFile, { files: distinctFormats() });
+  const firstTip = f.all(value => value.type === 'tooltip')[0];
+  const firstRow = f.all(value => value.type === 'button')[0];
+  assert.equal(firstTip.props['open-on-focus'], true);
+  assert.equal(firstTip.props['open-on-click'], false);
+  assert.equal(firstTip.props.interactive, '');
+  assert.equal(firstRow.props['aria-describedby'], 'fixture-tip');
+  firstTip.props['onUpdate:modelValue'](true);
+  await Vue.nextTick();
+  assert.equal(firstTip.props.modelValue, true);
+  emit(firstRow, 'onClick');
+  await Vue.nextTick();
+  assert.equal(firstTip.props.modelValue, true, 'tap when already focused keeps details visible');
+  emit(firstRow, 'onKeydown', 'Escape');
+  await Vue.nextTick();
+  assert.equal(firstTip.props.modelValue, false);
+  emit(firstRow, 'onClick');
+  await Vue.nextTick();
+  assert.equal(firstTip.props.modelValue, true);
 });
 
-test('six uneven formats retain every callout and left-to-right numbers in an RTL card', async t => {
+test('empty product renders honest guidance without bars or zero-valued samples', async t => {
+  const f = await mount(t, chartFile, { files: [] });
+  assert.match(text(f.root), /No stored files yet/);
+  assert.equal(f.all(value => value.type === 'button').length, 0);
+  assert.equal(f.all(value => value.props.class === 'b-product-file-storage__total').length, 0);
+});
+
+test('six uneven formats retain readable labels and left-to-right sizes in an RTL card', async t => {
   const files = formats.slice(0, 6).map((format, index) => file(index, index === 0 ? 100000 : 1, { name: `file-${index}.${format}` }));
   const f = await mount(t, chartFile, { files, dir: 'rtl' });
   assert.equal(f.all(value => value.type === 'figure')[0].props.dir, 'rtl');
-  assert.equal(f.all(value => value.type === 'svg')[0].props.dir, 'ltr');
-  assert.deepEqual(f.all(value => value.props.class === 'b-donut__label').map(text).sort(), formats.slice(0, 6).map(format => format.toUpperCase()).sort());
-  assert.equal(f.all(value => value.type === 'polyline').length, 6);
-  assert.equal(f.all(value => value.props.class === 'b-donut__value' && text(value) === '<0.1%').length, 5);
-  assert.equal(text(f.all(value => value.props.class === 'b-donut__total')[0]), numeral(100005).format('0.[0] ib'));
+  assert.deepEqual(f.all(value => value.props.class === 'b-product-file-storage__label').map(text), formats.slice(0, 6).map(format => format.toUpperCase()));
+  const values = f.all(value => value.props.class === 'b-product-file-storage__value');
+  assert.equal(values.length, 6);
+  assert.ok(values.every(value => value.props.dir === 'ltr'));
+  assert.ok(values.slice(1).every(value => text(value) === '1 B'));
+  assert.equal(text(f.all(value => value.props.class === 'b-product-file-storage__total')[0]), numeral(100005).format('0.[0] ib'));
 });
 
 test('SVG activators keep teleported tooltip markup in the HTML namespace with real DOM keyboard events', async () => {

@@ -16,17 +16,12 @@ import {notify} from "@kyvg/vue3-notification";
 import {EventBus} from "@selldone/components-vue/utils/events/EventBus.ts";
 import {isString} from "lodash-es";
 
-// Event listener to detect when the user is refreshing or navigating away from the page.
-// This sets a flag in localStorage to indicate that a page refresh is in progress.
-window.addEventListener('beforeunload', () => {
-  localStorage.setItem('isRefreshing', 'true');
-});
-
-// Event listener to detect when the page has fully loaded.
-// This clears the refresh flag from localStorage to allow normal operations.
-window.addEventListener('load', () => {
-  localStorage.removeItem('isRefreshing');
-});
+// pagehide fires after navigation is accepted; pageshow also runs on a back/forward cache restore.
+let pageHidden = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { pageHidden = true; });
+  window.addEventListener("pageshow", () => { pageHidden = false; });
+}
 
 
 class NotificationService {
@@ -61,7 +56,7 @@ class NotificationService {
   static showSuccessAlert(
     title: string | null,
     message: string | null,
-    icon = "done",
+    icon = "check_circle_outline",
     duration = 3000,
     img = null,
   ) {
@@ -189,14 +184,7 @@ class NotificationService {
       error: string | { error: true; error_msg: string; code?: number } | any,
   ) {
 
-   const isRefreshing = localStorage.getItem('isRefreshing');
-   // Skip showing the error if the page is refreshing
-   if (isRefreshing === 'true') {
-     console.warn('Page is refreshing, skipping error display.');
-     return;
-   }
-
-    if (!error) return;
+    if (!error || pageHidden || typeof window === "undefined") return;
     if (isString(error)) {
       NotificationService.showErrorAlert(
           window.$t("global.notification.error") as string,

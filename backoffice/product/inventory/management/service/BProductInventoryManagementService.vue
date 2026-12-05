@@ -27,7 +27,8 @@
 
       <u-number-input
         v-model="quantity"
-        :disabled="add_by_dropShipping"
+        :disabled="!canWrite || busy"
+        :decimal="product.unit_float ? 3 : 0"
         :label="$t('product_admin.inventory.variants.count_input')"
         :min="0"
         class="max-width-field mx-auto"
@@ -38,6 +39,7 @@
       <div class="widget-buttons">
         <v-btn
           :loading="busy"
+          :disabled="!canSaveQuantity"
           color="primary"
           size="x-large"
           @click.stop="setDefaultQuantity"
@@ -49,32 +51,22 @@
     </div>
 
     <div v-if="has_booking" class="widget-box -large mb-5">
-      <u-widget-header icon="calendar_month" title="Booking Calendar">
+      <u-widget-header icon="calendar_month" :title="$t('service_design.refined.dates_title')">
       </u-widget-header>
 
-      <v-list-subheader>
-        Simply click on the days in the calendar below to mark up to 30 days as
-        unavailable.
+      <v-list-subheader v-if="canWrite">
+        {{ $t('service_design.refined.dates_help') }}
       </v-list-subheader>
       <u-loading-progress v-if="busy_output"></u-loading-progress>
 
-      <v-date-picker
-        :model-value="outputs.disabled.map((d) => new Date(d))"
-        @update:model-value="
-          (v) =>
-            (outputs.disabled = v
-              .filter((x) => x?.isAfterToday() || x?.isToday())
-              .map((date) => date))
-        "
-        title="Unavailable Dates"
-        view-mode="month"
-        width="100%"
-        multiple
-        :min="new Date().setStart()"
-        bg-color="transparent"
-        @update:modelValue="updateProductOutput"
-      >
-      </v-date-picker>
+      <u-service-date-availability
+        :key="`${scope}:${type.code}`"
+        :model-value="blockedDates"
+        :min="minimumDate"
+        :editable="canWrite"
+        :disabled="busy_output || !canWrite"
+        @update:model-value="updateProductOutput"
+      />
     </div>
   </div>
 </template>
@@ -82,16 +74,16 @@
 <script lang="ts">
 import UNumberInput from "../../../../../ui/number/input/UNumberInput.vue";
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
-import { throttle } from "lodash-es";
-import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
-
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
+import UServiceDateAvailability from "../../../../../ui/date/service-availability/UServiceDateAvailability.vue";
+import { serviceDateKey } from "../../../../../ui/date/service-availability/service-calendar";
+import { getServiceClock, getServiceTimezone } from "../../../../../storefront/product/service/service-appointment";
 
 export default {
   name: "BProductInventoryManagementService",
-  mixins: [DateMixin ],
   components: {
     UNumberInput,
+    UServiceDateAvailability,
   },
   props: {
     shop: {
@@ -110,115 +102,110 @@ export default {
   data() {
     return {
       busy: false,
-
-      quantity: "",
-
-      //--------------------
-      outputs: null, // Service: Type and inputs information (Object)
       busy_output: false,
+      disposed: false,
+      quantity: this.product.quantity,
     };
   },
 
   computed: {
     IS_VENDOR_PANEL() {
       /*🟢 Vendor Panel 🟢*/
-      return (
-        this.$route.params.vendor_id &&
-        this.$route.matched.some((record) => record.meta.vendor)
-      );
+      return this.$route.matched.some((record) => record.meta.vendor);
     },
 
-    add_by_dropShipping() {
-      return !!this.product.parent_id;
+    scope() {
+      const vendor = this.IS_VENDOR_PANEL ? this.$route.params.vendor_id : '';
+      return `${this.shop.id}:${this.product.id}:${vendor ?? ''}`;
     },
 
-    //--------------------
+    canWrite() {
+      return !!this.shop.id && !!this.product.id && !this.product.parent_id && !this.product.deleted_at &&
+        (!this.product.shop_id || String(this.product.shop_id) === String(this.shop.id)) &&
+        (!this.IS_VENDOR_PANEL || !!this.$route.params.vendor_id);
+    },
+
+    canSaveQuantity() {
+      return this.canWrite && !this.busy && Number.isFinite(this.quantity) && this.quantity >= 0;
+    },
 
     type() {
-      return this.outputs?.type && ServiceTypes[this.outputs.type];
+      return ServiceTypes[this.product.outputs?.type];
     },
     has_booking() {
-      return this.type?.form.includes("booking");
+      return this.type?.form?.includes("booking");
+    },
+    blockedDates() {
+      const disabled = this.product.outputs?.disabled;
+      return Array.isArray(disabled) ? [...new Set(disabled.map(serviceDateKey).filter(Boolean))].sort() : [];
+    },
+    minimumDate() {
+      return getServiceClock(getServiceTimezone(this.product.outputs) || 'UTC', new Date()).date;
     },
   },
 
-  watch: {},
-  created() {
-    this.quantity = this.product.quantity;
-    this.outputs = Object.assign({}, this.product.outputs);
+  watch: {
+    scope() { this.quantity = this.product.quantity; },
+    'product.quantity'(quantity, previous) {
+      if (this.quantity === previous) this.quantity = quantity;
+    },
   },
+  beforeUnmount() { this.disposed = true; },
   methods: {
+    canApply(product, scope) {
+      return !this.disposed && this.canWrite && this.product === product && this.scope === scope;
+    },
+
     //――――――――――――――――――――――― Simple Quantity ―――――――――――――――――――――――
 
-    setDefaultQuantity() {
+    async setDefaultQuantity() {
+      if (!this.canSaveQuantity) return;
+      const { product, scope, quantity } = this;
+      const url = this.IS_VENDOR_PANEL
+        ? window.VAPI.POST_MY_VENDOR_PRODUCT_QUANTITY(this.$route.params.vendor_id, product.id)
+        : window.API.POST_PRODUCT_QUANTITY(this.shop.id, product.id);
       this.busy = true;
-
-      axios
-        .post(
-          window.API.POST_PRODUCT_QUANTITY(
-            this.product.shop_id,
-            this.product.id,
-          ),
-          {
-            quantity: this.quantity,
-          },
-        )
-        .then((response) => {
-          if (!response.data.error) {
-            NotificationService.showSuccessAlert(
-              null,
-              this.$t(
-                "product_admin.inventory.variants.notifications.save_product_inventory_success",
-              ),
-            );
-            this.product.quantity = response.data.quantity;
-            this.$forceUpdate(); // Update vue component!
-          } else {
-            NotificationService.showErrorAlert(null, response.data.error_msg);
-          }
-        })
-        .catch((error) => {
-          NotificationService.showLaravelError(error);
-        })
-        .finally(() => {
-          this.busy = false;
-        });
+      try {
+        const { data } = await axios.post(url, { quantity });
+        if (!this.canApply(product, scope)) return;
+        if (data.error) {
+          NotificationService.showErrorAlert(null, data.error_msg);
+          return;
+        }
+        this.quantity = product.quantity = data.quantity;
+        NotificationService.showSuccessAlert(null, this.$t('product_admin.inventory.variants.notifications.save_product_inventory_success'));
+      } catch (error) {
+        if (this.canApply(product, scope)) NotificationService.showLaravelError(error);
+      } finally {
+        this.busy = false;
+      }
     },
 
-    updateProductOutput: throttle(function () {
-      // Debounce: Speed up first load!
+    async updateProductOutput(disabled) {
+      if (!this.canWrite || !this.has_booking || this.busy_output || !Array.isArray(disabled) ||
+        JSON.stringify(disabled) === JSON.stringify(this.blockedDates)) return;
+      const { product, scope } = this;
+      const expected_outputs = JSON.stringify(product.outputs);
+      const outputs = { ...JSON.parse(expected_outputs), disabled };
+      const url = this.IS_VENDOR_PANEL
+        ? window.VAPI.POST_MY_VENDOR_PRODUCT_SET_OUTPUTS(this.$route.params.vendor_id, product.id)
+        : window.API.POST_PRODUCT_SET_OUTPUTS(this.shop.id, product.id);
       this.busy_output = true;
-
-      axios
-        .post(
-          this.IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
-            ? window.VAPI.POST_MY_VENDOR_PRODUCT_SET_OUTPUTS(
-                this.$route.params.vendor_id,
-                this.product.id,
-              )
-            : window.API.POST_PRODUCT_SET_OUTPUTS(
-                this.shop.id,
-                this.product.id,
-              ),
-          {
-            outputs: this.outputs,
-          },
-        )
-        .then(({ data }) => {
-          if (data.error) {
-            return NotificationService.showErrorAlert(null, data.error_msg);
-          }
-          NotificationService.showSuccessAlert(null, "The product outputs have been updated.");
-
-          this.product.outputs = data.outputs;
-        })
-        .catch((error) => {
-          NotificationService.showLaravelError(error);
-        })
-        .finally(() => {
-          this.busy_output = false;
-        });
-    }, 3000),
+      try {
+        const { data } = await axios.post(url, { outputs, expected_outputs });
+        if (!this.canApply(product, scope)) return;
+        if (data.error) {
+          NotificationService.showErrorAlert(null, data.error_msg);
+          return;
+        }
+        if (JSON.stringify(product.outputs) === expected_outputs) product.outputs = data.outputs;
+        NotificationService.showSuccessAlert(null, this.$t('service_design.refined.workspace.availability_saved'));
+      } catch (error) {
+        if (this.canApply(product, scope)) NotificationService.showLaravelError(error);
+      } finally {
+        this.busy_output = false;
+      }
+    },
   },
 };
 </script>

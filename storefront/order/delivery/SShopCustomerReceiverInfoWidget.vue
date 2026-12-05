@@ -14,10 +14,11 @@
 
 <template>
   <div :class="{ dark: dark }" class="s--shop-buyer-receiver-info-widget">
-    <p class="text-start-dir my-1">
-      <i class="fas fa-truck me-1" />
-      {{ $t("global.receiver_info.address") }}
-      :
+    <p class="my-1">
+      <span class="receiver-address-label">
+        <MapPin :size="15" :stroke-width="1.75" aria-hidden="true" />
+        {{ $t("global.receiver_info.address") }} :
+      </span>
 
       <flag
         v-if="receiverInfo.country"
@@ -31,36 +32,34 @@
         class="max-width-field-mini"
         filled
         item-value="alpha2"
-        label="Select your country"
+        :label="$t('global.commons.country')"
         required
         rounded
         @change="(val) => $emit('update:country', val)"
       ></s-country-select>
 
-      <span class="field-value" @click.stop="$emit('show:map')">
+      <button type="button" class="field-value" @click.stop="$emit('show:map')">
         {{
           receiverInfo.address
             ? MapHelper.GenerateFullAddressFromMapInfo(receiverInfo)
             : $t("global.receiver_info.enter_value")
         }}
-      </span>
+      </button>
     </p>
 
     <p v-if="has_postcode" class="my-1">
       {{ $t("global.receiver_info.postcode") }}
       :
-      <span class="field-value" @click.stop="$emit('show:detail')">
+      <button type="button" class="field-value" @click.stop="$emit('show:detail')">
         {{
           receiverInfo.postal ? receiverInfo.postal : $t("global.commons.empty")
         }}
-      </span>
+      </button>
       <span
         v-if="!receiverInfo.postal"
         class="ms-4 text-red text-lowercase d-inline-flex align-center"
       >
-        <v-icon class="me-2 blink-me" color="red" size="14"
-          >fa:fas fa-exclamation-circle</v-icon
-        >
+        <CircleAlert class="me-1" :size="14" :stroke-width="1.75" aria-hidden="true" />
         {{ $t("global.commons.mandatory") }}!
       </span>
     </p>
@@ -68,22 +67,20 @@
     <p class="my-1">
       {{ $t("global.receiver_info.tel") }}
       :
-      <span class="field-value" @click.stop="$emit('show:detail')">
+      <button type="button" class="field-value" @click.stop="$emit('show:detail')">
         {{
           receiverInfo.phone
             ? `${receiverInfo.phone}`
             : $t("global.receiver_info.enter_value")
         }}
         {{ receiverInfo.full_name }}
-      </span>
+      </button>
 
       <span
         v-if="!receiverInfo.phone"
         class="ms-4 text-red text-lowercase d-inline-flex align-center"
       >
-        <v-icon class="me-2 blink-me" color="red" size="14"
-          >fa:fas fa-exclamation-circle</v-icon
-        >
+        <CircleAlert class="me-1" :size="14" :stroke-width="1.75" aria-hidden="true" />
         {{ $t("global.commons.mandatory") }}!
       </span>
     </p>
@@ -91,51 +88,57 @@
     <p class="my-1">
       {{ $t("global.receiver_info.address_note") }}
       :
-      <span class="field-value" @click.stop="$emit('show:detail')">
+      <button type="button" class="field-value" @click.stop="$emit('show:detail')">
         {{
           receiverInfo.message
             ? receiverInfo.message
             : $t("global.commons.empty")
         }}
-      </span>
+      </button>
     </p>
 
-    <v-img
+    <button
       v-if="!noMap"
-      :max-width="receiverInfo.location ? 640 : 64"
-      :min-height="receiverInfo.location ? 250 : undefined"
-      :src="
-        receiverInfo.location
-          ? `https://api.mapbox.com/styles/v1/mapbox/streets-v11/static/${receiverInfo.location.lng},${receiverInfo.location.lat},17,0,0/800x400?access_token=pk.eyJ1IjoicGFqdWhhYW4iLCJhIjoiY2sxaHNtbnU3MDFjcjNta2V0OTZ0d2ExYiJ9.YKRh0EP7NnhbmuSil7AvSw`
-          : require('../../../assets/icons/map-shop.svg')
-      "
-      class="map-view-box -jumping pointer-pointer fadeIn delay_300 rounded-18px mx-auto my-3"
-      cover
-      height="auto"
-      width="100%"
+      type="button"
+      class="receiver-map"
+      :aria-label="$t('global.actions.change') + ' · ' + $t('global.receiver_info.address')"
       @click="$emit('show:map')"
     >
-      <u-map-view-pin
-        v-if="receiverInfo.location"
-        class="map-pointer"
-      ></u-map-view-pin>
-    </v-img>
+      <v-img
+        :src="receiverInfo.location
+          ? MapHelper.GetMapImage(receiverInfo.location.lng, receiverInfo.location.lat, 17, '800x400')
+          : mapShop"
+        :height="receiverInfo.location ? 'var(--receiver-map-height, 250px)' : 64"
+        :cover="!!receiverInfo.location"
+        class="map-view-box"
+        alt=""
+      >
+        <u-map-view-pin v-if="receiverInfo.location" class="map-pointer" />
+      </v-img>
+      <span class="receiver-map__action">
+        <Pencil :size="14" :stroke-width="1.75" aria-hidden="true" />
+        {{ $t("global.actions.change") }}
+      </span>
+    </button>
   </div>
 </template>
 
 <script lang="ts">
+import { CircleAlert, MapPin, Pencil } from "@lucide/vue";
 import SCountrySelect from "../../../ui/country/select/SCountrySelect.vue";
 import UMapViewPin from "../../../ui/map/view/market/UMapViewPin.vue";
 import { CountriesResourceHelper } from "@selldone/components-vue/utils/country/CountriesResourceHelper.ts";
-import MapMixin from "@selldone/components-vue/mixin/map/MapMixin.ts";
+import mapShop from "../../../assets/icons/map-shop.svg";
 import {MapHelper} from "@selldone/core-js/helper";
 
 export default {
   name: "SShopCustomerReceiverInfoWidget",
-  components: { UMapViewPin, SCountrySelect, MapMixin },
+  components: { CircleAlert, MapPin, Pencil, UMapViewPin, SCountrySelect },
+  emits: ["show:map", "show:detail", "update:country"],
+  setup: () => ({ mapShop }),
   props: {
     receiverInfo: {
-      require: true,
+      required: true,
       type: Object,
     },
     dark: {
@@ -188,19 +191,59 @@ export default {
 ━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
  */
 .s--shop-buyer-receiver-info-widget {
-  &.dark {
-    .field-value {
-      color: #ffffff;
-      border-bottom: 1px dotted rgba(255, 255, 255, 0.78);
-    }
+  .receiver-address-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    svg { align-self: center; flex: none; }
+  }
+
+  &.receipt-inset {
+    p { font-size: 12px; line-height: 1.5; color: var(--receipt-muted); }
+    .receiver-address-label { font-weight: 600; }
+    .field-value { color: var(--receipt-ink); }
+    .receiver-map { margin-block: 8px 0; border-radius: 8px; }
+    .receiver-map__action { background: var(--receipt-paper); color: var(--receipt-ink); }
   }
 
   .field-value {
-    font-size: 0.9em;
+    text-align: start;
+    overflow-wrap: anywhere;
+    color: inherit;
+    border-bottom: 1px dotted currentColor;
+    font: inherit;
     font-weight: 500;
-    color: #444;
-    border-bottom: 1px dotted #555;
-    cursor: pointer;
+  }
+
+  .receiver-map {
+    position: relative;
+    display: block;
+    inline-size: 100%;
+    margin-block: 10px;
+    overflow: hidden;
+    border-radius: 12px;
+    background: rgba(var(--v-theme-on-surface), .06);
+  }
+
+  .receiver-map__action {
+    position: absolute;
+    inset-inline-end: 8px;
+    inset-block-end: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: rgb(var(--v-theme-surface));
+    color: rgb(var(--v-theme-on-surface));
+    box-shadow: 0 1px 5px #0002;
+    font-size: .8125rem;
+    font-weight: 600;
+  }
+
+  button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
   }
 }
 </style>

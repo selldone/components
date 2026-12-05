@@ -13,24 +13,31 @@
   -->
 
 <template>
-  <div v-if="modern" class="u-time-week-modern">
-    <div class="u-time-week-modern__days" role="group" :aria-label="$t('service_design.refined.week_days')">
+  <div v-if="modern" class="u-time-week-modern" :class="{ 'u-time-week-modern--workspace': workspace }">
+    <div class="u-time-week-modern__days" role="group" :aria-label="$t('global.service.availability.week_days')">
+      <header v-if="workspace">
+        <h3>{{ $t('service_design.refined.availability.weekly_hours') }}</h3>
+        <p>{{ $t('service_design.refined.availability.weekly_repeat') }}</p>
+      </header>
       <button
         v-for="day in modernDays"
         :key="day.value"
         type="button"
         :aria-pressed="selectedDay === day.value"
-        :aria-label="`${$t(day.name)} · ${$t('service_design.refined.selected_hours', { count: hoursForDay(day.value).length })}`"
+        :aria-label="`${$t(day.name)} · ${workspace ? hoursSummary(day.value) : $t('global.service.availability.selected_hours', { count: hoursForDay(day.value).length })}`"
         @click="selectedDay = day.value"
       >
-        <span>{{ shortDay(day) }}</span>
-        <span v-if="hoursForDay(day.value).length" class="u-time-week-modern__day-dot" aria-hidden="true"></span>
+        <span>{{ workspace ? $t(day.name) : shortDay(day) }}</span>
+        <bdi v-if="workspace">{{ hoursSummary(day.value) }}</bdi>
+        <span v-else-if="hoursForDay(day.value).length" class="u-time-week-modern__day-dot" aria-hidden="true"></span>
       </button>
     </div>
+    <div class="u-time-week-modern__inspector">
     <div class="u-time-week-modern__caption" aria-live="polite">
       <span>{{ $t(WeekDaysSource[selectedDay].name) }}</span>
-      <small>{{ $t('service_design.refined.selected_hours', { count: hoursForDay(selectedDay).length }) }}</small>
+      <small>{{ $t('global.service.availability.selected_hours', { count: hoursForDay(selectedDay).length }) }}</small>
     </div>
+    <p v-if="workspace" class="u-time-week-modern__instruction">{{ $t('service_design.refined.availability.pick_hours') }}</p>
     <div class="u-time-week-modern__hours" dir="ltr">
       <button
         v-for="hour in modernHours"
@@ -44,15 +51,17 @@
         @click="toggleModernHour(hour)"
       >
         <v-icon v-if="isPointed(selectedDay, hour)" size="14" aria-hidden="true">check</v-icon>
-        {{ hourRange(hour) }}
+        {{ workspace ? hourRange(hour).slice(0, 5) : hourRange(hour) }}
       </button>
     </div>
     <div class="u-time-week-modern__tools">
-      <button v-if="editable" type="button" @click="setModernDay(true)">{{ $t('service_design.refined.all_hours') }}</button>
-      <button v-if="editable" type="button" @click="setModernDay(false)">{{ $t('service_design.refined.clear_day') }}</button>
-      <button type="button" :aria-expanded="showAllHours" @click="showAllHours = !showAllHours">
-        {{ $t(showAllHours ? 'service_design.refined.show_daytime_hours' : 'service_design.refined.show_all_hours') }}
+      <button v-if="editable" type="button" @click="setModernDay(true)">{{ $t('global.service.availability.all_hours') }}</button>
+      <button v-if="editable" type="button" @click="setModernDay(false)">{{ $t('global.service.availability.clear_day') }}</button>
+      <button v-if="!workspace" type="button" :aria-expanded="showAllHours" @click="showAllHours = !showAllHours">
+        {{ $t(showAllHours ? 'global.service.availability.show_daytime_hours' : 'global.service.availability.show_all_hours') }}
       </button>
+    </div>
+    <slot v-if="workspace" name="inspector" />
     </div>
   </div>
   <div v-else class="t-w">
@@ -121,6 +130,7 @@ export default {
       type: Boolean,
       default: false,
     },
+    workspace: Boolean,
     modelValue: {},
     pointedTimeUtc: {},
     editable: {
@@ -152,7 +162,7 @@ export default {
       return [...days.slice(first), ...days.slice(0, first)];
     },
     modernHours() {
-      return this.showAllHours
+      return this.workspace || this.showAllHours
         ? [24, ...Array.from({ length: 23 }, (_, hour) => hour + 1)]
         : Array.from({ length: 12 }, (_, hour) => hour + 7);
     },
@@ -185,6 +195,18 @@ export default {
       // Native 24 means midnight on the selected day; other values are literal hours.
       const start = hour === 24 ? 0 : hour;
       return `${String(start).padStart(2, "0")}:00–${String(start + 1).padStart(2, "0")}:00`;
+    },
+    hoursSummary(day) {
+      const hours = this.hoursForDay(day).map((hour) => hour % 24).sort((a, b) => a - b);
+      if (!hours.length) return this.$t('service_design.refined.availability.no_hours');
+      const ranges = [];
+      for (const hour of hours) {
+        const previous = ranges.at(-1);
+        if (previous && previous[1] === hour) previous[1] = hour + 1;
+        else ranges.push([hour, hour + 1]);
+      }
+      const clock = (hour) => `${String(hour).padStart(2, "0")}:00`;
+      return ranges.map(([start, end]) => `${clock(start)}–${clock(end)}`).join(" · ");
     },
     emitModernDay(hours) {
       const value = { ...(this.modelValue && typeof this.modelValue === "object" && !Array.isArray(this.modelValue) ? this.modelValue : {}), [this.selectedDay]: hours };
@@ -402,6 +424,60 @@ export default {
   &__hours &__hour--pointed { box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary)); }
   &__tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; margin-block-start: 12px; }
   &__tools button { min-height: 34px; padding-block: 6px; color: rgb(var(--v-theme-primary)); background: transparent; }
+  &--workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+    align-items: start;
+    gap: 22px;
+  }
+  &--workspace &__days {
+    display: block;
+    min-width: 0;
+    margin: 0;
+  }
+  &--workspace &__days header {
+    margin-block-end: 10px;
+    h3 { font-size: 14px; line-height: 21px; font-weight: 500; }
+    p { color: var(--sd-modern-muted); font-size: 12px; line-height: 20px; }
+  }
+  &--workspace &__days button {
+    width: 100%;
+    min-height: 44px;
+    flex-direction: row;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding-inline: 12px;
+    text-align: start;
+    font-size: 13px;
+    color: inherit;
+    bdi { color: var(--sd-modern-muted); font-weight: 400; }
+  }
+  &--workspace &__days button:hover { background: var(--sd-modern-inset); }
+  &--workspace &__days button[aria-pressed="true"] { background: rgba(var(--v-theme-primary), .10); color: rgb(var(--v-theme-primary)); }
+  &--workspace &__inspector {
+    min-width: 0;
+    border-inline-start: 1px solid var(--sd-modern-border);
+    padding-inline-start: 20px;
+  }
+  &--workspace &__caption { margin-block-end: 5px; font-weight: 500; font-size: 14px; }
+  &__instruction { margin-block-end: 10px; color: var(--sd-modern-muted); }
+  &--workspace &__hours { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  &--workspace &__hours button[aria-pressed="true"] { background: rgba(var(--v-theme-primary), .10); border-color: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-primary)); }
+  &--workspace &__tools { margin-block-start: 6px; }
+  .smart-invert .s--card-window-content &--workspace :is(
+    .u-time-week-modern__days button[aria-pressed="true"],
+    .u-time-week-modern__hours button[aria-pressed="true"],
+    .u-time-week-modern__tools button
+  ) {
+    filter: invert(1);
+    color: color-mix(in srgb, rgb(var(--v-theme-primary)) 60%, rgb(var(--v-theme-surface)));
+    bdi { color: rgba(var(--v-theme-surface), .72); }
+  }
+  @container service-availability (max-width: 620px) {
+    &--workspace { grid-template-columns: minmax(0, 1fr); }
+    &--workspace &__inspector { border-inline-start: 0; padding-inline-start: 0; border-block-start: 1px solid var(--sd-modern-border); padding-block-start: 16px; }
+  }
   @media (max-width: 460px) { &__hours { grid-template-columns: repeat(2, minmax(0, 1fr)); } &__days button { font-size: 11px; } }
   @media (pointer: coarse) { button { min-height: 44px; } }
 }

@@ -15,10 +15,30 @@
 <template>
   <div
     v-if="!isService || calculated_price || (embedMode && !is_valid_embed_price)"
-    :class="{ 'flex-column-reverse': revers_col }"
-    class="s-product-section-price px-2 mt-2 d-flex flex-grow-0"
+    :class="{
+      'px-2': !$slots.valuation,
+      'flex-column-reverse': revers_col && !$slots.valuation,
+      's-product-section-price--configured': !!$slots.valuation,
+    }"
+    class="s-product-section-price mt-2 d-flex flex-grow-0"
   >
-    <div class="price">
+    <template v-if="$slots.valuation">
+      <header class="s-product-section-price__form-header">
+        <div>
+          <h2>{{ $t('global.valuation_choices.customize_order') }}</h2>
+          <p v-if="$product.valuation.title || $product.title">{{ $product.valuation.title || $product.title }}</p>
+        </div>
+        <div v-if="Number.isFinite(beforeAddOns)" class="s-product-section-price__base">
+          <span>{{ $t('global.valuation_choices.before_add_ons') }}</span>
+          <u-price :amount="beforeAddOns" />
+        </div>
+      </header>
+      <div class="s-product-section-price__fields">
+        <slot name="valuation" :price-for-preferences="priceForPreferences" />
+      </div>
+      <span class="s-product-section-price__total-label">{{ $t('global.valuation_choices.price_per_item') }}</span>
+    </template>
+    <div class="price" :aria-live="$slots.valuation ? 'polite' : undefined">
       <p v-if="discount_value" class="m-0">
         <u-price
           :amount="discount_value + calculated_price"
@@ -180,31 +200,10 @@ export default {
     },
 
     calculated_price() {
-      let out = 0;
-      // 🟣 Marketplace 🟣
-      if (this.selectedVendorProduct) {
-        out = this.CalcPriceProductCurrentCurrency(
-          this.$shop,
-          this.selectedVendorProduct,
-          null,
-          this.preferences,
-          this.$product.valuation,
-          null,
-          this.current_extra_pricing,
-        );
-      } else {
-        out = this.CalcPriceProductCurrentCurrency(
-          this.$shop,
-          this.$product,
-          this.$variant,
-          this.preferences,
-          this.$product.valuation,
-          null,
-          this.current_extra_pricing,
-        );
-      }
-
-      return out;
+      return this.priceForPreferences(this.preferences);
+    },
+    beforeAddOns() {
+      return this.priceForPreferences(null);
     },
 
     is_valid_embed_price() {
@@ -222,8 +221,8 @@ export default {
     },
 
     discount_percent() {
-      // A missing embed conversion must render its unavailable state before discount calculation.
-      if (this.embedMode && !this.is_valid_embed_price) return 0;
+      // The unavailable price state takes precedence over a discount percentage.
+      if ((this.embedMode || this.$slots?.valuation) && !this.is_valid_embed_price) return 0;
       return this.discountProductPercent(
         this.$shop,
         this.$product,
@@ -305,6 +304,21 @@ export default {
     },
   },
   methods: {
+    priceForPreferences(preferences) {
+      // The offer supplies the price, while the parent product owns the valuation and its type.
+      const subject = this.selectedVendorProduct
+        ? { ...this.selectedVendorProduct, type: this.$product.type }
+        : this.$product;
+      return this.CalcPriceProductCurrentCurrency(
+        this.$shop,
+        subject,
+        this.selectedVendorProduct ? null : this.$variant,
+        preferences,
+        this.$product.valuation,
+        null,
+        this.current_extra_pricing,
+      );
+    },
     hasCountableVariants(variant) {
       return variant.weight || variant.volume || variant.pack;
     },
@@ -364,6 +378,56 @@ export default {
     color: var(--s--product-section-price-discount-percent-color);
     border-radius: 0 19px 19px 19px;
     padding: 4px 12px;
+  }
+
+  &--configured {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: clamp(14px, 2.4vw, 24px);
+    border: 1px solid rgba(var(--v-theme-on-surface), .12);
+    border-radius: 14px;
+    background: rgb(var(--v-theme-surface));
+    color: rgb(var(--v-theme-on-surface));
+    text-align: start;
+
+    .s-product-section-price__form-header {
+      display: flex;
+      flex: 0 0 100%;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px 16px;
+      border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+      padding-block-end: 15px;
+      overflow-wrap: anywhere;
+    }
+    .s-product-section-price__form-header h2 {
+      margin: 0;
+      font: inherit;
+      font-size: 20px;
+      line-height: 1.25;
+      font-weight: 600;
+    }
+    .s-product-section-price__form-header p, .s-product-section-price__base > span:first-child {
+      display: block;
+      margin-block: 2px 0;
+      font-size: 12px;
+      color: rgba(var(--v-theme-on-surface), .68);
+    }
+    .s-product-section-price__base { margin-inline-start: auto; text-align: end; font-variant-numeric: tabular-nums; }
+    .s-product-section-price__fields {
+      flex: 0 0 100%;
+      min-width: 0;
+      padding-block: 8px 16px;
+      border-block-end: 1px solid rgba(var(--v-theme-on-surface), .12);
+    }
+    .s-product-section-price__total-label { margin-inline-end: auto; font-size: 14px; font-weight: 600; }
+    .price { color: inherit; max-width: 100%; }
+    .price-value { font-size: 22px; font-weight: 600 !important; }
+    > .v-spacer { display: none; }
   }
 }
 </style>

@@ -15,13 +15,15 @@
 <template>
   <div>
     <v-btn
-      :color="ThemeColorDeepDark"
+      :color="compact ? undefined : ThemeColorDeepDark"
+      :variant="compact ? 'text' : undefined"
+      :size="compact ? 'small' : 'default'"
       :loading="busy_share"
       class="tnt"
       rounded
       @click="showShareDialog"
     >
-      <v-icon size="small">share</v-icon>
+      <v-icon start size="small">share</v-icon>
       {{ $t("share_order.action") }}
     </v-btn>
     <!-- █████████████████████ Dialog > Share █████████████████████ -->
@@ -32,7 +34,7 @@
       max-width="98vw"
       width="820"
     >
-      <v-card class="text-start" color="#fafafa" rounded="t-xl">
+      <v-card class="text-start" rounded="t-xl">
         <v-card-title class="d-flex align-center">
           <v-icon class="me-2">share</v-icon>
           {{ $t("share_order.title") }}
@@ -105,6 +107,7 @@ export default {
   components: { USmartSwitch, UTextCopyBox },
   inject: ["$shop"],
   props: {
+    compact: Boolean,
     basket: {
       require: true,
     },

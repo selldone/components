@@ -118,7 +118,9 @@ test('the local sortable list mounts nonempty file rows and lets the custom uplo
   assert.deepEqual(product.files.map(file => file.id), [1, 2], 'real draggable view sorting keeps saved order intact');
   assert.equal(sizeHeading.getAttribute('aria-sort'), 'ascending');
   assert.ok([...document.querySelectorAll('.b-product-files__drag')].every(button => button.disabled));
-  document.querySelector('.b-product-files__sort-reset').click();
+  const sort = document.querySelector('.b-product-files__sort-select select');
+  sort.value = '';
+  sort.dispatchEvent(new window.Event('change', { bubbles: true }));
   await Vue.nextTick(); assertRows([1, 2]);
   assert.ok([...document.querySelectorAll('.b-product-files__drag')].every(button => !button.disabled));
   manager.files = [product.files[1], product.files[0]];

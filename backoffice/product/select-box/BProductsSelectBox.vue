@@ -14,7 +14,7 @@
 
 <template>
   <div :class="{ 'simple-mode': simpleMode, 'products-box': !borderLess }">
-    <div class="text-start p-1 mb-2">
+    <div v-if="!$slots.picker" class="text-start p-1 mb-2">
       <p v-if="label" class="label-field mx-2 my-0">{{ label }}</p>
       <div
         v-if="messages"
@@ -74,7 +74,7 @@
     <!-- ==================== Products ==================== -->
 
     <div
-      v-if="products_detail.length && !busy_fetch"
+      v-if="!$slots.picker && products_detail.length && !busy_fetch"
       class="px-1 thin-scroll -prod-box"
       style="max-height: 480px; overflow-y: auto"
     >
@@ -188,69 +188,79 @@
       </v-list>
     </div>
 
-    <div v-if="busy_fetch" class="text-center">
+    <div v-if="!$slots.picker && busy_fetch" class="text-center">
       <u-loading-ellipsis css-mode light></u-loading-ellipsis>
     </div>
 
     <div
-      v-else-if="noData && !categories_detail.length && !products_detail.length"
+      v-else-if="!$slots.picker && noData && !categories_detail.length && !products_detail.length"
     >
       {{ noData }}
     </div>
 
-    <div class="products-box-add row-hover" @click.stop="dialog = true">
+    <div v-if="!$slots.picker" class="products-box-add row-hover" @click.stop="dialog = true">
       <div class="center-absolute text-center">
         <v-icon size="large">fa:fas fa-plus</v-icon>
         <div>
           <slot></slot>
         </div>
       </div>
-
-      <!-- ████████████████████ Select product / category dialog ████████████████████ -->
-
-      <v-dialog
-        v-model="dialog"
-        fullscreen
-        scrollable
-        theme="light"
-        transition="dialog-bottom-transition"
-      >
-        <v-card class="text-start">
-          <v-card-title class="d-flex align-center">
-            <v-icon class="me-2">view_comfy</v-icon>
-            Select products & Categories
-          </v-card-title>
-
-          <v-card-text>
-            <b-products-window
-              v-if="dialog"
-              :can-select-category="!singleProductSelect && !productsOnly"
-              :selected-list="modelValue ? modelValue : []"
-              :shop="shop"
-              class="mx-auto"
-              dialog-mode
-              select-mode
-              style="max-width: 1720px"
-              withFullVariant
-              @select="selectProduct"
-              @select-category="selectCategory"
-            />
-          </v-card-text>
-
-          <v-divider></v-divider>
-
-          <v-card-actions>
-            <div class="widget-buttons">
-              <v-btn size="x-large" variant="text" @click="dialog = false">
-                <v-icon start>close</v-icon>
-
-                {{ $t("global.actions.close") }}
-              </v-btn>
-            </div>
-          </v-card-actions>
-        </v-card>
-      </v-dialog>
     </div>
+
+    <!-- ████████████████████ Select product / category dialog ████████████████████ -->
+
+    <v-dialog
+      v-model="dialog"
+      fullscreen
+      scrollable
+      :theme="$slots.picker ? undefined : 'light'"
+      transition="dialog-bottom-transition"
+    >
+      <template v-if="$slots.picker" #activator="{ props }">
+        <slot
+          name="picker"
+          :activator-props="props"
+          :products="products_detail"
+          :busy="busy_fetch"
+          :remove-product="deleteProduct"
+        />
+      </template>
+      <v-card class="text-start">
+        <v-card-title class="d-flex align-center">
+          <v-icon class="me-2" aria-hidden="true">view_comfy</v-icon>
+          {{ $slots.picker && label ? label : "Select products & Categories" }}
+        </v-card-title>
+
+        <v-card-text>
+          <b-products-window
+            v-if="dialog"
+            :can-select-category="!singleProductSelect && !productsOnly"
+            :required-product-type="requiredProductType"
+            :selected-list="modelValue ? modelValue : []"
+            :shop="shop"
+            class="mx-auto"
+            dialog-mode
+            select-mode
+            style="max-width: 1720px"
+            withFullVariant
+            @select="selectProduct"
+            @select-category="selectCategory"
+          />
+        </v-card-text>
+
+        <v-divider></v-divider>
+
+        <v-card-actions>
+          <div class="widget-buttons">
+            <v-btn size="x-large" variant="text" @click="dialog = false">
+              <v-icon start>close</v-icon>
+
+              {{ $t("global.actions.close") }}
+            </v-btn>
+          </div>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -285,6 +295,7 @@ export default {
       type: Boolean,
       default: false,
     },
+    requiredProductType: String,
     forceNoVariants: {
       // User can not select or deselect variants!
       type: Boolean,
@@ -369,6 +380,7 @@ export default {
 
     selectProduct(product_selected) {
       // console.log("selectProduct", product_selected);
+      if (this.requiredProductType && product_selected.type !== this.requiredProductType) return;
 
       if (this.singleProductSelect) {
         this.products_detail = [product_selected];

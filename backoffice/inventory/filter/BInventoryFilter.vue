@@ -25,7 +25,7 @@
     :density="dense ? 'compact' : undefined"
     :flat="flat"
     :items="[
-      ...Object.values(ProductType).map((t) => {
+      ...(hideProductTypes ? [] : Object.values(ProductType)).map((t) => {
         return { value: t.code, obj: t, ...(modern ? { title: $t(t.name) } : {}) };
       }),
       ...Object.values(ProductStatus).map((t) => {
@@ -33,8 +33,8 @@
       }),
     ]"
     :model-value="modelValue"
-    :placeholder="$t(modern ? 'inventory_filter.all_products' : 'inventory_filter.placeholder')"
-    :aria-label="$t('inventory_filter.placeholder')"
+    :placeholder="$t(hideProductTypes ? 'global.commons.status' : modern ? 'inventory_filter.all_products' : 'inventory_filter.placeholder')"
+    :aria-label="$t(hideProductTypes ? 'global.commons.status' : 'inventory_filter.placeholder')"
     :single-line="modern"
     :variant="variant"
     bg-color="transparent"
@@ -65,9 +65,9 @@
       </div>
     </template>
     <template v-if="modern" #prepend-item>
-      <div class="b-inventory-filter__group" style="grid-column: 1; grid-row: 1" role="presentation">{{ $t("global.commons.product_type") }}</div>
-      <div class="b-inventory-filter__group" style="grid-column: 2; grid-row: 1" role="presentation">{{ $t("global.commons.status") }}</div>
-      <span class="b-inventory-filter__divider" aria-hidden="true" />
+      <div v-if="!hideProductTypes" class="b-inventory-filter__group" style="grid-column: 1; grid-row: 1" role="presentation">{{ $t("global.commons.product_type") }}</div>
+      <div class="b-inventory-filter__group" :style="{ gridColumn: hideProductTypes ? 1 : 2, gridRow: 1 }" role="presentation">{{ $t("global.commons.status") }}</div>
+      <span v-if="!hideProductTypes" class="b-inventory-filter__divider" aria-hidden="true" />
       <!-- Render all ten native choices; linear virtual scrolling cannot model two columns. -->
       <v-list-item
         v-for="(item, index) in select?.filteredItems || []"
@@ -77,9 +77,9 @@
         :disabled="filterDisabled || filterReadonly || item.props.disabled"
         :aria-selected="!!modelValue?.includes(item.value)"
         :aria-posinset="index + 1"
-        :aria-setsize="10"
+        :aria-setsize="select.filteredItems.length"
         :data-filter-value="item.value"
-        :style="{ gridColumn: index < 5 ? 1 : 2, gridRow: index % 5 + 2 }"
+        :style="{ gridColumn: hideProductTypes || index < 5 ? 1 : 2, gridRow: index % 5 + 2 }"
         :class="{ 'b-inventory-filter__option--last': index === 4 || index === 9 }"
         class="b-inventory-filter__option text-start"
         role="option"
@@ -192,6 +192,7 @@ export default {
     },
     flat: Boolean,
     modern: Boolean,
+    hideProductTypes: Boolean,
     disabled: { type: Boolean, default: null },
     readonly: { type: Boolean, default: null },
   },
@@ -213,7 +214,7 @@ export default {
       const mobile = this.$vuetify.display.xs;
       return {
         contentClass: "b-inventory-filter__menu sd-modern-widget text-start",
-        width: mobile ? "100vw" : 548,
+        width: mobile ? "100vw" : this.hideProductTypes ? 300 : 548,
         minWidth: 0,
         maxWidth: mobile ? "100vw" : "calc(100vw - 32px)",
         maxHeight: mobile ? "calc(100dvh - 12px)" : "calc(100dvh - 32px)",
@@ -235,7 +236,7 @@ export default {
         class: "b-inventory-filter__options",
         style: {
           display: "grid",
-          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+          gridTemplateColumns: this.hideProductTypes ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))",
           gridTemplateRows: "auto repeat(5, minmax(42px, auto))",
           columnGap: "14px",
           padding: "0 15px 10px",
