@@ -529,7 +529,11 @@ export default {
     },
 
     corresponding_basket_item() {
-      if (!this.basket) return null;
+      // Pricing choices on a physical product are a draft for the next add.
+      if (!this.basket || (
+        this.$product.type === ProductType.PHYSICAL.code &&
+        this.$product.price_input === "custom" && (this.$product.valuation || this.$product.valuation_id)
+      )) return null;
       return this.basket.items.find(
         (item) =>
           item.product_id === this.$product.id &&
@@ -712,8 +716,8 @@ export default {
         if (!preferences || Array.isArray(preferences)) preferences = {};
 
         if (
-          !this.preferences.valuation ||
-          Array.isArray(this.preferences.valuation)
+          !preferences.valuation ||
+          Array.isArray(preferences.valuation)
         )
           preferences.valuation = {};
 

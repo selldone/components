@@ -28,6 +28,7 @@
               'api-doc-content__stage--compact': compact && !narrow[blockIndex],
               'api-doc-content__stage--compact-column':
                 compact && narrow[blockIndex],
+              'api-doc-content__stage--disclosure': detailMode,
               'api-doc-content__stage--extended':
                 !compact &&
                 block.nodes.length > 6 &&
@@ -42,6 +43,9 @@
             '--doc-flow-gutter': `${stageGutter(blockIndex)}px`,
             '--doc-flow-gap-extra': `${(layouts[blockIndex].stacked || 0) * 28}px`,
             '--doc-flow-label-room': `${labelRoom(blockIndex)}px`,
+            '--doc-flow-compact-gap': detailMode
+              ? `${detailRail.gap}px`
+              : undefined,
           }"
         >
           <slot
@@ -93,75 +97,91 @@
             />
           </svg>
 
-          <button
-            v-for="(node, index) in block.nodes"
-            :key="node.id"
-            :ref="(el) => setTile(blockIndex, node.id, el)"
-            type="button"
-            class="api-doc-content__tile"
-            :data-node-id="node.id"
-            :class="[
-              node.kind ? `api-doc-content__tile--${node.kind}` : null,
-              {
-                'api-doc-content__tile--target':
-                  arrivals[blockIndex]?.[node.id],
-                // Captions and outcomes line up with the label after the shared icon.
-                'api-doc-content__tile--indent':
-                  node.icon && !$slots['node-icon'],
-              },
-            ]"
-            :style="tileStyle(blockIndex, node.id)"
-            :aria-describedby="
-              node.description ? `${uid}-${blockIndex}-${index}` : undefined
-            "
-            @click="interactive && $emit('select', node.id)"
-          >
-            <span class="api-doc-content__tile-head">
-              <slot name="node-icon" :node="node">
-                <v-icon
-                  v-if="node.icon"
-                  class="api-doc-content__icon"
-                  size="18"
-                  aria-hidden="true"
-                  >{{ node.icon }}</v-icon
-                >
+          <template v-for="(node, index) in block.nodes" :key="node.id">
+            <button
+              :ref="(el) => setTile(blockIndex, node.id, el)"
+              type="button"
+              class="api-doc-content__tile"
+              :data-node-id="node.id"
+              :class="[
+                node.kind ? `api-doc-content__tile--${node.kind}` : null,
+                {
+                  'api-doc-content__tile--target':
+                    arrivals[blockIndex]?.[node.id],
+                  // Captions and outcomes line up with the label after the shared icon.
+                  'api-doc-content__tile--indent':
+                    node.icon && !$slots['node-icon'],
+                },
+              ]"
+              :style="tileStyle(blockIndex, node.id)"
+              :aria-expanded="detailMode ? activeNode === node.id : undefined"
+              :aria-controls="
+                detailMode && activeNode === node.id ? nodeDetailId : undefined
+              "
+              :aria-describedby="
+                node.description ? `${uid}-${blockIndex}-${index}` : undefined
+              "
+              @click="interactive && $emit('select', node.id)"
+            >
+              <span class="api-doc-content__tile-head">
+                <slot name="node-icon" :node="node">
+                  <v-icon
+                    v-if="node.icon"
+                    class="api-doc-content__icon"
+                    size="18"
+                    aria-hidden="true"
+                    >{{ node.icon }}</v-icon
+                  >
+                </slot>
+                <strong>{{ node.label }}</strong>
+                <slot name="node-indicator" :node="node" :index="index">
+                  <span class="api-doc-content__index" aria-hidden="true">{{
+                    index + 1
+                  }}</span>
+                </slot>
+              </span>
+              <slot name="node-caption" :node="node">
+                <span v-if="node.caption" class="api-doc-content__tile-caption">{{
+                  node.caption
+                }}</span>
               </slot>
-              <strong>{{ node.label }}</strong>
-              <span class="api-doc-content__index" aria-hidden="true">{{
-                index + 1
-              }}</span>
-            </span>
-            <span v-if="node.caption" class="api-doc-content__tile-caption">{{
-              node.caption
-            }}</span>
-            <span
-              v-if="node.outcome"
-              class="api-doc-content__outcome"
-              :class="`api-doc-content__outcome--${node.outcome.tone}`"
-            >
               <span
-                class="api-doc-content__dot"
-                :class="{ 'no-inv': node.outcome.tone !== 'neutral' }"
-                aria-hidden="true"
-              ></span
-              >{{ node.outcome.label }}
-            </span>
-            <span
-              v-if="node.description"
-              :id="`${uid}-${blockIndex}-${index}`"
-              class="api-doc-content__sr"
-              >{{ node.description }}</span
+                v-if="node.outcome"
+                class="api-doc-content__outcome"
+                :class="`api-doc-content__outcome--${node.outcome.tone}`"
+              >
+                <span
+                  class="api-doc-content__dot"
+                  :class="{ 'no-inv': node.outcome.tone !== 'neutral' }"
+                  aria-hidden="true"
+                ></span
+                >{{ node.outcome.label }}
+              </span>
+              <span
+                v-if="node.description"
+                :id="`${uid}-${blockIndex}-${index}`"
+                class="api-doc-content__sr"
+                >{{ node.description }}</span
+              >
+              <v-tooltip
+                v-if="node.description"
+                activator="parent"
+                location="top"
+                open-on-focus
+                :open-on-click="!interactive"
+                content-class="sd-modern-tooltip text-start"
+                :text="node.description"
+              />
+            </button>
+            <div
+              v-if="activeDetail?.id === node.id && inlineDetailRow(blockIndex)"
+              :id="nodeDetailId"
+              class="api-doc-content__detail api-doc-content__detail--inline"
+              :style="{ gridColumn: 1, gridRow: inlineDetailRow(blockIndex) }"
             >
-            <v-tooltip
-              v-if="node.description"
-              activator="parent"
-              location="top"
-              open-on-focus
-              :open-on-click="!interactive"
-              content-class="sd-modern-tooltip text-start"
-              :text="node.description"
-            />
-          </button>
+              <slot name="node-detail" :node="node" />
+            </div>
+          </template>
 
           <template v-for="(wire, wireIndex) in wires[blockIndex] || []">
             <span
@@ -177,6 +197,14 @@
               >{{ wire.label }}</span
             >
           </template>
+        </div>
+
+        <div
+          v-if="activeDetail && !inlineDetailRow(blockIndex)"
+          :id="nodeDetailId"
+          class="api-doc-content__detail"
+        >
+          <slot name="node-detail" :node="activeDetail" />
         </div>
 
         <p
@@ -278,6 +306,7 @@ const asElement = (el: unknown): HTMLElement | null =>
     ? (el as HTMLElement)
     : null;
 let instances = 0;
+const detailRail = { tile: 82, gap: 14 };
 
 export default defineComponent({
   name: "SArticleFlow",
@@ -285,6 +314,8 @@ export default defineComponent({
     block: { type: Object as PropType<ApiDocFlowBlock>, required: true },
     showTextVersion: { type: Boolean, default: false },
     interactive: { type: Boolean, default: false },
+    activeNode: { type: String, default: null },
+    detailId: { type: String, default: null },
     railColumns: { type: Number, default: 0 },
     /** Runtime product rails: icon-over-label tiles, as many per row as the measured stage fits. */
     compact: { type: Boolean, default: false },
@@ -296,6 +327,7 @@ export default defineComponent({
     },
   },
   emits: ["select", "measure"],
+  setup: () => ({ detailRail }),
   data() {
     return {
       uid: `api-doc-flow-${++instances}`,
@@ -317,6 +349,17 @@ export default defineComponent({
     };
   },
   computed: {
+    detailMode(): boolean {
+      return this.interactive && !!this.$slots["node-detail"];
+    },
+    nodeDetailId(): string {
+      return this.detailId || `${this.uid}-detail`;
+    },
+    activeDetail() {
+      return this.detailMode
+        ? this.block.nodes.find((node) => node.id === this.activeNode)
+        : undefined;
+    },
     content(): ApiDocFlowBlock[] {
       // Callers supply validated article definitions or trusted runtime data; keep canonical text intact.
       return [this.block];
@@ -377,6 +420,9 @@ export default defineComponent({
   },
   watch: {
     content() {
+      this.$nextTick(() => this.measure());
+    },
+    activeNode() {
       this.$nextTick(() => this.measure());
     },
   },
@@ -454,6 +500,9 @@ export default defineComponent({
     setTile(index: number, id: string, el: unknown) {
       (this.tiles[index] ||= Object.create(null))[id] = asElement(el);
     },
+    focusNode(id: string) {
+      this.tiles[0]?.[id]?.focus();
+    },
     nodeLabel(block: ApiDocFlowBlock, id: string) {
       return block.nodes.find((node) => node.id === id)?.label || id;
     },
@@ -474,12 +523,22 @@ export default defineComponent({
     tileStyle(index: number, id: string) {
       const cell = this.layouts[index]?.cells.find((item) => item.id === id);
       const arrival = this.arrivals[index]?.[id];
+      const detailRow = this.inlineDetailRow(index);
+      let row = cell ? cell.row + 1 : 0;
+      if (detailRow && row >= detailRow) row++;
       return {
         gridColumn: cell ? `${cell.column + 1}` : undefined,
-        gridRow: cell ? `${cell.row + 1} / span ${cell.span}` : undefined,
+        gridRow: cell ? `${row} / span ${cell.span}` : undefined,
         "--doc-flow-stage": arrival?.stage ?? 0,
         "--doc-flow-travel": `${arrival?.travel ?? 0.6}s`,
       };
+    },
+    inlineDetailRow(index: number): number {
+      if (!this.compact || !this.narrow[index] || !this.activeDetail) return 0;
+      const cell = this.layouts[index]?.cells.find(
+        (item) => item.id === this.activeNode,
+      );
+      return cell ? cell.row + 2 : 0;
     },
     /** A link that changes rows travels longer than a neighbour link; both stay inside the story budget. */
     travelTime(index: number, edgeIndex: number): number {
@@ -521,6 +580,7 @@ export default defineComponent({
             block.nodes.length,
             rect.width,
             this.railColumns,
+            this.detailMode ? detailRail : undefined,
           );
           if (fit !== this.fits[index]) {
             this.fits[index] = fit;
@@ -538,6 +598,7 @@ export default defineComponent({
               wasNarrow,
               this.railColumnsFor(index),
               this.compact,
+              this.detailMode ? detailRail : undefined,
             );
         // A layout that keeps flipping (the container resizes with the column) stays as it is and is drawn.
         const now = Date.now();
@@ -552,16 +613,25 @@ export default defineComponent({
         const rtl =
           typeof getComputedStyle === "function" &&
           getComputedStyle(stage).direction === "rtl";
+        const detailRow = this.inlineDetailRow(index);
         const boxes: Record<string, ApiDocFlowBox> = {};
         for (const node of block.nodes) {
           const tile = this.tiles[index]?.[node.id];
           if (!tile) continue;
           const box = tile.getBoundingClientRect();
+          const inlineDetail =
+            detailRow && node.id === this.activeNode
+              ? tile.nextElementSibling?.getBoundingClientRect()
+              : undefined;
+          // On mobile the arrow leaves the complete step, below its open details.
+          const height = inlineDetail
+            ? Math.max(box.height, inlineDetail.bottom - box.top)
+            : box.height;
           boxes[node.id] = {
             x: box.left - rect.left,
             y: box.top - rect.top,
             w: box.width,
-            h: box.height,
+            h: height,
           };
         }
         const stages = edgeStages(block, this.layouts[index]);
@@ -702,7 +772,7 @@ export default defineComponent({
     padding: 16px 14px 14px;
   }
   &__stage--compact {
-    column-gap: 20px;
+    column-gap: var(--doc-flow-compact-gap, 20px);
     row-gap: calc(64px + var(--doc-flow-gap-extra, 0px));
     margin-top: 0;
   }
@@ -761,6 +831,15 @@ export default defineComponent({
     justify-content: center;
     min-height: 0;
     padding: 9px 12px;
+  }
+  &__detail--inline {
+    position: relative;
+    z-index: 1;
+    margin-block-start: -14px;
+    min-width: 0;
+  }
+  &__stage--disclosure &__tile {
+    cursor: pointer;
   }
 
   &__wires {

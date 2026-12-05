@@ -16,18 +16,69 @@
   <div>
     <!-- ███████████████████ Physical ███████████████████ -->
 
-    <b-product-inventory-management-physical
+    <v-tabs
+      v-if="showAddOns"
+      :model-value="activeSection"
+      :aria-label="$t('b_product_inventory.title')"
+      class="b-product-inventory-tabs mb-4"
+      color="primary"
+      height="44"
+      @update:model-value="selectSection"
+    >
+      <v-tab
+        :id="`inventory-variants-tab-${$.uid}`"
+        :aria-controls="`inventory-variants-${$.uid}`"
+        :disabled="workspaceBusy || saveBlocked"
+        value="variants"
+      >
+        {{ $t('b_product_inventory.add_ons.tabs.variants') }}
+      </v-tab>
+      <v-tab
+        :id="`inventory-add-ons-tab-${$.uid}`"
+        :aria-controls="`inventory-add-ons-${$.uid}`"
+        :disabled="workspaceBusy || saveBlocked"
+        value="addons"
+      >
+        {{ $t('b_product_inventory.add_ons.tabs.addon') }}
+      </v-tab>
+    </v-tabs>
+
+    <div
       v-if="isPhysical"
-      :ref="(editor) => (physicalEditor = editor)"
-      :for-studio="forStudio"
-      :product="product"
-      :shop="shop"
-      :vendor="vendor"
-      :withTrashed="withTrashed"
-      :modern="modern"
-      :product-workspace="productWorkspace"
-      @update:withTrashed="(val) => $emit('update:withTrashed', val)"
-    ></b-product-inventory-management-physical>
+      v-show="!showAddOns || activeSection === 'variants'"
+      :id="showAddOns ? `inventory-variants-${$.uid}` : undefined"
+      :role="showAddOns ? 'tabpanel' : undefined"
+      :aria-labelledby="showAddOns ? `inventory-variants-tab-${$.uid}` : undefined"
+    >
+      <b-product-inventory-management-physical
+        :ref="(editor) => (physicalEditor = editor)"
+        :for-studio="forStudio"
+        :product="product"
+        :shop="shop"
+        :vendor="vendor"
+        :withTrashed="withTrashed"
+        :modern="modern"
+        :product-workspace="productWorkspace"
+        @update:withTrashed="(val) => $emit('update:withTrashed', val)"
+      ></b-product-inventory-management-physical>
+    </div>
+
+    <div
+      v-if="showAddOns"
+      v-show="activeSection === 'addons'"
+      :id="`inventory-add-ons-${$.uid}`"
+      :aria-labelledby="`inventory-add-ons-tab-${$.uid}`"
+      role="tabpanel"
+    >
+      <b-product-add-ons
+        v-if="addOnsOpened"
+        :key="product.id"
+        :ref="(editor) => (addOnsEditor = editor)"
+        :shop="shop"
+        :product="product"
+        :modern="modern"
+      />
+    </div>
 
     <!--  ███████████████████ Virtual ███████████████████ -->
     <b-product-inventory-management-virtual
@@ -84,10 +135,12 @@ import BProductInventoryManagementPhysical from "../../../product/inventory/mana
 import BProductInventoryManagementFile from "../../../product/inventory/management/file/BProductInventoryManagementFile.vue";
 import BProductInventoryManagementService from "../../../product/inventory/management/service/BProductInventoryManagementService.vue";
 import BProductInventoryManagementSubscription from "../../../product/inventory/management/subscription/BProductInventoryManagementSubscription.vue";
+import BProductAddOns from "@selldone/components-vue/backoffice/product/inventory/management/physical/BProductAddOns.vue";
 
 export default {
   name: "BProductInventoryManagement",
   components: {
+    BProductAddOns,
     BProductInventoryManagementSubscription,
     BProductInventoryManagementService,
     BProductInventoryManagementFile,
@@ -95,6 +148,7 @@ export default {
     BProductInventoryManagementVirtual,
   },
   props: {
+    addOnsEnabled: Boolean,
     productWorkspace: { type: Boolean, default: false },
     modern: {
       type: Boolean,
@@ -122,18 +176,21 @@ export default {
     },
   },
   data() {
-    return { physicalEditor: null };
+    return { physicalEditor: null, addOnsEditor: null, activeSection: "variants", addOnsOpened: false };
   },
 
   computed: {
     workspaceBusy() {
-      return !!this.physicalEditor?.workspaceBusy;
+      return !!(this.physicalEditor?.workspaceBusy || this.addOnsEditor?.workspaceBusy);
     },
     saveBlocked() {
       return !!this.physicalEditor?.saveBlocked;
     },
     isPhysical() {
       return this.product && this.product.type === ProductType.PHYSICAL.code;
+    },
+    showAddOns() {
+      return this.addOnsEnabled && !this.forStudio && this.isPhysical && !!this.product.id && !!this.shop?.id;
     },
     isVirtual() {
       return this.product && this.product.type === ProductType.VIRTUAL.code;
@@ -153,10 +210,24 @@ export default {
     },
   },
 
-  watch: {},
-  created() {},
-  methods: {},
+  watch: {
+    "product.id"() {
+      this.activeSection = "variants";
+      this.addOnsOpened = false;
+    },
+  },
+  methods: {
+    selectSection(section) {
+      if (this.workspaceBusy || this.saveBlocked) return;
+      this.activeSection = section;
+      if (section === "addons") this.addOnsOpened = true;
+    },
+  },
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.b-product-inventory-tabs {
+  border-block-end: 1px solid var(--sd-modern-border);
+}
+</style>

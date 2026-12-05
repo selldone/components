@@ -84,8 +84,8 @@
         <div class="my-3" style="background: #333; height: 3px"></div>
 
         <s-shop-basket-item
-          v-for="(item, index) in show_items"
-          :key="index"
+          v-for="item in show_items"
+          :key="item.id"
           :basket-item="item"
           small-width
         ></s-shop-basket-item>

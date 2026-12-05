@@ -525,18 +525,20 @@ const NARROW_RELEASE = 60;
 /** Compact runtime rails (product workspaces): icon-over-label tiles need less room per column. */
 export const COMPACT_TILE = 84;
 export const COMPACT_GAP = 20;
+const COMPACT_RAIL = { tile: COMPACT_TILE, gap: COMPACT_GAP };
 
 export function narrowThreshold(
   block: ApiDocFlowBlock,
   narrow = false,
   preferredRailColumns = 0,
   compact = false,
+  compactRail = COMPACT_RAIL,
 ): number {
   const layout = layoutFlow(block, false, preferredRailColumns);
   const columns = layout.columns;
-  const tile = compact ? COMPACT_TILE : MIN_TILE;
+  const tile = compact ? compactRail.tile : MIN_TILE;
   const gap = Math.max(
-    compact ? COMPACT_GAP : MIN_GAP,
+    compact ? compactRail.gap : MIN_GAP,
     sideLabelRoom(block, layout),
   );
   return (
@@ -555,6 +557,7 @@ export function compactRailColumns(
   count: number,
   width: number,
   max = 0,
+  { tile, gap } = COMPACT_RAIL,
 ): number {
   if (count < 1) return 1;
   const fit = Math.max(
@@ -562,7 +565,7 @@ export function compactRailColumns(
     Math.min(
       max || count,
       count,
-      Math.floor((width + COMPACT_GAP) / (COMPACT_TILE + COMPACT_GAP)),
+      Math.floor((width + gap) / (tile + gap)),
     ),
   );
   return Math.ceil(count / Math.ceil(count / fit));

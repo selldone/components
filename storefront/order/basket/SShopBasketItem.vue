@@ -106,6 +106,23 @@
 
         <variant-item-view-micro v-if="variant" :product-variant="variant" />
 
+        <template v-if="hasValuationChoices">
+          <small v-if="valuationSummary.length" class="d-block mt-1 text-medium-emphasis">
+            {{ valuationSummary.join(' · ') }}
+          </small>
+          <v-btn
+            ref="editValuationButton"
+            variant="text"
+            prepend-icon="edit"
+            size="small"
+            class="mt-1"
+            :disabled="busy || busy_delete"
+            @click="openValuationEditor"
+          >
+            {{ $t('basket_items.edit_add_ons') }}
+          </v-btn>
+        </template>
+
         <p v-if="offer" class="offer">
           <v-icon class="me-1" color="#00a89a" size="small"
             >fa:fas fa-gift
@@ -258,6 +275,38 @@
       :variant-id="basketItem.variant_id"
       :basket-item-id="basketItem.id"
     ></basket-item-user-message-form>
+
+    <v-dialog
+      v-if="editPreferences"
+      :model-value="true"
+      :persistent="savingValuation"
+      max-width="520"
+      scrollable
+      @update:model-value="(open) => !open && closeValuationEditor()"
+    >
+      <v-card>
+        <v-card-title>{{ $t('basket_items.edit_add_ons') }}</v-card-title>
+        <v-card-text>
+          <s-product-section-valuation
+            ref="valuationEditor"
+            :product="product"
+            :current-variant="variant"
+            :preferences="editPreferences"
+            :corresponding-basket-item="basketItem"
+            manual-save
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" :disabled="savingValuation" @click="closeValuationEditor">
+            {{ $t('global.actions.cancel') }}
+          </v-btn>
+          <v-btn color="primary" variant="flat" :loading="savingValuation" @click="saveValuationEditor">
+            {{ $t('global.actions.save') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -273,11 +322,13 @@ import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
 import UNumberInput from "@selldone/components-vue/ui/number/input/UNumberInput.vue";
 import SShopBasketItemTaxInfo from "./SShopBasketItemTaxInfo.vue";
+import SProductSectionValuation from "../../product/section/valuation/SProductSectionValuation.vue";
 
 export default {
   name: "SShopBasketItem",
   mixins: [CurrencyMixin, ProductMixin],
   components: {
+    SProductSectionValuation,
     SShopBasketItemTaxInfo,
     UNumberInput,
     SProductServiceForm,
@@ -298,6 +349,8 @@ export default {
     return {
       busy: false,
       busy_delete: false,
+      editPreferences: null,
+      savingValuation: false,
     };
   },
   computed: {
@@ -313,6 +366,23 @@ export default {
 
     preferences() {
       return this.basketItem.preferences;
+    },
+    hasValuationChoices() {
+      return this.product.type === ProductType.PHYSICAL.code &&
+        this.product.price_input === "custom" && !!this.product.valuation?.structure?.length;
+    },
+    valuationSummary() {
+      const values = this.preferences?.valuation;
+      if (!values) return [];
+      return this.product.valuation.structure.flatMap((field) => {
+        if (field.type === "file") return [];
+        const value = values[field.name];
+        if (field.type === "switch") {
+          return [true, 1, "1", "true"].includes(value) ? [field.title] : [];
+        }
+        if (value == null || value === "" || (Array.isArray(value) && !value.length)) return [];
+        return [`${field.title}: ${Array.isArray(value) ? value.join(", ") : value}`];
+      });
     },
 
     extra_pricing() {
@@ -396,6 +466,29 @@ export default {
     },
   },
   methods: {
+    openValuationEditor() {
+      const draft = this.preferences && !Array.isArray(this.preferences)
+        ? JSON.parse(JSON.stringify(this.preferences))
+        : {};
+      if (!draft.valuation || Array.isArray(draft.valuation)) draft.valuation = {};
+      this.editPreferences = draft;
+    },
+    closeValuationEditor() {
+      if (this.savingValuation) return;
+      this.editPreferences = null;
+      this.$nextTick(() => this.$refs.editValuationButton?.$el?.focus());
+    },
+    async saveValuationEditor() {
+      if (this.savingValuation) return;
+      this.savingValuation = true;
+      let saved;
+      try {
+        saved = await this.$refs.valuationEditor.saveBasketItemPreferences();
+      } finally {
+        this.savingValuation = false;
+      }
+      if (saved) this.closeValuationEditor();
+    },
     spinnerSelectAction(count) {
       //console.log('spinnerSelectAction',count)
       if (count) {
@@ -418,7 +511,7 @@ export default {
         (basket) => {
           this.busy = false;
         },
-        this.preferences, // Should send! (Used for services)
+        this.hasValuationChoices ? null : this.preferences, // Other order types, including services, use preferences here.
         this.basketItem.vendor_product, // 🟣 Marketplace 🟣
         this.subscription_price, // 🎗️ Subscription
         this.basketItem.id,

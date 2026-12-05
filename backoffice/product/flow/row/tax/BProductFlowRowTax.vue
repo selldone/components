@@ -99,7 +99,7 @@ export default {
     current_tax_profile() {
       return (
         this.$product.tax_id &&
-        this.tax_profiles.find((t) => t.id === this.$product.tax_id)
+        this.tax_profiles?.find((t) => t.id === this.$product.tax_id)
       );
     },
 

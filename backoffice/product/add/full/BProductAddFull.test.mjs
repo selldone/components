@@ -1153,6 +1153,7 @@ test("rendered product workspaces retain drafts and isolate immediate-saving AR 
       saveSpec() { this.saveCalls++; },
       setExtraInfo() { this.saveCalls++; },
       saveChange(callback) { this.saveCalls++; this.completeSave = callback; },
+      selectSection(section) { this.activeSection = section; },
     },
     render() {
       const content = Vue.h("section", { ...this.$attrs, "data-editor": name }, [
@@ -1334,6 +1335,13 @@ test("rendered product workspaces retain drafts and isolate immediate-saving AR 
     await Vue.nextTick();
     const general = state.active_editor;
     assert.equal(general.$options.name, "BProductEditInfo");
+    assert.equal(general.$attrs["add-ons-in-inventory"], true);
+    general.$emit("open-add-ons");
+    await Vue.nextTick();
+    await Vue.nextTick();
+    assert.equal(state.active_editor.$options.name, "BProductInventoryManagement");
+    assert.equal(state.active_editor.$attrs["add-ons-enabled"], true);
+    assert.equal(state.active_editor.activeSection, "addons");
     await navigate("spec");
     const specifications = state.active_editor;
     const input = descendants(host).find((element) => element.props["data-editor"] === "BProductEditSpec").children[0];

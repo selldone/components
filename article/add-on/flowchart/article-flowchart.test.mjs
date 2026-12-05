@@ -794,6 +794,76 @@ test("a runtime four-column rail fits wide containers and stacks without changin
   app.unmount();
 });
 
+test("runtime details follow the active trigger inline on mobile and retain the compact desktop rail", async () => {
+  const block = helpers.createArticleFlowchart();
+  block.nodes = Array.from({ length: 9 }, (_, index) => ({
+    ...block.nodes[0],
+    id: `step-${index}`,
+    label: `Step ${index + 1}`,
+    caption: "Saved setting",
+  }));
+  block.edges = block.nodes.slice(1).map((node, index) => ({
+    from: block.nodes[index].id,
+    to: node.id,
+    label: "",
+  }));
+  const active = Vue.ref(null);
+  const renderer = Vue.ref(null);
+  const app = configure(Vue.createApp({
+    render: () => Vue.h(SharedFlow, {
+      ref: renderer, block, compact: true, railColumns: 9, interactive: true,
+      activeNode: active.value, detailId: "product-step-detail",
+      onSelect: (id) => { active.value = active.value === id ? null : id; },
+    }, {
+      "node-caption": ({ node }) => Vue.h("span", { class: "native-caption" }, node.caption),
+      "node-indicator": () => Vue.h("span", { "aria-hidden": true }, "⌄"),
+      "node-detail": ({ node }) => Vue.h("a", { href: "/settings" }, node.label),
+    }),
+  }));
+  const doc = dom.window.document;
+  app.mount(doc.getElementById("app"));
+  const stage = doc.querySelector(".api-doc-content__stage");
+  const trigger = doc.querySelector('[data-node-id="step-1"]');
+  let width = 850;
+  stage.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 900 });
+  const flushLayout = async () => {
+    renderer.value.measure();
+    for (let pass = 0; pass < 3; pass++) await Vue.nextTick();
+  };
+  await flushLayout();
+  assert.equal(stage.style.getPropertyValue("--doc-flow-columns"), "9");
+  assert.equal(stage.style.getPropertyValue("--doc-flow-compact-gap"), "14px");
+  assert.equal(trigger.querySelector(".native-caption").textContent, "Saved setting");
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  trigger.click();
+  await Vue.nextTick();
+  const detail = () => doc.getElementById("product-step-detail");
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  assert.equal(trigger.getAttribute("aria-controls"), detail().id);
+  assert.equal(stage.nextElementSibling, detail());
+  assert.equal(detail().querySelector("a").textContent, "Step 2");
+  assert.equal(doc.querySelectorAll('[aria-expanded="true"]').length, 1);
+
+  width = 380;
+  await flushLayout();
+  assert.equal(stage.style.getPropertyValue("--doc-flow-columns"), "1");
+  assert.equal(trigger.nextElementSibling, detail());
+  assert.equal(detail().style.gridRow, "3");
+  assert.equal(doc.querySelector('[data-node-id="step-2"]').style.gridRow, "4 / span 1");
+  trigger.getBoundingClientRect = () => ({ left: 0, top: 72, width, height: 44 });
+  detail().getBoundingClientRect = () => ({ bottom: 232 });
+  renderer.value.measure();
+  assert.equal(renderer.value.boxes[0]["step-1"].h, 160);
+  renderer.value.focusNode("step-1");
+  assert.equal(doc.activeElement, trigger);
+  trigger.click();
+  await Vue.nextTick();
+  assert.equal(detail(), null);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  assert.equal(doc.activeElement, trigger);
+  app.unmount();
+});
+
 test("runtime stage decorations receive connector geometry without changing the stored graph or default rendering", async () => {
   const block = helpers.createArticleFlowchart();
   block.edges = block.nodes.slice(1).map((node, index) => ({

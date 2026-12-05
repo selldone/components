@@ -56,7 +56,7 @@
           :hide-details="compactPreview ? 'auto' : undefined"
           :persistent-placeholder="!!item.placeholder"
           :placeholder="item.placeholder"
-          :readonly="readonly"
+          :readonly="readonly || busy_save"
           bg-color="transparent"
           class="s-product-section-valuation__input"
           variant="outlined"
@@ -79,7 +79,7 @@
           :hide-details="compactPreview"
           :text-center="!compactPreview"
           :min="0"
-          :readonly="readonly"
+          :readonly="readonly || busy_save"
           background-color="transparent"
           :dark="$vuetify.theme.current.dark"
           class="s-product-section-valuation__input"
@@ -107,7 +107,7 @@
             item.placeholder ||
             (compactPreview ? $t('valuation_add.modern.preview_choose_option') : undefined)
           "
-          :readonly="readonly"
+          :readonly="readonly || busy_save"
           :return-object="false"
           aria-required="true"
           bg-color="transparent"
@@ -152,7 +152,7 @@
             item.false_title ? item.false_title : $t('global.actions.no')
           "
           :label="item.title"
-          :readonly="readonly"
+          :readonly="readonly || busy_save"
           :true-description="item.true_desc"
           :true-disabled="!checkAvailable(`${item.name}-TRUE`)"
           :true-title="
@@ -209,6 +209,7 @@ export default {
 
     correspondingBasketItem: {},
 
+    manualSave: Boolean,
     previewMode: Boolean,
     compactPreview: Boolean,
   },
@@ -225,7 +226,7 @@ export default {
 
   computed: {
     valuationProduct() {
-      return this.readonly ? this.product ?? this.$product : this.$product;
+      return this.product ?? this.$product;
     },
     valuation() {
       return this.valuationProduct?.valuation;
@@ -250,7 +251,8 @@ export default {
     },
 
     basket() {
-      return this.getBasket(this.$product.type);
+      const type = this.valuationProduct?.type;
+      return type ? this.getBasket(type) : null;
     },
 
     next_required_index() {
@@ -355,48 +357,60 @@ export default {
 
     debounceSavePreferences: debounce(
       function () {
-        // console.log("Auto get rates...");
-        this.saveBasketItemPreferences();
+        if (!this.manualSave) this.saveBasketItemPreferences();
       },
       1000,
       { maxWait: 3000, trailing: true },
     ),
 
     saveBasketItemPreferences() {
-      if (this.previewMode) return;
-      // Check item exist in the basket:
-      if (!this.correspondingBasketItem || this.readonly) return;
+      if (this.previewMode || this.readonly || this.busy_save) return;
+      const itemId = this.correspondingBasketItem?.id;
+      if (!itemId) return;
+      const basket = this.basket;
+      if (!basket) return;
 
       this.busy_save = true;
 
-      axios
+      return axios
         .put(
           window.XAPI.PUT_BASKET_ITEM_PREFERENCES(
             this.$shop.name,
-            this.$product.id,
+            this.valuationProduct.id,
           ),
           {
-            basket_id: this.basket.id,
-            basket_item_id: this.correspondingBasketItem.id,
+            basket_id: basket.id,
+            basket_item_id: itemId,
             variant_id: this.currentVariant ? this.currentVariant.id : null,
+            ...(this.manualSave && this.correspondingBasketItem.vendor_product_id
+              ? { vendor_product_id: this.correspondingBasketItem.vendor_product_id }
+              : {}),
             preferences: this.preferences,
           },
         )
         .then(({ data }) => {
           if (!data.error) {
-            let basket_item = this.basket.items.find(
-              (item) => item.id === data.item.id,
-            );
-            // basket_item.preferences = data.item.preferences;
-
-            Object.assign(basket_item, data.item);
+            const currentBasket = this.basket;
+            if (currentBasket?.id !== basket.id || (data.item && data.item.id !== itemId)) return false;
+            if (data.basket?.id === basket.id && data.bill) {
+              // The refreshed basket includes the price and tax of every line.
+              this.setBasketBill(data.basket, data.bill);
+              if (!data.item) return true; // Repricing removed the selected line.
+            } else {
+              const savedItem = currentBasket.items.find((item) => item.id === itemId);
+              if (!savedItem || !data.item) return false;
+              Object.assign(savedItem, data.item);
+              if (data.bill) this.setBasketBill(currentBasket, data.bill);
+            }
 
             NotificationService.showSuccessAlert(
               null,
               this.$t("global.basket_item_message.notifications.success"),
             );
+            return true;
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
+            return false;
           }
         })
         .catch((error) => {

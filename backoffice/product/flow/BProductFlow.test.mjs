@@ -16,7 +16,14 @@ function source(name) {
 const flowExports = {};
 vm.runInNewContext(source("BProductFlow.vue"), {
   exports: flowExports,
-  require: name => name.endsWith(".svg") ? name : { default: {}, ProductType: {}, BusinessModel: {}, SubscriptionMode: {} },
+  require: name => name.endsWith(".svg") ? name : {
+    default: {},
+    ProductType: { FILE: { code: "FILE" } },
+    ProductStatus: {},
+    BusinessModel: {},
+    SubscriptionMode: {},
+    LoginModes: [],
+  },
 });
 const flowSteps = flowExports.default.computed.flowSteps;
 function steps(overrides = {}) {
@@ -61,7 +68,9 @@ function options(name) {
   vm.runInNewContext(source(name), { exports, require: () => ({ defineComponent: value => value, ProductType: {} }) });
   return exports.default;
 }
-const tax = options("row/tax/BProductFlowRowTax.vue").computed.taxEnabled;
+const taxRow = options("row/tax/BProductFlowRowTax.vue").computed;
+const tax = taxRow.taxEnabled;
+assert.equal(taxRow.current_tax_profile.call({ $product: { tax_id: 7 }, tax_profiles: undefined }), undefined);
 assert.equal(tax.call({ isSubscription: false, current_tax_profile: { enable: false }, $shop: { tax: { enable: true } } }), false);
 assert.equal(tax.call({ isSubscription: false, current_tax_profile: null, $shop: { tax: { enable: true } } }), true);
 assert.equal(tax.call({ isSubscription: false, current_tax_profile: null, $shop: {} }), undefined);
@@ -73,7 +82,7 @@ assert.equal(location.call({ no_location_error: true, invalid_location_error: fa
 // The modern diagram is the shared SArticleFlow: one linear block, compact, never stored in an article.
 const flowBlock = flowExports.default.computed.flowBlock;
 const located2 = steps({ $t: t, getCountryName: iso => iso, $product: { type: "PHYSICAL", locations: { CA: [], DK: [], US: [], AR: [], AM: [] }, limit_min: 10 } });
-const block = flowBlock.call({ flowSteps: located2, $t: key => key });
+const block = flowBlock.call({ flowSteps: located2, flowDetails: {}, $t: key => key });
 assert.equal(block.type, "flow");
 assert.equal(block.animated, true);
 assert.deepEqual(Array.from(block.nodes, node => node.id), ["purchase", "locations", "cart", "pricing", "incentives", "tax", "checkout", "payment", "fulfillment"]);
@@ -84,4 +93,57 @@ assert.ok(block.nodes.every(node => node.description && node.outcome === null));
 assert.equal(JSON.stringify(block.edges), JSON.stringify(located2.slice(1).map((step, index) => ({ from: located2[index].id, to: step.id, label: "" }))));
 const connected = steps({ $t: t, connect: { name: "Channel", icon: "channel.png" } });
 assert.equal(connected.at(-1).note, "b_product_dashboard.flow.two_way");
-console.log("Product flow: native step branches, product notes and the shared flowchart block passed.");
+
+const overview = flowExports.default.computed;
+const label = key => `b_product_dashboard.flow.overview.${key}`;
+function details(product = {}, shop = {}, flags = {}) {
+  const context = {
+    $i18n: { locale: "en" },
+    $n: (number, options) => new Intl.NumberFormat("en", options).format(number),
+    $t: t,
+    $product: { type: "PHYSICAL", ...product },
+    $shop: shop,
+    flowStepById: {},
+    isPhysical: true,
+    getProductTypeName: () => "Physical",
+    readShopAccess: () => true,
+    ...flags,
+  };
+  return overview.flowDetails.call(context);
+}
+const dedicated = details({ tax_id: 7, quantity: 0 }, {
+  countries: ["DE", "FR"],
+  tax: { enable: false },
+  tax_profiles: [{ id: 7, name: "Test profile", enable: true, fix: true, fix_vat: 0 }],
+});
+assert.equal(dedicated.purchase.summary, t(label("countries_count"), { count: 2 }));
+assert.equal(dedicated.cart.summary, "global.commons.out_of_stock");
+assert.equal(dedicated.tax.summary, "0%");
+assert.equal(dedicated.tax.facts[0].value, "Test profile");
+assert.equal(dedicated.tax.links[1].to.hash, "#profile-7");
+assert.equal(details({}, { tax: { enable: false } }).tax.summary, label("tax_disabled"));
+assert.equal(details({}, { tax: { enable: true, fix: false } }).tax.summary, label("location_based"));
+assert.equal(details().tax.summary, undefined);
+assert.equal(details().cart.summary, label("stock_unavailable"));
+assert.equal(details({ tax_id: 7 }, { tax: { enable: true, fix: true, fix_vat: 12 } }).tax.summary, label("product_override"));
+assert.equal(details({ type: "FILE", files: [] }, {}, { isPhysical: false }).fulfillment.links[0].to.name, "BPageProductInventory");
+
+const vendorDetails = details({}, {}, { IS_VENDOR_PANEL: true });
+const visibleLinks = (panel, options = {}) => overview.activeStep.call({
+  selectedStep: panel,
+  flowStepById: { [panel]: { id: panel } },
+  flowDetails: options.IS_VENDOR_PANEL ? vendorDetails : dedicated,
+  $router: { hasRoute: () => true },
+  readShopAccess: () => false,
+  ...options,
+}).links;
+assert.equal(visibleLinks("tax").length, 0);
+assert.equal(visibleLinks("tax", { readShopAccess: () => true }).length, 2);
+assert.equal(visibleLinks("fulfillment", {
+  IS_VENDOR_PANEL: true, $vendor: {}, readVendorAccess: () => false,
+}).length, 0);
+assert.equal(visibleLinks("fulfillment", {
+  IS_VENDOR_PANEL: true, $vendor: {}, readVendorAccess: (_, region) => region === "ORDERS",
+})[0].to.name, "Vendor_ProductOrdersPage");
+
+console.log("Product flow: native branches, live summaries, and permission-scoped settings links passed.");

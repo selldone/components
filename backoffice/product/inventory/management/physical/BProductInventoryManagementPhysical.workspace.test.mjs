@@ -22,7 +22,7 @@ function readComponent(file, context = {}) {
   }).outputText, {
     exports, ProductType: productTypes, BusinessModel: { MARKETPLACE: { code: 'MARKETPLACE' } },
     BProductInventoryManagementSubscription: {}, BProductInventoryManagementService: {}, BProductInventoryManagementFile: {},
-    BProductInventoryManagementPhysical: {}, BProductInventoryManagementVirtual: {}, BPropertySetProductDialog: {},
+    BProductInventoryManagementPhysical: {}, BProductInventoryManagementVirtual: {}, BPropertySetProductDialog: {}, BProductAddOns: {},
     BProductVariantsOptionButton: {}, BProductVariantsBulkAdd: {}, USmartMenu: {}, UNumberInput: {}, BProductVariantAdd: {}, BProductVariantItem: {},
     ProductVariants: {}, GetVariantIconByCode: key => key,
     GetVariantNameByCode: (key, product) => product.property_set?.variants?.find(item => item.code === key)?.name || 'axis.' + key,

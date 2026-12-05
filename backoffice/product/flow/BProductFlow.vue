@@ -63,16 +63,35 @@
 
     <!-- --------------- Pods --------------- -->
 
-    <!-- Shared product flowchart renderer: one compact row when it fits, step help on hover/focus/tap. -->
+    <!-- Shared product flowchart renderer with merchant-owned details and routes. -->
     <s-article-flow
       v-if="modern"
+      ref="flowChart"
       class="b-product-flow__diagram"
       :block="flowBlock"
       :rail-columns="flowBlock.nodes.length"
-      compact
-      :legend-labels="{ data: $t('b_product_dashboard.flow.legend_path') }"
+      :style="{ '--product-flow-columns': flowBlock.nodes.length }"
+      compact interactive
+      :active-node="activeStep?.id"
+      :detail-id="detailId"
+      @select="selectedStep = selectedStep === $event ? null : $event"
+      @measure="railColumns = $event.layout.columns"
+      @keydown.esc="closeStep"
     >
-      <template #caption />
+      <template #caption>
+        <div
+          v-if="railColumns === flowSteps.length"
+          class="b-product-flow__phases"
+        >
+          <div
+            v-for="group in flowGroups"
+            :key="group.id"
+            :style="{ gridColumn: 'span ' + group.size }"
+          >
+            {{ $t(`b_product_dashboard.flow.overview.groups.${group.id}`) }}
+          </div>
+        </div>
+      </template>
       <template #node-icon="{ node }">
         <span
           v-if="flowStepById[node.id]?.flags?.length"
@@ -95,6 +114,63 @@
           height="26"
         />
         <span v-else class="b-product-flow__node-icon" aria-hidden="true"><v-icon size="22">{{ node.icon }}</v-icon></span>
+      </template>
+      <template #node-indicator>
+        <v-icon class="b-product-flow__chevron" size="13" aria-hidden="true">expand_more</v-icon>
+      </template>
+      <template #node-caption="{ node }">
+        <span v-if="node.id === 'pricing' && listingPrice != null" class="b-product-flow__node-summary">
+          <u-price :amount="listingPrice" :currency="$product.currency" />
+          <span class="d-sr-only">{{ node.caption }}</span>
+        </span>
+        <span v-else-if="node.caption" class="b-product-flow__node-summary">{{ node.caption }}</span>
+      </template>
+      <template #node-detail="{ node }">
+        <section
+          v-if="activeStep && activeStep.id === node.id"
+          class="b-product-flow__detail"
+          :aria-labelledby="detailId + '-title'"
+        >
+          <header class="b-product-flow__detail-header">
+            <div class="b-product-flow__detail-title">
+              <v-icon size="17" aria-hidden="true">{{ node.icon }}</v-icon>
+              <h3 :id="detailId + '-title'">{{ node.label }}</h3>
+              <span v-if="activeStep.details.source" class="b-product-flow__source">
+                {{ activeStep.details.source }}
+              </span>
+            </div>
+            <v-btn
+              icon
+              size="small"
+              variant="text"
+              :aria-label="$t('global.actions.close')"
+              class="sd-modern-info-button b-product-flow__close"
+              @click="closeStep"
+            >
+              <v-icon size="16" aria-hidden="true">close</v-icon>
+              <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip" :text="$t('global.actions.close')" />
+            </v-btn>
+          </header>
+          <p>{{ node.description }}</p>
+          <dl v-if="activeStep.details.facts?.length" class="b-product-flow__facts">
+            <div v-for="fact in activeStep.details.facts" :key="fact.label">
+              <dt>{{ fact.label }}</dt>
+              <dd>
+                <u-price v-if="'amount' in fact" :amount="fact.amount" :currency="$product.currency" />
+                <bdi v-else>{{ fact.value }}</bdi>
+              </dd>
+            </div>
+          </dl>
+          <nav
+            v-if="activeStep.links.length"
+            :aria-label="$t('b_product_dashboard.flow.overview.related_settings')"
+            class="b-product-flow__links"
+          >
+            <router-link v-for="link in activeStep.links" :key="link.label" :to="link.to">
+              <span>{{ link.label }} <v-icon size="14" aria-hidden="true">arrow_forward</v-icon></span>
+            </router-link>
+          </nav>
+        </section>
       </template>
     </s-article-flow>
     <u-pods-panel v-else color="#ddd">
@@ -197,12 +273,17 @@
 </template>
 
 <script lang="ts">
+import { useId } from "vue";
 import SArticleFlow from "../../../article/add-on/flowchart/SArticleFlow.vue";
 import UPodsPanel from "../../../ui/pod/panel/UPodsPanel.vue";
 import UPodNode from "../../../ui/pod/node/UPodNode.vue";
 import UPodWire from "../../../ui/pod/wire/UPodWire.vue";
 import { SubscriptionMode } from "@selldone/core-js/enums/subscription/SubscriptionMode";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
+import { LoginModes } from "@selldone/core-js/enums/shop/options/CheckoutOptions";
+import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelper";
+import { ProductStatus } from "@selldone/core-js/enums/product/ProductStatus";
+import type { ShopPermissionRegions } from "@selldone/core-js/enums/permission/ShopPermissions";
 import SWidgetBox from "../../../ui/widget/box/SWidgetBox.vue";
 import { BusinessModel } from "@selldone/core-js/enums/shop/BusinessModel";
 import BProductFlowErrorsVendor from "../../product/flow/errors/vendor/BProductFlowErrorsVendor.vue";
@@ -216,12 +297,22 @@ import BProductFlowErrorsFile from "../../product/flow/errors/file/BProductFlowE
 import BProductFlowErrorsLocation from "../../product/flow/errors/location/BProductFlowErrorsLocation.vue";
 import BProductFlowErrorsSubscription from "../../product/flow/errors/subscription/BProductFlowErrorsSubscription.vue";
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
+import UPrice from "../../../ui/price/UPrice.vue";
+
+type FlowFact = { label: string; value: string | number } | { label: string; amount: number };
+type FlowLink = {
+  label: string;
+  to: { name: string; hash?: string; query?: Record<string, string | number> };
+  region?: keyof typeof ShopPermissionRegions;
+};
+type FlowDetails = { summary?: string; source?: string; facts?: FlowFact[]; links?: FlowLink[] };
 
 export default {
   name: "FlowProduct",
   mixins: [ProductMixin],
   components: {
     SArticleFlow,
+    UPrice,
     BProductFlowErrorsSubscription,
     BProductFlowErrorsLocation,
     BProductFlowErrorsFile,
@@ -237,17 +328,30 @@ export default {
     UPodNode,
     UPodsPanel,
   },
-  inject: ["$shop", "$product"],
+  inject: { $shop: {}, $product: {}, $vendor: { default: null } },
 
   props: { modern: { type: Boolean, default: false } },
+
+  setup() {
+    return { detailId: `product-flow-${useId()}` };
+  },
 
   data: function () {
     return {
       ProductType: ProductType,
+      selectedStep: "tax" as string | null,
+      railColumns: 0,
     };
   },
 
   computed: {
+    IS_VENDOR_PANEL() {
+      /*🟢 Vendor Panel 🟢*/
+      return this.$route.params.vendor_id && this.$route.matched.some((record) => record.meta.vendor);
+    },
+    productScope() {
+      return `${this.$shop?.id}:${this.$route.params.vendor_id ?? ""}:${this.$product?.id}`;
+    },
     flowSteps() {
       const step = (id, title, icon, image = undefined) => ({
         id, title: this.$t(title), icon, image,
@@ -314,6 +418,227 @@ export default {
     flowStepById() {
       return Object.fromEntries(this.flowSteps.map((step) => [step.id, step]));
     },
+    flowGroups() {
+      const storefront = this.flowSteps.findIndex((step) => step.id === "pricing");
+      const order = this.flowSteps.findIndex((step) => step.id === "checkout");
+      return [
+        { id: "storefront", size: storefront },
+        { id: "pricing", size: order - storefront },
+        { id: "order", size: this.flowSteps.length - order },
+      ];
+    },
+    listingPrice(): number | null {
+      const { price, currency } = this.$product;
+      return !this.isSubscription && currency && typeof price === "number" && Number.isFinite(price)
+        ? price
+        : null;
+    },
+    flowDetails(): Record<string, FlowDetails> {
+      const product = this.$product;
+      const shop = this.$shop;
+      const vendor = this.IS_VENDOR_PANEL;
+      const t = (key: string, values?: Record<string, string | number>) =>
+        this.$t(`b_product_dashboard.flow.overview.${key}`, values);
+      const fact = (label: string, value: string | number): FlowFact => ({ label, value });
+      const money = (label: string, amount: number): FlowFact => ({ label, amount });
+      const link = (label: string, name: string, region?: FlowLink["region"], hash?: string): FlowLink =>
+        ({ label, to: hash ? { name, hash } : { name }, region });
+      const edit = (label: string, hash: string) =>
+        link(label, vendor ? "Vendor_AddProduct" : "BPageProductEdit", undefined, hash);
+      const inventory = link(this.$t("b_product_dashboard.identity.manage_inventory"),
+        vendor ? "Vendor_ProductInventoryPage" : "BPageProductInventory");
+      const orders = link(this.$t("global.commons.orders"),
+        vendor ? "Vendor_ProductOrdersPage" : "BPageProductOrders", "ORDERS");
+      const subscription = link(this.$t("global.commons.recurring_payment"),
+        vendor ? "Vendor_ProductPage_Subscription" : "BPageProductSubscription");
+      const shopSource = t("shop_settings");
+      const productSource = t("product_settings");
+      const orderSource = t("order_dependent");
+      const locationOverride = !!this.flowStepById.locations;
+      const countryCount = Array.isArray(shop.countries) ? shop.countries.length : null;
+      const productLocations = edit(t("product_locations"), "#locations");
+      const shopLocations = link(t("shop_locations"), "BPageShopSettingLocations", "SETTINGS");
+
+      const isFile = product.type === ProductType.FILE.code;
+      const hasStock = !isFile && !this.isSubscription &&
+        typeof product.quantity === "number" && Number.isFinite(product.quantity);
+      const stock = hasStock ? product.quantity : null;
+      const compactStock = stock == null ? "" : new Intl.NumberFormat(this.$i18n.locale, {
+        notation: "compact", maximumFractionDigits: 1,
+      }).format(stock);
+      const variants = product.product_variants?.filter((variant) => !variant.deleted_at).length;
+      const stockFacts: FlowFact[] = [];
+      if (stock != null) stockFacts.push(fact(t("available_inventory"), stock));
+      if (variants != null) stockFacts.push(fact(t("variants"), variants));
+      if (isFile && Array.isArray(product.files))
+        stockFacts.push(fact(this.$t("global.commons.files"), product.files.length));
+
+      const pricingFacts: FlowFact[] = [];
+      if (this.listingPrice != null) {
+        pricingFacts.push(money(t("list_price"), this.listingPrice));
+        if (variants) pricingFacts.push(fact(t("variants"), variants));
+        if (!variants && !this.isMarketplace) {
+          const discount = this.getProductDiscountAmountByCurrency(shop, product, null, product.currency);
+          if (discount > 0) {
+            pricingFacts.push(money(t("product_discount"), discount));
+            const price = this.priceProductByCurrency(shop, product, null, product.currency, null, product.valuation);
+            if (price != null && Number.isFinite(price)) pricingFacts.push(money(t("after_product_discount"), price));
+          }
+        }
+      }
+      const plans = Array.isArray(product.subscription_prices)
+        ? product.subscription_prices.filter((plan) => !plan.deleted_at)
+        : null;
+      const planCount = this.isSubscription && plans
+        ? this.$t("product_flow.pricing.subscription_pricing_msg", { count: plans.length })
+        : undefined;
+
+      const profile = shop.tax_profiles?.find((item) => item.id === product.tax_id);
+      const tax = product.tax_id ? profile : shop.tax;
+      const taxRate = tax?.enable && tax.fix && tax.fix_vat != null
+        ? this.$n(Number(tax.fix_vat) / 100, { style: "percent", maximumFractionDigits: 4 })
+        : null;
+      const taxSummary = tax?.enable === false ? t("tax_disabled") : taxRate ??
+        (tax?.enable && !tax.fix ? t("location_based") : undefined);
+      const taxFacts: FlowFact[] = [];
+      if (product.tax_id || tax) taxFacts.push(fact(t("assigned_profile"), profile?.name ??
+        (product.tax_id ? this.$t("global.commons.unavailable") : t("shop_default"))));
+      if (taxSummary) taxFacts.push(fact(t("profile_rate"), taxSummary));
+      if (tax?.enable && tax.fix && tax.shipping && tax.fix_shipping != null) {
+        taxFacts.push(fact(this.$t("global.commons.shipping"),
+          this.$n(Number(tax.fix_shipping) / 100, { style: "percent", maximumFractionDigits: 4 })));
+      }
+      const checkout = !vendor && Array.isArray(shop.options) ? ShopOptionsHelper.GetCheckout(shop) : null;
+      const checkoutMode = LoginModes.find((mode) => mode.id === checkout?.mode);
+      const gateways = !vendor && this.readShopAccess("ACCOUNTING") && Array.isArray(shop.shop_gateways)
+        ? shop.shop_gateways.filter((entry) => entry.enable && entry.gateway?.enable)
+        : null;
+      const planGateways = plans && gateways
+        ? [...new Set(gateways.filter((entry) => plans.some((plan) => plan.gateway_code === entry.gateway.code))
+            .map((entry) => entry.gateway.name).filter(Boolean))]
+        : [];
+      const paymentFacts: FlowFact[] = [];
+      if (!this.isSubscription && product.currency)
+        paymentFacts.push(fact(this.$t("global.commons.currency"), product.currency));
+      if (planGateways.length) paymentFacts.push(fact(t("payment_gateways"), planGateways.join(", ")));
+      else if (!this.isSubscription && gateways) paymentFacts.push(fact(t("enabled_gateways"), gateways.length));
+
+      const outputs = edit(this.$t(this.isService ? "service_design.refined.title" : "add_product.menu.outputs"), "#outputs");
+      const connectLink = link(this.$t("shop_connect.list.title"), "BPageShopChannelConnect", "CHANNELS");
+      if (this.connect?.id) connectLink.to.query = { connect_id: this.connect.id };
+      const status = ProductStatus[product.status];
+      const fulfillment = this.getProductTypeName(product.type);
+      const taxSettings = link(this.$t("product_flow.tax.tax_profiles"), "BPageShopFinanceTax", "ACCOUNTING",
+        profile ? `#profile-${profile.id}` : product.tax_id ? undefined : "#default");
+
+      return {
+        purchase: {
+          summary: locationOverride ? t("product_override") :
+            (countryCount != null ? t("countries_count", { count: countryCount }) : undefined),
+          source: locationOverride ? productSource : shopSource,
+          facts: [
+            ...(status || product.deleted_at ? [
+              fact(this.$t("global.commons.status"), this.$t(product.deleted_at ? "global.commons.deleted" : status.name)),
+            ] : []),
+            ...(!locationOverride && countryCount != null ? [fact(t("accepted_countries"), countryCount)] : []),
+          ],
+          links: [shopLocations, productLocations],
+        },
+        locations: { source: productSource, links: [productLocations, shopLocations] },
+        cart: {
+          source: productSource,
+          summary: stock === 0 ? this.$t("global.commons.out_of_stock") : stock != null
+            ? t("in_stock_count", { count: compactStock })
+            : !isFile && !this.isSubscription ? t("stock_unavailable") : undefined,
+          facts: stockFacts,
+          links: [inventory, ...(this.isPhysical ? [edit(t("quantity_limits"), "#extra")] : [])],
+        },
+        vendor: {
+          source: productSource,
+          links: shop.marketplace?.enable
+            ? [link(this.$t("global.commons.vendor"), vendor ? "Vendor_ProductPage_Vendors" : "BPageProductVendors")]
+            : [],
+        },
+        pricing: {
+          source: productSource,
+          summary: this.listingPrice != null ? t("list_price") : planCount,
+          facts: pricingFacts,
+          links: [edit(this.$t("global.commons.pricing"), "#price")],
+        },
+        valuation: {
+          source: productSource,
+          summary: t("form_assigned"),
+          facts: [fact(t("assigned_profile"), product.valuation?.title || t("form_assigned")),
+            fact(t("valuation_price_effect"), t("selected_options"))],
+          links: [edit(t("edit_valuation"), "#general"),
+            link(this.$t("global.commons.valuation"), "BPageShopFinanceValuations", "ACCOUNTING")],
+        },
+        incentives: {
+          source: orderSource,
+          summary: t("eligibility_varies"),
+          links: [
+            link(this.$t("global.commons.Discount"), "BPageShopIncentivesDiscountCode", "INCENTIVES"),
+            link(this.$t("global.commons.coupon"), "BPageShopIncentivesCoupon", "INCENTIVES"),
+            link(this.$t("global.commons.offer"), "BPageShopIncentivesOffer", "INCENTIVES"),
+          ],
+        },
+        tax: {
+          source: this.isSubscription ? orderSource : product.tax_id ? t("product_override") : shopSource,
+          summary: this.isSubscription ? undefined : taxSummary ??
+            (product.tax_id ? t("product_override") : tax ? t("shop_default") : undefined),
+          facts: this.isSubscription ? [] : taxFacts,
+          links: [
+            ...(!vendor && !product.deleted_at ? [link(t("product_tax_settings"), "BPageProductEdit", "ACCOUNTING", "#tax")] : []),
+            taxSettings,
+          ],
+        },
+        checkout: {
+          source: shopSource,
+          summary: t("shop_flow"),
+          facts: checkoutMode ? [fact(t("checkout_timing"), this.$t(checkoutMode.title))] : [],
+          links: [
+            link(t("checkout_timing"), "BPageShopSettingFlow", "SETTINGS", "#timing"),
+            link(t("checkout_form"), "BPageShopSettingFlow", "SETTINGS", "#form"),
+            ...(this.isPhysical ? [link(t("checkout_shipping"), "BPageShopSettingFlow", "SETTINGS", "#shipping")] : []),
+          ],
+        },
+        confirmation: { source: productSource, links: [outputs, orders] },
+        payment: {
+          source: orderSource,
+          summary: t("shop_gateways"),
+          facts: paymentFacts,
+          links: [...(this.isSubscription ? [inventory] : []),
+            link(t("payment_gateways"), "BPageShopFinanceGateways", "ACCOUNTING")],
+        },
+        fulfillment: {
+          summary: this.isPhysical ? this.$t("global.commons.delivery") : fulfillment,
+          facts: fulfillment ? [fact(this.$t("global.commons.product_type"), fulfillment)] : [],
+          links: [
+            ...(this.isPhysical ? [link(t("delivery_settings"), "BPageShopLogisticShipping", "LOGISTIC")] : []),
+            ...(this.isVirtual || this.isService ? [outputs] : []),
+            ...(isFile ? [inventory] : []),
+            ...(this.isSubscription ? [subscription] : []),
+            orders,
+          ],
+        },
+        recurring: { source: productSource, summary: planCount, links: [inventory, subscription] },
+        linked: { source: productSource, links: [subscription, orders] },
+        connect: { source: productSource, links: [connectLink] },
+      };
+    },
+    activeStep() {
+      const step = this.selectedStep && this.flowStepById[this.selectedStep];
+      if (!step) return null;
+      const details = this.flowDetails[step.id];
+      const links = (details.links || []).filter(({ to, region }) => {
+        if (!this.$router.hasRoute(to.name)) return false;
+        if (!region) return true;
+        if (!this.IS_VENDOR_PANEL) return this.readShopAccess(region);
+        /*🟢 Vendor Panel 🟢*/
+        return to.name === "Vendor_ProductOrdersPage" && this.$vendor && this.readVendorAccess(this.$vendor, "ORDERS");
+      });
+      return { id: step.id, details, links };
+    },
     // The steps as a linear SArticleFlow block; trusted runtime data, never stored in an article.
     flowBlock() {
       const steps = this.flowSteps;
@@ -325,9 +650,11 @@ export default {
         nodes: steps.map((step) => ({
           id: step.id,
           label: step.title,
-          description: step.help,
+          description: step.id === "tax" && this.isSubscription
+            ? this.$t("product_flow.tax.description.subscription_tax_msg")
+            : step.help,
           icon: step.icon,
-          caption: step.note || "",
+          caption: step.note || this.flowDetails[step.id]?.summary || "",
           outcome: null,
         })),
         edges: steps.slice(1).map((step, index) => ({ from: steps[index].id, to: step.id, label: "" })),
@@ -369,7 +696,24 @@ export default {
     },
   },
 
-  methods: {},
+  watch: {
+    productScope() {
+      this.selectedStep = "tax";
+    },
+    flowStepById(steps) {
+      if (this.selectedStep && !steps[this.selectedStep]) this.selectedStep = null;
+    },
+  },
+
+  methods: {
+    closeStep(event?: KeyboardEvent | MouseEvent) {
+      if (!this.selectedStep) return;
+      const node = this.selectedStep;
+      this.selectedStep = null;
+      if (event && "key" in event && event.key === "Escape") event.stopPropagation();
+      this.$nextTick(() => this.$refs.flowChart?.focusNode(node));
+    },
+  },
 };
 </script>
 
@@ -391,6 +735,7 @@ export default {
   border-radius: 15px;
   font-size: 14px;
   line-height: 22px;
+  container: product-flow / inline-size;
 
   .sd-modern-header { margin-bottom: 18px; }
   .sd-modern-title { align-items: flex-start; }
@@ -414,11 +759,184 @@ export default {
   :deep(.b-product-flow__alert .v-list-item__prepend > .v-icon) { color: rgb(var(--v-theme-error)); animation: none; }
   :deep(.b-product-flow__location) { background: var(--sd-modern-inset); color: rgb(var(--v-theme-on-surface)); }
 
-  // Shared flowchart: neutral glyphs or real artwork in a 26px slot, flags for the product's own countries.
-  .b-product-flow__diagram { margin-block-start: 18px; }
-  .b-product-flow__node-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; color: rgb(var(--v-theme-on-surface)); }
-  .b-product-flow__node-image { width: 26px; height: 26px; object-fit: contain; }
-  .b-product-flow__flags { display: inline-flex; align-items: center; gap: 3px; height: 26px; }
+  // Keep the shared measured rail and give the merchant tiles the compact overview treatment.
+  .b-product-flow__diagram {
+    margin-block-start: 18px;
+    --doc-flow-accent-rgb: var(--v-theme-primary);
+
+    :deep(.api-doc-content__legend) { display: none; }
+    :deep(.api-doc-content__flow--compact) {
+      padding: 14px;
+      border-radius: 12px;
+      background: rgb(var(--v-theme-surface));
+    }
+    :deep(.api-doc-content__tile) {
+      align-items: stretch;
+      gap: 3px;
+      border-radius: 10px;
+      background: color-mix(in srgb, rgb(var(--v-theme-surface)) 97%, rgb(var(--v-theme-on-surface)));
+      text-align: start;
+    }
+    :deep(.api-doc-content__stage--compact .api-doc-content__tile) {
+      min-block-size: 94px;
+      padding: 10px 12px;
+    }
+    :deep(.api-doc-content__tile[aria-expanded="true"]) {
+      border-color: rgb(var(--v-theme-primary));
+      background: color-mix(in srgb, rgb(var(--v-theme-surface)) 93%, rgb(var(--v-theme-primary)));
+    }
+    :deep(.api-doc-content__tile-head) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px 3px;
+      align-items: start;
+    }
+    :deep(.api-doc-content__tile-head strong) {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      display: block;
+      overflow: visible;
+      padding: 0;
+      color: inherit;
+      font-size: 12px;
+      font-weight: 650;
+      line-height: 15px;
+      overflow-wrap: anywhere;
+    }
+    :deep(.api-doc-content__tile[aria-expanded="true"] .b-product-flow__chevron) {
+      color: rgb(var(--v-theme-primary));
+      transform: rotate(180deg);
+    }
+    :deep(.api-doc-content__stage--compact-column .api-doc-content__tile) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+      align-items: center;
+      min-block-size: 49px;
+      padding: 9px 36px 9px 12px;
+      padding-inline: 12px 36px;
+    }
+    :deep(.api-doc-content__stage--compact-column .api-doc-content__tile-head) {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    :deep(.api-doc-content__stage--compact-column .b-product-flow__chevron) {
+      position: absolute;
+      inset-inline-end: 12px;
+      inset-block-start: calc(50% - 6px);
+    }
+    :deep(.api-doc-content__stage--compact-column .b-product-flow__node-summary) { text-align: end; }
+  }
+  .b-product-flow__node-icon, .b-product-flow__flags {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    height: 20px;
+  }
+  .b-product-flow__node-icon :deep(.v-icon) { font-size: 18px !important; }
+  .b-product-flow__node-image { width: 20px; height: 20px; object-fit: contain; }
+  .b-product-flow__chevron { color: var(--sd-modern-muted); }
+  .b-product-flow__node-summary {
+    min-width: 0;
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    line-height: 14px;
+    overflow-wrap: anywhere;
+  }
+  .b-product-flow__phases {
+    display: grid;
+    grid-template-columns: repeat(var(--product-flow-columns), minmax(0, 1fr));
+    gap: 14px;
+    margin-block-end: 7px;
+    padding-inline: 2px;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    font-weight: 550;
+    line-height: 16px;
+
+    > div {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      &::after { content: ""; flex: 1; border-block-start: 1px solid var(--sd-modern-border); }
+    }
+  }
+
+  .b-product-flow__detail {
+    min-width: 0;
+    margin-block-start: 10px;
+    padding: 10px 14px 0;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 11px;
+    background: rgb(var(--v-theme-surface));
+    font-size: 13px;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+
+    > p { margin: 0 0 12px; color: var(--sd-modern-muted); }
+  }
+  .b-product-flow__detail-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .b-product-flow__detail-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+
+    h3 { margin: 0; font-size: 15px; font-weight: 650; line-height: 21px; }
+    > .v-icon { color: rgb(var(--v-theme-primary)); }
+  }
+  .b-product-flow__source {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--sd-modern-inset);
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    line-height: 15px;
+  }
+  .b-product-flow__close {
+    flex: none;
+    width: 34px;
+    height: 34px;
+  }
+  .b-product-flow__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    margin: 0 0 10px;
+
+    dt { color: var(--sd-modern-muted); font-size: 11px; line-height: 15px; }
+    dd { margin: 1px 0 0; font-size: 13px; font-weight: 600; line-height: 18px; }
+  }
+  .b-product-flow__links {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 18px;
+    border-block-start: 1px solid var(--sd-modern-border);
+
+    a {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: 44px;
+      color: rgb(var(--v-theme-primary));
+      font-size: 12px;
+      font-weight: 550;
+      text-decoration: none;
+
+      > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border-block-end: 1px solid currentColor;
+      }
+    }
+    &:dir(rtl) .v-icon { transform: scaleX(-1); }
+  }
 }
 @media (max-width: 600px) {
   .b--product-flow--modern {
@@ -426,6 +944,19 @@ export default {
     border-radius: 12px;
     :deep(.v-row > .text-end) { justify-content: flex-start; width: 100%; padding-inline-start: 40px; }
     :deep(.v-list-item) { flex-basis: 100%; }
+  }
+}
+@media (pointer: coarse) {
+  .b--product-flow--modern .b-product-flow__close { width: 44px; height: 44px; }
+}
+@container product-flow (min-width: 880px) {
+  .b--product-flow--modern .b-product-flow__diagram {
+    :deep(.api-doc-content__flow--compact) { overflow-x: auto; }
+    // Keep occasional extra steps on the same rail; only the figure can scroll.
+    :deep(.api-doc-content__stage), .b-product-flow__phases {
+      min-inline-size: calc(var(--product-flow-columns) * 96px - 14px);
+    }
+    :deep(.api-doc-content__detail) { position: sticky; inset-inline-start: 0; }
   }
 }
 </style>

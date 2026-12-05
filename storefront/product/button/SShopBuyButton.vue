@@ -352,6 +352,9 @@ export default {
     custom_mode() {
       return this.price_input === "custom";
     },
+    hasValuationChoices() {
+      return this.isPhysical && this.custom_mode && !!(this.product.valuation || this.product.valuation_id);
+    },
     area_mode() {
       return this.price_input === "area";
     },
@@ -451,7 +454,7 @@ export default {
 
     // 🞇 Find item in basket by product id and variant code
     find_existed_in_basket() {
-      if (!this.basket) return undefined;
+      if (this.hasValuationChoices || !this.basket) return undefined;
 
       let found = BasketHelper.FindItem(
         this.basket,
@@ -548,11 +551,17 @@ export default {
 
     // 🟡 Important: This function call externally!
     physicalBuyAction(count = 1) {
+      if (this.hasValuationChoices && this.busy) return;
       if (
         !this.USER() &&
         !ShopOptionsHelper.HasGuestCheckout(this.getShop()) /*🥶 Guest*/
       ) {
         this.NeedLogin();
+        return;
+      }
+
+      if (this.hasValuationChoices) {
+        this.buyAddAction(count);
         return;
       }
 
@@ -638,7 +647,7 @@ export default {
     },
 
     // 🟡 Important: This function call externally!
-    buyAddAction() {
+    buyAddAction(quantityToAdd = null) {
       if (typeof this.AddToBasket !== "function") {
         // safe to use the function
         return;
@@ -672,7 +681,7 @@ export default {
         this.shop_name,
         this.product,
         this.currentVariant,
-        this.selected_order_count,
+        quantityToAdd ?? this.selected_order_count,
         (error) => {
           // ❌ Error Callback
 
@@ -681,6 +690,16 @@ export default {
         (basket) => {
           // ✅ Success Callback
           this.busy = false;
+
+          if (quantityToAdd !== null) {
+            GtagEcommerce.AddingProductToShoppingCart(
+              this.shop,
+              this.product,
+              this.currentVariant,
+              quantityToAdd,
+              this.GetUserSelectedCurrency().code,
+            );
+          }
 
           if (this.is_express) {
             // Redirect user to the checkout page after click add to cart
@@ -703,7 +722,8 @@ export default {
         preferences,
         this.vendorProduct, // 🟣 Marketplace 🟣
         this.selectedSubscriptionPrice, // 🎗️ Subscription
-        this.is_marketplace && this.isPhysical ? this.find_existed_in_basket?.id : undefined,
+        quantityToAdd === null && this.is_marketplace && this.isPhysical ? this.find_existed_in_basket?.id : undefined,
+        quantityToAdd !== null ? true : undefined,
       );
     },
     buyRemoveAction() {

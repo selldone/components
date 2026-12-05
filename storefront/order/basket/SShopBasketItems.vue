@@ -15,8 +15,8 @@
 <template>
   <div class="s--shop-basket-items border-between-vertical">
     <s-shop-basket-item
-      v-for="(item, index) in items"
-      :key="index"
+      v-for="item in items"
+      :key="item.id"
       :basket-item="item"
       :small-width="$vuetify.display.mdAndDown"
     >

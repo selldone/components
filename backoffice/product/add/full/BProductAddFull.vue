@@ -398,12 +398,14 @@
       :modern="modernWorkspace"
       :external-action-buttons="modernWorkspace"
       :tax-in-own-tab="taxAvailable"
+      :add-ons-in-inventory="physicalAddOnsAvailable"
       :class="{ 'b-product-add-full__general-editor sd-modern-underlined-field': modernWorkspace }"
       :busy="busy"
       :product="$product"
       :shop="shop"
       :vendor="vendor"
       @next="modernGeneral ? submitStep() : nextStep()"
+      @open-add-ons="openInventoryAddOns"
     />
     </component>
     <!-- ███████████████████████ Product Rating ███████████████████████ -->
@@ -655,6 +657,7 @@
         :withTrashed="withTrashed"
         :modern="modernWorkspace"
         :product-workspace="modernWorkspace"
+        :add-ons-enabled="physicalAddOnsAvailable"
         :class="modernWorkspace ? undefined : 'mt-5'"
         @update:withTrashed="(val) => $emit('update:withTrashed', val)"
       />
@@ -1090,6 +1093,9 @@ export default {
   computed: {
     modernWorkspace() {
       return this.modern || !!this.modernGeneral;
+    },
+    physicalAddOnsAvailable() {
+      return this.modernWorkspace && this.isPhysical && !!this.shop?.id && !this.IS_VENDOR_PANEL;
     },
     generalDirty() {
       return typeof this.active_editor?.hasUnsavedChanges === 'boolean'
@@ -1633,6 +1639,13 @@ not need!
       if (this.modernWorkspace && !this.canSelectStep(step)) return;
       this.step = step;
     },
+    openInventoryAddOns() {
+      if (!this.physicalAddOnsAvailable || !this.$product.id) return;
+      this.goTo(TAB_VARIANTS);
+      if (this.step === TAB_VARIANTS) {
+        this.$nextTick(() => this.stepEditors[TAB_VARIANTS]?.selectSection?.("addons"));
+      }
+    },
 
     previousStep() {
       if (this.canGoBack) this.goTo(this.flowTabs[this.flowStepIndex - 1].value);
@@ -1694,7 +1707,7 @@ not need!
 
             unit: this.$product.unit,
             unit_float: this.$product.unit_float,
-            price_input: this.$product.price_input, // default, area, volume
+            price_input: generalEditor?.generalDraft?.price_input ?? this.$product.price_input,
             action: this.$product.action,
 
             title: this.$product.title,
@@ -1860,7 +1873,9 @@ not need!
 
             unit: this.$product.unit,
             unit_float: this.$product.unit_float,
-            price_input: this.$product.price_input,
+            price_input: this.step === TAB_GENERAL_INFO
+              ? (generalEditor?.generalDraft?.price_input ?? this.$product.price_input)
+              : this.$product.price_input,
             action: this.$product.action,
 
             title: this.$product.title,

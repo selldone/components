@@ -579,8 +579,8 @@
             </h3>
             <div :class="{ 'b-product-edit-info__pricing-grid': modern }">
               <u-smart-select
-                v-if="isPhysical || isService || isVirtual"
-                v-model="$product.price_input"
+                v-if="(isPhysical || isService || isVirtual) && !hasManagedAddOns"
+                :model-value="editingPriceInput"
                 :items="price_input_modes"
                 :class="modern ? 'sd-modern-smart-select' : 'my-5'"
                 :border="modern"
@@ -591,12 +591,13 @@
                 item-icon="icon"
                 item-text="title"
                 item-value="code"
+                @update:model-value="setEditingPriceInput"
                 @change="$forceUpdate()"
               >
               </u-smart-select>
               <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃ Custom Price Input ▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
               <v-expand-transition>
-                <div v-if="$product.price_input === 'custom'" id="custom_valuation">
+                <div v-if="!addOnsInInventory && editingPriceInput === 'custom'" id="custom_valuation">
                   <div
                     :class="
                       modern ? 'b-product-edit-info__valuation' : 'widget-box mb-5'
@@ -739,10 +740,22 @@
                 </div>
               </v-expand-transition>
               <b-product-pricing-illustration
-                v-if="modern && (isPhysical || isService || isVirtual)"
+                v-if="modern && (isPhysical || isService || isVirtual) && !hasManagedAddOns"
                 :mode="selectedPriceInputMode.code"
               />
             </div>
+            <v-btn
+              v-if="addOnsInInventory && in_edit_mode"
+              type="button"
+              class="sd-modern-button sd-modern-button--inline mt-3"
+              color="primary"
+              variant="text"
+              prepend-icon="playlist_add"
+              :disabled="busy"
+              @click="$emit('open-add-ons')"
+            >
+              {{ $t('b_product_inventory.add_ons.open_inventory') }}
+            </v-btn>
           </div>
           <hr
             v-if="modern && (isPhysical || isService || isVirtual)"
@@ -1539,8 +1552,9 @@ export default {
     UNumberInput,
   },
   inject: ["$shop", "$product"],
-  emits: ["next"],
+  emits: ["next", "open-add-ons"],
   props: {
+    addOnsInInventory: Boolean,
     taxInOwnTab: Boolean,
     modern: {
       type: Boolean,
@@ -1594,6 +1608,7 @@ export default {
       //-----------------------------
       force_show_external: false,
       generalSnapshot: null,
+      priceInputDraft: null,
     };
   },
   computed: {
@@ -1635,7 +1650,7 @@ export default {
         "property_set",
       ];
       if (!this.taxInOwnTab) fields.push("tax_id");
-      return Object.fromEntries(fields.map((key) => [key, this.$product[key]]));
+      return Object.fromEntries(fields.map((key) => [key, key === "price_input" ? this.editingPriceInput : this.$product[key]]));
     },
     hasUnsavedChanges() {
       return (
@@ -1650,8 +1665,8 @@ export default {
         const formTitle = this.$product.valuation?.title?.trim();
         markers.push({
           key: "input",
-          icon: mode.icon,
-          title: mode.code === "custom" && formTitle
+          icon: this.hasManagedAddOns ? "playlist_add" : mode.icon,
+          title: (mode.code === "custom" || this.hasManagedAddOns) && formTitle
             ? this.$t("add_product.edit_info.modern.digest_input_form", { name: formTitle })
             : this.$t("add_product.edit_info.modern.digest_input", {
                 mode: this.$t("price_input_type." + mode.code + ".title"),
@@ -1851,9 +1866,15 @@ export default {
     in_edit_mode() {
       return !!this.$product?.id;
     },
+    editingPriceInput() {
+      return (this.addOnsInInventory ? this.priceInputDraft : null) ?? this.$product.price_input;
+    },
+    hasManagedAddOns() {
+      return this.addOnsInInventory && this.$product.price_input === "custom" && !!this.$product.valuation_id;
+    },
     selectedPriceInputMode() {
       return (
-        this.price_input_modes.find((mode) => mode.code === this.$product.price_input) ||
+        this.price_input_modes.find((mode) => mode.code === this.editingPriceInput) ||
         this.price_input_modes[0]
       );
     },
@@ -1888,14 +1909,14 @@ export default {
             ]
           : []),
 
-        {
+        ...(!this.addOnsInInventory ? [{
           code: "custom",
           title:
             (this.modern ? "" : this.$t("price_input_type.title") + " : ") +
             this.$t("price_input_type.custom.title"),
           desc: this.$t("price_input_type.custom.desc"),
           icon: "calculate",
-        },
+        }] : []),
       ];
     },
 
@@ -2007,6 +2028,16 @@ export default {
   },
 
   watch: {
+    "$product.price_input"(priceInput) {
+      if (!this.addOnsInInventory) return;
+      // The Inventory assignment is saved independently of the General draft.
+      this.priceInputDraft = null;
+      if (this.generalSnapshot !== null) {
+        const snapshot = JSON.parse(this.generalSnapshot);
+        snapshot.price_input = priceInput;
+        this.generalSnapshot = JSON.stringify(snapshot);
+      }
+    },
     /*   lead(value) {
               this.product.lead = value;
             },*/
@@ -2051,6 +2082,13 @@ export default {
   },
 
   methods: {
+    setEditingPriceInput(priceInput) {
+      if (this.addOnsInInventory) {
+        this.priceInputDraft = priceInput;
+      } else {
+        this.$product.price_input = priceInput;
+      }
+    },
     markSaved() {
       this.generalSnapshot = JSON.stringify(this.generalDraft);
     },
@@ -2058,7 +2096,9 @@ export default {
       if (this.generalSnapshot === null) return;
       const snapshot = JSON.parse(this.generalSnapshot);
       // Independent shortcut, valuation and included-item saves must survive Discard.
+      this.priceInputDraft = null;
       for (const key of Object.keys(this.generalDraft)) {
+        if (key === "price_input" && this.addOnsInInventory) continue;
         if (Object.prototype.hasOwnProperty.call(snapshot, key))
           this.$product[key] = snapshot[key];
         else delete this.$product[key];

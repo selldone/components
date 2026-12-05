@@ -30,7 +30,7 @@ const statuses = Object.fromEntries(
 );
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function fixture({ type = "PHYSICAL", created = true, modern = true, vendorPanel = false, product = {}, shop = {}, productMixin } = {}) {
+function fixture({ type = "PHYSICAL", created = true, modern = true, vendorPanel = false, addOnsInInventory = false, product = {}, shop = {}, productMixin } = {}) {
   const requests = [];
   const notices = [];
   const notification = Object.fromEntries(
@@ -74,6 +74,7 @@ function fixture({ type = "PHYSICAL", created = true, modern = true, vendorPanel
   const state = {
     ...component.data(),
     modern,
+    addOnsInInventory,
     externalActionButtons: true,
     shop: { id: 42, model: "NORMAL", license: "COMPANY", ...shop },
     vendor: vendorPanel ? { id: 9, name: "Fixture vendor" } : null,
@@ -142,6 +143,28 @@ test("collapsed General digests reflect live unsaved values and sensible empty s
   assert.match(state.identifiersDigest, /SKU: REVISED-42/);
   assert.doesNotMatch(state.identifiersDigest, /DRAFT-42/);
   assert.equal(requests.length, 0);
+});
+
+test("the General price draft cannot overwrite an independent Add-ons assignment", () => {
+  const { state, component } = fixture({ addOnsInInventory: true });
+  state.markSaved();
+  assert.deepEqual(plain(state.price_input_modes.map(mode => mode.code)), ["default", "area", "volume"]);
+  state.setEditingPriceInput("area");
+  state.$product.title = "Unsaved title";
+  assert.equal(state.generalDraft.price_input, "area");
+  assert.equal(state.$product.price_input, "default");
+
+  Object.assign(state.$product, { price_input: "custom", valuation_id: 17, valuation: { id: 17, title: "Sandwich extras" } });
+  component.watch["$product.price_input"].call(state, "custom");
+  assert.equal(state.hasManagedAddOns, true);
+  assert.equal(state.generalDraft.price_input, "custom");
+  assert.equal(state.hasUnsavedChanges, true);
+
+  state.discardChanges();
+  assert.equal(state.$product.title, "Fixture product");
+  assert.equal(state.$product.price_input, "custom");
+  assert.equal(state.$product.valuation_id, 17);
+  assert.equal(state.hasUnsavedChanges, false);
 });
 
 test("General type and vendor guards preserve available pricing and verification choices", () => {
