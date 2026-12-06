@@ -16,10 +16,10 @@ Rendered SVG, toolbars, runtime attributes and editor controls never belong in t
 
 All labels are plain text. The format has no executable HTML/SVG or URL, style, action or script fields. Node icons are Material ligature names.
 
-Two optional fields choose how a diagram looks without coordinates or styling. Their defaults are omitted from the canonical JSON, so definitions saved before they existed serialize byte for byte as before, and the marker stays `data-version="1"`:
+Two optional fields describe the arrangement and the role of each node. Their defaults are omitted from the canonical JSON, so definitions saved before they existed serialize byte for byte as before, and the marker stays `data-version="1"`:
 
 - `layout` on the flow: `auto` (default), `rail`, `columns` or `tree`. Auto keeps a rail for steps in sequence, depth columns for branches up to four levels and a top-down **tree** for deeper branching. A tree runs the longest path down the first column; a branch that rejoins later sits beside the next step, and a branch that ends on its own leaves sideways from the step that decides it, like the exits of a classic flowchart. Links between neighbours are drawn directly; a skip inside one row runs under the row and any other link runs through a lane at the inline end. Cycles keep their authored rail unless the author sets `tree`.
-- `kind` on a node: `step` (default), `decision` (a question with a diamond icon badge), `start` or `end` (capsule tiles).
+- `kind` on a node: `step` (default), `decision` (a question with a diamond icon badge), `start` or `end`. All four roles use the same rectangular card with 12 px corners. Short, single-line connector labels can use a pill.
 
 Tile labels, captions and outcomes wrap in full; the tile grows with its text instead of cutting it with an ellipsis. Compact product rails keep their two-line labels. New arrangements or node kinds are added as further values of these two fields, keeping older definitions valid. Curved connectors, node help, outcome markers, RTL, responsive layouts, the text version and finite reduced-motion-safe animation remain owned by the shared API Docs renderer. Connector strokes and arrowheads share an opaque theme-aware color, so overlapping paths do not accumulate transparency.
 

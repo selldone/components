@@ -954,7 +954,7 @@ export default defineComponent({
     // The 18px icon plus the head gap.
     padding-inline-start: 26px;
   }
-  // Node kinds: a question gets a diamond badge, where the flow starts or ends gets a capsule.
+  // Node kinds share the same card shape. A decision gets a diamond badge.
   &__tile--decision &__icon {
     position: relative;
     z-index: 0;
@@ -969,11 +969,6 @@ export default defineComponent({
       background: rgba(var(--doc-flow-accent-rgb), 0.14);
       transform: rotate(45deg);
     }
-  }
-  &__tile--start,
-  &__tile--end {
-    border-radius: 999px;
-    padding-inline: 16px;
   }
   &__tile--start {
     border-color: rgba(var(--doc-flow-accent-rgb), 0.5);

@@ -289,7 +289,7 @@ export const ARTICLE_FLOWCHART_SCHEMA = `type Flow = {
     icon?: string; // Material icon /^[a-z][a-z0-9_]{0,39}$/, default "circle"
     caption?: string; // 0–90 characters, default ""
     outcome?: null | { label: string; tone: "success" | "error" | "warning" | "neutral" }; // label 1–80 characters
-    kind?: "step" | "decision" | "start" | "end"; // default "step"; decision = a question (diamond badge), start/end = capsule tile
+    kind?: "step" | "decision" | "start" | "end"; // Defaults to "step". A decision gets a diamond badge.
   }[];
   edges: { from: string; to: string; label?: string }[]; // 0–${MAX_FLOW_EDGES} edges; existing distinct node IDs; label 0–240 characters, e.g. "Yes"/"No" after a decision
 };

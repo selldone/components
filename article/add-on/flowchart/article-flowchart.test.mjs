@@ -485,8 +485,6 @@ test("the shared renderer draws node kinds, full labels and the tree stage", asy
   );
   assert(tiles.every((tile) => tile.classList.contains("api-doc-content__tile--indent")), "Captions line up with labels after the shared icon.");
   assert.deepEqual(tiles.map((tile) => tile.querySelector("strong").textContent), plain(block.nodes.map((node) => node.label)));
-  app.unmount();
-
   const css = (
     await compileStyleAsync({
       source: parse(readFileSync(new URL("./SArticleFlow.vue", import.meta.url), "utf8")).descriptor.styles[0].content,
@@ -500,6 +498,23 @@ test("the shared renderer draws node kinds, full labels and the tree stage", asy
   assert.doesNotMatch(strong, /text-overflow|nowrap/, "Labels wrap in full instead of being cut with an ellipsis.");
   assert.match(css, /\.api-doc-content__stage--compact \.api-doc-content__tile-head strong\[data-v-flow\]\s*\{[^}]*-webkit-line-clamp: 2/,
     "Compact product rails keep their two-line labels.");
+
+  const sheet = dom.window.document.createElement("style");
+  sheet.textContent = css;
+  dom.window.document.head.append(sheet);
+  try {
+    for (const tile of tiles) {
+      tile.setAttribute("data-v-flow", "");
+      assert.equal(
+        getComputedStyle(tile).borderRadius,
+        "12px",
+        "All node kinds share the same card corners.",
+      );
+    }
+  } finally {
+    sheet.remove();
+    app.unmount();
+  }
 });
 
 test("malformed or executable definitions fail closed without silently dropping nodes or edges", () => {
