@@ -1,3 +1,10 @@
+export function normalizeSavedValuationChoice(field: { type?: string | null }, value: unknown): unknown {
+  if (field.type !== "switch") return value;
+  if (value === "false" || value === 0 || value === "0") return false;
+  if (value === "true" || value === 1 || value === "1") return true;
+  return value;
+}
+
 export function getValuationChoiceImage(
   field: { type?: string | null; option_images?: Record<string, string> },
   choice: unknown,

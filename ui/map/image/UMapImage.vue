@@ -101,9 +101,12 @@ export default {
       transition: all 0.35s;
     }
 
+    // The map tile is square: crop it to the frame, never stretch it.
     img {
+      display: block;
       width: 100%;
       height: 100%;
+      object-fit: cover;
     }
   }
 

@@ -13,27 +13,25 @@
   -->
 
 <template>
-  <tr class="s--shop-row-customer-payment-gift-card">
+  <!-- A gift card of a bill (sub) sits indented under that bill. -->
+  <tr :class="{ 'ps-4': sub }" class="s--shop-row-customer-payment-gift-card">
     <td>
-      <v-icon v-if="sub" class="ms-5 flip-ltr" color="black"
-        >keyboard_return
-      </v-icon>
       <img
-        class="mx-2"
+        class="me-2"
         height="24"
         src="../../../../assets/icons/gift-card.svg"
       />
 
       {{ $t("global.commons.gift_card") }}
+      <bdi :title="formatCard(giftcard.number)" dir="ltr">
+        •••• {{ String(giftcard.number).slice(-4) }}
+      </bdi>
     </td>
     <td class="text-left">
       <u-price
         :amount="-giftcard.amount"
         :currency="giftcard.currency"
       ></u-price>
-    </td>
-    <td class="text-subtitle-2">
-      {{ formatCard(giftcard.number) }}
     </td>
   </tr>
 </template>

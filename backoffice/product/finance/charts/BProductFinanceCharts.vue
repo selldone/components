@@ -170,49 +170,58 @@
       {{ $t("b_product_dashboard.analytics.no_finance") }}
     </p>
 
-    <v-row :class="modern ? 'mt-6' : 'mt-8'" no-gutters>
-      <v-col cols="12" :sm="modern ? 12 : 6">
-        <h3 v-if="modern" class="b-product-finance-modern__composition">
-          {{ $t(`b_product_dashboard.analytics.currency_${finance_key}_title`) }}
-        </h3>
+    <v-row v-if="!modern" class="mt-8" no-gutters>
+      <v-col cols="12" sm="6">
         <v-btn-toggle
           v-model="finance_key"
           :title="$t('product_admin.dashboard.finance.select_mode_title')"
           mandatory
-          :class="{ 'b-product-finance-modern__modes sd-modern-button-group': modern }"
           rounded="xl"
-          :style="{ height: modern ? 'auto' : '64px' }"
+          style="height: 64px"
         >
           <v-btn
             v-for="item in finance_keys"
             :key="item.val"
             :value="item.val"
             size="small"
-            :stacked="!modern"
+            stacked
           >
-            <img
-              :src="item.image"
-              :height="modern ? 16 : 24"
-              :alt="item.title"
-            />
-
-            <div :class="modern ? 'ms-2 tnt' : 'mt-1 tnt'">
-              {{ item.title }}
-            </div>
+            <img :src="item.image" height="24" :alt="item.title" />
+            <div class="mt-1 tnt">{{ item.title }}</div>
           </v-btn>
         </v-btn-toggle>
       </v-col>
     </v-row>
 
+    <!-- Modern: the title joins the chart's header row and the measure switch its toolbar. -->
     <s-chart-funnel-finance
       :finance-key="finance_key"
       :shop="shop"
       :timeSeries="timeSeries"
       :modern="modern"
       :bordered="!modern"
-      class="mt-5"
+      :class="modern ? 'b-product-finance-modern__currency-flow' : 'mt-5'"
       style="min-height: 160px"
-    ></s-chart-funnel-finance>
+    >
+      <template v-if="modern" #title>
+        <h3 class="b-product-finance-modern__composition">
+          {{ $t(`b_product_dashboard.analytics.currency_${finance_key}_title`) }}
+        </h3>
+      </template>
+      <template v-if="modern" #measure>
+        <v-btn-toggle
+          v-model="finance_key"
+          :aria-label="$t('product_admin.dashboard.finance.select_mode_title')"
+          mandatory
+          class="b-product-finance-modern__modes sd-modern-button-group"
+        >
+          <v-btn v-for="item in finance_keys" :key="item.val" :value="item.val" size="small">
+            <img :src="item.image" height="16" alt="" />
+            <span class="ms-2 tnt">{{ item.title }}</span>
+          </v-btn>
+        </v-btn-toggle>
+      </template>
+    </s-chart-funnel-finance>
   </component>
 </template>
 
@@ -347,14 +356,26 @@ export default {
     font-weight: 500;
     line-height: 28px;
   }
+  &__currency-flow {
+    margin-block-start: 24px;
+    padding-block-start: 20px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
   &__composition {
-    margin-block: 0 12px;
+    margin: 0;
     font-size: 14px;
     font-weight: 500;
     line-height: 22px;
   }
   &__modes {
     max-width: 100%;
+  }
+  // The measure switch matches the 32px currency controls beside it; touch screens keep 44px targets.
+  @media (min-width: 601px) and (pointer: fine) {
+    &__modes.sd-modern-button-group > :deep(.v-btn) {
+      min-height: 32px;
+      padding: 5px 12px;
+    }
   }
   @media (max-width: 700px) {
     &__currencies {

@@ -14,21 +14,30 @@
 
 <template>
   <component
-    :is="modern ? 'section' : 's-widget-box'"
+    :is="isChecks ? 'div' : modern ? 'section' : 's-widget-box'"
     :title="modern ? undefined : `<h5 class='align-items-center pb-1'>⚡ ${$t('product_flow.title')}</h5>`"
     class="b--product-flow text-start"
-    :class="{ 'sd-modern-widget b--product-flow--modern': modern }"
+    :class="{ 'sd-modern-widget b--product-flow--modern': modern && !isChecks, 'b--product-flow--checks': isChecks }"
     :sub-title="modern ? undefined : $t('product_flow.subtitle')"
   >
-    <header v-if="modern" class="sd-modern-header">
+    <!-- part="checks": the "Ready to sell" column of the product summary. -->
+    <div v-if="isChecks" class="b-product-flow__ready-head">
+      <h3>{{ $t('b_product_dashboard.overview.ready_title') }}</h3>
+      <span class="sd-modern-status sd-modern-status--plain">
+        <span class="sd-modern-status__dot" :class="readiness.blockers ? 'sd-modern-status__dot--error' : readiness.warnings ? 'sd-modern-status__dot--warning' : 'sd-modern-status__dot--success'" aria-hidden="true" />
+        {{ readinessLabel }}
+      </span>
+    </div>
+    <header v-else-if="modern" class="sd-modern-header">
       <b-product-overview-title icon="workflow">
         <h2 class="sd-modern-title-text">{{ $t('product_flow.title') }}</h2>
         <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.flow.subtitle') }}</p>
       </b-product-overview-title>
     </header>
-    <v-list :lines="3" class="border-between-vertical b-product-flow__checks" :rounded="modern ? false : 'xl'">
+    <v-list v-if="part !== 'diagram'" :lines="3" class="border-between-vertical b-product-flow__checks" :rounded="modern ? false : 'xl'">
       <!-- --------------- Connect --------------- -->
-      <b-product-flow-row-connect :modern="modern"></b-product-flow-row-connect>
+      <!-- The summary's source card already shows connect and vendor details. -->
+      <b-product-flow-row-connect v-if="!isChecks" :modern="modern"></b-product-flow-row-connect>
 
       <!-- --------------- Product Health --------------- -->
       <b-product-flow-row-health :modern="modern"></b-product-flow-row-health>
@@ -55,14 +64,14 @@
       <b-product-flow-row-tax :modern="modern"></b-product-flow-row-tax>
 
       <!-- --------------- Vendor --------------- -->
-      <b-product-flow-row-vendor :modern="modern"></b-product-flow-row-vendor>
+      <b-product-flow-row-vendor v-if="!isChecks" :modern="modern"></b-product-flow-row-vendor>
     </v-list>
 
     <!-- --------------- Pods --------------- -->
 
     <!-- Shared product flowchart renderer with merchant-owned details and routes. -->
     <s-article-flow
-      v-if="modern"
+      v-if="modern && !isChecks"
       ref="flowChart"
       class="b-product-flow__diagram"
       :block="flowBlock"
@@ -170,7 +179,7 @@
         </section>
       </template>
     </s-article-flow>
-    <u-pods-panel v-else color="#ddd">
+    <u-pods-panel v-else-if="!modern" color="#ddd">
       <u-pod-node
         icon="add_shopping_cart"
         :title="$t('global.commons.purchase')"
@@ -329,7 +338,11 @@ export default {
   },
   inject: { $shop: {}, $product: {}, $vendor: { default: null } },
 
-  props: { modern: { type: Boolean, default: false } },
+  props: {
+    modern: { type: Boolean, default: false },
+    // Modern overview split: "checks" (Ready to sell rows) or "diagram" (purchase flow card); empty renders both.
+    part: { type: String, default: null },
+  },
 
   setup() {
     return { detailId: `product-flow-${useId()}` };
@@ -488,8 +501,9 @@ export default {
       const plans = Array.isArray(product.subscription_prices)
         ? product.subscription_prices.filter((plan) => !plan.deleted_at)
         : null;
+      // A tile caption stays a short phrase; the step's help text carries the full sentence.
       const planCount = this.isSubscription && plans
-        ? this.$t("product_flow.pricing.subscription_pricing_msg", { count: plans.length })
+        ? this.$t("b_product_dashboard.flow.overview.plans_count", plans.length)
         : undefined;
 
       const profile = shop.tax_profiles?.find((item) => item.id === product.tax_id);
@@ -662,6 +676,34 @@ export default {
     isMarketplace() {
       return this.$shop.model === BusinessModel.MARKETPLACE.code;
     },
+    isChecks() {
+      return this.modern && this.part === "checks";
+    },
+    // Ready to sell status: red rows below block sales; a missing image (amber row) only weakens listings and shares.
+    readiness() {
+      const product = this.$product;
+      const isFile = product.type === ProductType.FILE.code;
+      const locations = product.locations ? Object.values(product.locations) : null;
+      return {
+        blockers: [
+          !isFile && !(product.quantity > 0),
+          isFile && !product.files?.length,
+          product.price === 0,
+          this.isSubscription && !product.subscription_prices?.length,
+          locations && ((!product.location_rules?.length && !locations.length) || locations.some((zips) => !zips.length)),
+          this.isMarketplace && !this.IS_VENDOR_PANEL && !product.vendor && !product.vendors?.length,
+        ].filter(Boolean).length,
+        warnings: product.icon ? 0 : 1,
+      };
+    },
+    readinessLabel() {
+      const { blockers, warnings } = this.readiness;
+      if (!blockers && !warnings) return this.$t("b_product_dashboard.overview.ready_ok");
+      return [
+        blockers && this.$t("b_product_dashboard.overview.ready_blockers", blockers),
+        warnings && this.$t("b_product_dashboard.overview.ready_warnings", warnings),
+      ].filter(Boolean).join(" · ");
+    },
 
     isPhysical() {
       return this.$product.type === ProductType.PHYSICAL.code;
@@ -786,17 +828,21 @@ export default {
       gap: 8px 3px;
       align-items: start;
     }
+    // Labels and captions keep whole words and stop at two lines each, so every tile has the same short rhythm.
     :deep(.api-doc-content__tile-head strong) {
       grid-row: 2;
       grid-column: 1 / -1;
-      display: block;
-      overflow: visible;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
       padding: 0;
       color: inherit;
       font-size: 12px;
       font-weight: 650;
       line-height: 15px;
-      overflow-wrap: anywhere;
+      overflow-wrap: normal;
+      hyphens: auto;
     }
     :deep(.api-doc-content__tile[aria-expanded="true"] .b-product-flow__chevron) {
       color: rgb(var(--v-theme-primary));
@@ -833,12 +879,18 @@ export default {
   .b-product-flow__node-image { width: 20px; height: 20px; object-fit: contain; }
   .b-product-flow__chevron { color: var(--sd-modern-muted); }
   .b-product-flow__node-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     min-width: 0;
     color: var(--sd-modern-muted);
     font-size: 11px;
     line-height: 14px;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
+    hyphens: auto;
   }
+  .b-product-flow__diagram :deep(.api-doc-content__stage--compact-column) .b-product-flow__node-summary { -webkit-line-clamp: 1; }
   .b-product-flow__phases {
     display: grid;
     grid-template-columns: repeat(var(--product-flow-columns), minmax(0, 1fr));
@@ -933,6 +985,54 @@ export default {
     &:dir(rtl) .v-icon { transform: scaleX(-1); }
   }
 }
+// Ready to sell: one compact row per check (label above, value and status below, actions at the end).
+.b--product-flow--checks {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+
+  .b-product-flow__ready-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-block-end: 2px;
+    h3 { flex: 1; margin: 0; font-size: 14px; line-height: 22px; font-weight: 600; }
+    .sd-modern-status { font-size: 12px; line-height: 18px; }
+  }
+  :deep(.b-product-flow__checks) { padding: 0; background: transparent; border-radius: 0; overflow: visible; }
+  :deep(.b-product-flow__checks > *) { border-color: var(--sd-modern-border) !important; }
+  :deep(.b-product-flow__checks > .v-row) { margin: 0; align-items: flex-start; flex-wrap: nowrap; gap: 4px 8px; }
+  :deep(.v-list-item) { min-height: 0; padding: 10px 0; flex: 1 1 auto; min-width: 0; }
+  :deep(.v-list-item__prepend) { align-self: start; margin-top: 1px; }
+  :deep(.v-list-item__prepend > .v-icon) { font-size: 17px; opacity: 1; }
+  :deep(.v-list-item__spacer) { width: 10px !important; }
+  :deep(.v-list-item-title) { font-size: 12px; line-height: 18px; font-weight: 400; color: var(--sd-modern-muted); white-space: normal; }
+  :deep(.v-list-item-subtitle) {
+    display: block;
+    font-size: 13px;
+    line-height: 20px;
+    color: rgb(var(--v-theme-on-surface));
+    opacity: 1;
+    white-space: normal;
+    -webkit-line-clamp: unset;
+  }
+  :deep(.b-product-flow__caption) { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  :deep(.v-list-item-subtitle .sd-modern-status__dot) { display: inline-block; vertical-align: middle; margin-inline-end: 6px; }
+  :deep(.v-row > .text-end) { flex: 0 0 auto !important; display: flex; flex-direction: column; align-items: flex-end; padding-block-start: 6px; }
+  :deep(.b-product-flow__alert) {
+    margin-block: 6px;
+    padding: 0 10px;
+    border-radius: 10px;
+    background: color-mix(in srgb, rgb(var(--v-theme-error)) 7%, rgb(var(--v-theme-surface)));
+  }
+  :deep(.b-product-flow__alert .v-list-item-title) { color: rgb(var(--v-theme-on-surface)); font-size: 13px; font-weight: 500; }
+  :deep(.b-product-flow__alert .v-list-item-subtitle) { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  :deep(.b-product-flow__alert .v-list-item__prepend > .v-icon) { color: rgb(var(--v-theme-error)); animation: none; }
+}
+@media (max-width: 600px) {
+  .b--product-flow--checks :deep(.b-product-flow__checks > .v-row) { flex-wrap: wrap; }
+  .b--product-flow--checks :deep(.v-row > .text-end) { flex-direction: row; flex-wrap: wrap; width: 100%; justify-content: flex-start; padding: 0 0 8px 27px; }
+}
 @media (max-width: 600px) {
   .b--product-flow--modern {
     padding: 16px 12px;
@@ -946,10 +1046,10 @@ export default {
 }
 @container product-flow (min-width: 880px) {
   .b--product-flow--modern .b-product-flow__diagram {
-    :deep(.api-doc-content__flow--compact) { overflow-x: auto; }
-    // Keep occasional extra steps on the same rail; only the figure can scroll.
+    :deep(.api-doc-content__flow--compact) { overflow-x: auto; scrollbar-width: thin; }
+    // One rail with readable 92px tiles: nine steps fit the content width, longer flows scroll inside the figure.
     :deep(.api-doc-content__stage), .b-product-flow__phases {
-      min-inline-size: calc(var(--product-flow-columns) * 96px - 14px);
+      min-inline-size: calc(var(--product-flow-columns) * 106px - 14px);
     }
     :deep(.api-doc-content__detail) { position: sticky; inset-inline-start: 0; }
   }

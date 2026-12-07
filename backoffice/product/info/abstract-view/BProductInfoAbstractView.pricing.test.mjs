@@ -54,7 +54,7 @@ const variants = loadComponent("backoffice/product/variants/table/BProductVarian
 function fixture(component, product) {
   const state = {
     ...component.data(), shop: { id: 1 }, product, modern: true,
-    $t: key => key, $route: { params: {}, matched: [] },
+    $t: key => key, $route: { params: {}, matched: [] }, $slots: {},
     $vuetify: { display: { smAndUp: true } },
     $emit() {}, numeralFormat: String, getShopImagePath: path => path,
   };

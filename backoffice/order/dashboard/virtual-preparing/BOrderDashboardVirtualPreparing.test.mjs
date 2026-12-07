@@ -88,6 +88,13 @@ const icon = evaluate(
   }).content,
   () => Vue,
 ).default;
+const stepStatus = evaluate(
+  compileScript(parse(readFileSync(new URL("../../icon/BOrderStepStatus.vue", import.meta.url), "utf8")).descriptor, {
+    id: "virtual-preparation-step-status",
+    inlineTemplate: true,
+  }).content,
+  () => Vue,
+).default;
 
 async function load(file) {
   const filename = new URL(file, import.meta.url);
@@ -118,6 +125,7 @@ async function load(file) {
     if (name.includes("DateConverter")) return { DateConverter };
     if (name.includes("UCountDown.vue")) return { default: countdown };
     if (name.endsWith("/BOrderProcessingIcon.vue")) return { default: icon };
+    if (name.endsWith("/BOrderStepStatus.vue")) return { default: stepStatus };
     throw new Error(`Unexpected import: ${name}`);
   }).default;
   component.render = evaluate(template.code, () => Vue).render;
@@ -155,6 +163,7 @@ function context(component, basket, modern = true) {
     basket,
     modern,
     ...component.data?.(),
+    writeShopAccess: (region) => region === "ORDERS",
     $emit: (...args) => emitted.push(args),
   };
   for (const [key, getter] of Object.entries(component.computed || {}))
@@ -185,6 +194,10 @@ for (const stage of Object.keys(states)) {
         target.prominent_action,
         allowed && stage === "OrderConfirm",
       );
+      assert.equal(target.stepStatus, status !== "Payed" || reject
+        ? null
+        : ["PreparingOrder", "SentOrder", "ToCustomer"].includes(stage) ? "complete"
+          : stage === "OrderConfirm" ? "active" : null);
       target.preparingOrder();
       assert.equal(emitted.length, allowed ? 1 : 0);
       if (allowed) {
@@ -245,6 +258,7 @@ async function render(component, basket, modern = true, slot) {
   app.config.globalProperties.$t = (key, values) =>
     values ? `${key} ${values.units}/${values.records}` : key;
   app.config.globalProperties.$tm = () => [];
+  app.config.globalProperties.writeShopAccess = (region) => region === "ORDERS";
   app.mixin({
     methods: {
       getProductImage: (id) => `/fixture/products/${id}.png`,
@@ -267,6 +281,7 @@ async function render(component, basket, modern = true, slot) {
     render() {
       return Vue.h("header", [
         Vue.h("h2", [this.$slots.icon?.(), this.title]),
+        this.$slots["append-title"]?.(),
         this.$slots["append-actions"]?.(),
       ]);
     },
@@ -274,6 +289,7 @@ async function render(component, basket, modern = true, slot) {
   return renderToString(app);
 }
 const html = await render(preparation, fixture);
+assert.match(html, /data-step-status="active"[^>]*aria-label="process_center.modern.cod_flow_now"/);
 assert.match(html.replace(/<!--.*?-->/g, ""), /<h2><svg[^>]*aria-hidden="true"[^>]*><path d="M[^"]+"/);
 assert.match(html, /Fixture &lt;digital&gt; product/);
 assert.match(html, /\/fixture\/products\/47.png/);
@@ -290,6 +306,7 @@ const completed = await render(preparation, {
   ...fixture,
   delivery_state: "PreparingOrder",
 });
+assert.match(completed, /data-step-status="complete"[^>]*aria-label="global.commons.done"/);
 assert.match(completed, /apply_change_action/);
 assert.match(completed, /data-variant="outlined"/);
 assert.doesNotMatch(completed, /data-size="x-large"/);

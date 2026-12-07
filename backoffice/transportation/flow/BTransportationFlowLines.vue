@@ -36,6 +36,12 @@ function removeLines() {
   connectors.length = 0;
 }
 
+// Content loading above the diagram moves it without resizing it; its ancestors grow instead.
+function observeLayout() {
+  observer?.disconnect();
+  for (let item = root; item; item = item.parentElement) observer?.observe(item);
+}
+
 function positionLines() {
   frame = 0;
   if (root && !root.isConnected) {
@@ -65,9 +71,7 @@ function positionLines() {
   if (pairs.length !== connectors.length || pairs.some((pair, index) =>
     pair.key !== connectors[index]?.key || pair.from !== connectors[index]?.from || pair.to !== connectors[index]?.to)) {
     removeLines();
-    observer?.disconnect();
-    observer?.observe(root);
-    if (root.parentElement) observer?.observe(root.parentElement);
+    observeLayout();
     for (const pair of pairs) {
       const lineId = `${id}-transportation-path-${++sequence}`;
       const line = new Line(pair.from, pair.to, {
@@ -132,8 +136,7 @@ onMounted(async () => {
   root = anchor.value?.parentElement || null;
   if (!root) return;
   observer = new ResizeObserver(schedulePosition);
-  observer.observe(root);
-  if (root.parentElement) observer.observe(root.parentElement);
+  observeLayout();
   nodeObserver = new MutationObserver(() => {
     // Remove disconnected endpoints before LeaderLine's own resize frame can measure them.
     if (connectors.some(({ from, to }) => !from.isConnected || !to.isConnected)) removeLines();

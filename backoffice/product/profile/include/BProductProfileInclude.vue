@@ -322,7 +322,6 @@
         :shop="shop"
         :vendor="vendor"
         :modern="modern"
-        class="max-widget-width"
         dialog-mode
         @add="handleIncludeCreated"
         @close="dialog_add = false"

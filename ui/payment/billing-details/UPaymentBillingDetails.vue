@@ -26,10 +26,21 @@
       <small>{{ $t("global.address_info.email") }}: </small
       >{{ billingDetail.email }}
     </p>
-    <p v-if="billingDetail.country" class="mb-1">
+    <p v-if="billingDetail.country" class="mb-1" :class="{ 'u-payment-billing-details__country': compactCountry }">
       <small>{{ $t("global.address_info.country") }}: </small>
       <flag :iso="billingDetail.country" :squared="false" />
-      {{ getCountryName(billingDetail.country) }}
+      <span class="u-payment-billing-details__country-name" :tabindex="compactCountry ? 0 : undefined">
+        {{ getCountryName(billingDetail.country) }}
+        <v-tooltip
+          v-if="compactCountry"
+          activator="parent"
+          location="top"
+          content-class="sd-modern-tooltip text-start"
+          :text="getCountryName(billingDetail.country)"
+          open-on-focus
+          open-on-click
+        />
+      </span>
     </p>
     <p v-if="billingDetail.state" class="mb-1">
       <small>{{ $t("global.address_info.state") }}: </small
@@ -82,6 +93,7 @@ export default {
   name: "UPaymentBillingDetails",
   mixins: [ImageMixin],
   props: {
+    compactCountry: Boolean,
     billingDetail: {
       require: true,
       type: Object,
@@ -95,4 +107,22 @@ export default {
 };
 </script>
 
-<style scoped></style>
+<style scoped>
+.u-payment-billing-details__country {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.u-payment-billing-details__country > :not(.u-payment-billing-details__country-name) {
+  flex: none;
+}
+
+.u-payment-billing-details__country > .u-payment-billing-details__country-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

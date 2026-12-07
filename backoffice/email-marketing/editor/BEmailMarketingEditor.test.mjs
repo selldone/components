@@ -20,6 +20,23 @@ const notices = [];
 const downloads = [];
 const fonts = [];
 const fileLoads = [];
+const listeners = [];
+// Focus and typing for merge tags; nothing here reaches a real page.
+const dom = {
+  activeElement: null,
+  typed: [],
+  execCommand: (command, _ui, value) => (dom.typed.push([command, value]), true),
+};
+// Opening the editor may read the audience count and Review & send context, never write.
+const reviewReads = [
+  ["post", "POST_SHOP_AUDIENCE_PREVIEW"],
+  ["get", "GET_SHOP_EMAIL_MARKETING_SETTINGS"],
+  ["get", "GET_SHOP_EMAIL_MARKETING_BILLING"],
+];
+const isReviewRead = ({ method, url }) =>
+  reviewReads.some(
+    ([verb, key]) => method === verb && url.startsWith(`/test/${key}/`),
+  );
 const rules = new Proxy({}, { get: () => () => () => true });
 
 // Requests and file operations are disposable stubs; this test cannot send mail or write shop data.
@@ -45,6 +62,8 @@ const notification = {
   showSuccessAlert: (...args) => notices.push(["success", ...args]),
   showErrorAlert: (...args) => notices.push(["error", ...args]),
   showLaravelError: (...args) => notices.push(["network", ...args]),
+  showWarningAlert: (...args) => notices.push(["warning", ...args]),
+  openDangerAlert: (...args) => notices.push(["danger", ...args]),
 };
 function evaluate(script, imports = {}) {
   const exports = {};
@@ -102,9 +121,15 @@ function evaluate(script, imports = {}) {
                 ),
             },
           };
-        return { __esModule: true, default: {}, InlineEditorMixin: {} };
+        return { __esModule: true, default: {} };
       },
-      window: { API: api, innerWidth: 1200 },
+      window: {
+        API: api,
+        innerWidth: 1200,
+        addEventListener: (...args) => listeners.push(["add", ...args]),
+        removeEventListener: (...args) => listeners.push(["remove", ...args]),
+      },
+      document: dom,
       axios: {
         ...Object.fromEntries(
           ["get", "post", "put"].map((method) => [
@@ -148,18 +173,14 @@ function sfc(relative, name) {
   return { source, descriptor, template };
 }
 const editor = sfc("./BEmailMarketingEditor.vue", "BEmailMarketingEditor.vue");
-const nativeSections = evaluate(
-  read("./section/structure/EmailSectionStructures.ts"),
-).default;
-const { EmailOptionsHelper } = evaluate(
-  read("./section/options/EmailOptionsHelper.ts"),
-);
+// The designer's own blocks, canvas and inspector checks live in design/BEmailDesigner.test.mjs.
+const designBlocks = evaluate(read("./design/EmailBlocks.ts"));
+const designTemplates = evaluate(read("./design/EmailTemplates.ts"), {
+  "./EmailBlocks.ts": designBlocks,
+});
 const component = evaluate(editor.descriptor.script.content, {
-  "./section/structure/EmailSectionStructures": {
-    __esModule: true,
-    default: nativeSections,
-  },
-  "./section/options/EmailOptionsHelper.ts": { EmailOptionsHelper },
+  "./design/EmailBlocks.ts": designBlocks,
+  "./design/EmailTemplates.ts": designTemplates,
 }).default;
 const vue = require("vue");
 const { renderToString } = require("@vue/server-renderer");
@@ -184,9 +205,20 @@ async function renderNative(view, definition, props, data = {}) {
   const inert = (name) =>
     vue.defineComponent({
       inheritAttrs: false,
+      inertName: name,
       setup(_props, { attrs, slots }) {
+        const instance = vue.getCurrentInstance();
         return () => {
-          records.push({ name, attrs: { ...attrs } });
+          // Slot content renders inside the stub that receives it.
+          const within = [];
+          for (let parent = instance.parent; parent; parent = parent.parent)
+            if (parent.type.inertName) within.push(parent.type.inertName);
+          records.push({
+            name,
+            attrs: { ...attrs },
+            slots: Object.keys(slots),
+            within,
+          });
           const raw = name === "VCombobox"
             ? Object.assign(new String("Inter"), { toColor: () => "#777777" })
             : "Inter";
@@ -236,6 +268,7 @@ async function renderNative(view, definition, props, data = {}) {
   Object.assign(app.config.globalProperties, {
     $t: (key) => key,
     $tm: () => [],
+    $rt: String,
     $n: String,
     $route: {
       name: "BPageEmailMarketingEdit",
@@ -243,7 +276,10 @@ async function renderNative(view, definition, props, data = {}) {
     },
     $router: { push() {} },
     $i18n: { locale: "en" },
-    $vuetify: { theme: { current: { dark: false, colors: {} } } },
+    $vuetify: {
+      theme: { current: { dark: false, colors: {} } },
+      display: { width: 1200 },
+    },
     GlobalRules: rules,
     readShopAccess: () => readAccess,
     writeShopAccess: () => writeAccess,
@@ -259,23 +295,13 @@ async function renderNative(view, definition, props, data = {}) {
   app.config.warnHandler = () => {};
   const requestsBefore = requests.length;
   const html = await renderToString(app);
-  assert.equal(
-    requests.length,
-    requestsBefore,
-    "Rendering the editor cannot save or send mail.",
+  assert(
+    requests.slice(requestsBefore).every(isReviewRead),
+    "Rendering the editor only reads the audience count and review context; it cannot save or send mail.",
   );
   return { records, html };
 }
-const drawerSfc = sfc(
-  "./section/BEmailMarketingEditorSection.vue",
-  "BEmailMarketingEditorSection.vue",
-);
-const rowSfc = sfc(
-  "./section/row/BEmailMarketingEditorSectionRow.vue",
-  "BEmailMarketingEditorSectionRow.vue",
-);
-const drawer = evaluate(drawerSfc.descriptor.script.content).default;
-const row = evaluate(rowSfc.descriptor.script.content).default;
+// Shared customer funnel and filter designer (the Marketing funnel page mounts them).
 const { Customer } = evaluate(
   read("../../../../core-js/models/shop/customer/customer.model.ts"),
   { "../club": { Club: { Levels: {} } } },
@@ -702,7 +728,7 @@ assert.equal(attr(nativeDesigner, "read-only"), true);
 attr(nativeDesigner, "onUpdate:modelValue")([{ type: "LIMIT", limit: 99 }]);
 assert(
   !readonlyEvents.some(([event]) => event === "update:modelValue"),
-  "Readonly designer updates are not forwarded to the saved email draft.",
+  "Readonly designer updates are not forwarded to the caller's rules.",
 );
 assert(
   readonlyView.records.some(
@@ -857,7 +883,7 @@ const compactFunnel = await renderNative(
 assert(compactFunnel.html.includes('class="b-customers-funnel-modern__steps"'));
 assert(
   !compactFunnel.html.includes('class="b-customers-funnel-modern__visual"'),
-  "Email's compact audience report stays unchanged unless the caller opts into the funnel.",
+  "The compact audience report stays unchanged unless the caller opts into the funnel.",
 );
 for (const state of [
   { funnel_date: [] },
@@ -894,78 +920,6 @@ assert.equal(requests[reportIndex].payload.filters, frozenRules);
 requests[reportIndex].resolve({ data: "disposable-report-stub", headers: {} });
 await flush();
 assert.equal(readonlyFunnel.busy_download, false);
-assert.equal(drawer.props.modern.default, false);
-assert.equal(row.props.modern.default, false);
-const drawerState = { ...drawer.data(), shop: { id: 7 }, email: null };
-assert.equal(drawer.computed.uploadUrl.call(drawerState), null);
-drawerState.email = { id: 13 };
-assert.equal(
-  drawer.computed.uploadUrl.call(drawerState),
-  "/test/POST_UPLOAD_IMAGE_EMAIL/7/13",
-);
-const nativeOptions = [
-  { type: "text", key: "title", object: { title: "Draft" } },
-];
-drawer.methods.showEmailSectionEditor.call(drawerState, nativeOptions);
-assert.equal(drawerState.dialog_options, nativeOptions);
-assert.equal(drawerState.dialog_show, true);
-const rowEvents = [];
-const rowState = {
-  option: { key: "font_title", object: {} },
-  loadedFonts: [],
-  $emit: (...args) => rowEvents.push(args),
-};
-const fontLoadsBefore = fonts.length;
-row.methods.onSelectFont.call(rowState, "Inter");
-row.methods.onSelectFont.call(rowState, "Inter");
-assert.equal(rowState.option.object.font_title, "Inter");
-assert.deepEqual(rowState.loadedFonts, ["Inter"]);
-assert.equal(fonts.length, fontLoadsBefore + 1);
-row.methods.onUpdate.call(rowState);
-assert.deepEqual(rowEvents, [["blur"]]);
-const fontObject = { font_title: "Inter" };
-const fontRender = await renderNative(rowSfc, row, {
-  modern: true,
-  shop: { id: 7 },
-  option: {
-    type: "font",
-    object: fontObject,
-    key: "font_title",
-    label: "Font",
-  },
-  loadedFonts: [],
-  uploadUrl: null,
-});
-const fontControl = fontRender.records.find(
-  (record) => record.name === "VCombobox",
-);
-assert(fontControl);
-assert.equal(attr(fontControl, "model-value"), "Inter");
-attr(fontControl, "onBlur")({ type: "blur" });
-assert.equal(
-  fontObject.font_title,
-  "Inter",
-  "Modern font blur retains the selected font instead of storing a DOM event.",
-);
-const imageRender = await renderNative(rowSfc, row, {
-  modern: true,
-  shop: { id: 7 },
-  option: {
-    type: "image",
-    object: { image: "existing.png" },
-    key: "image",
-    label: "Image",
-  },
-  loadedFonts: [],
-  uploadUrl: null,
-});
-const uploader = imageRender.records.find(
-  (record) => record.name === "SImageUploader",
-);
-assert(uploader, "The existing image uploader remains available.");
-assert.equal(attr(uploader, "disabled"), true);
-assert.equal(attr(uploader, "image"), "existing.png");
-assert.match(imageRender.html, /email_builder\.workspace\.save_before_upload/);
 
 let readAccess = true;
 let writeAccess = true;
@@ -1009,7 +963,12 @@ function fixture(overrides = {}) {
     initialConfig: null,
     structure: structure(),
     service: { enable: true, cost: 0.01 },
-    mailService: { enable: true, driver: "smtp", host: "mail.example.test" },
+    mailService: {
+      enable: true,
+      driver: "smtp",
+      host: "mail.example.test",
+      from: "team@mail.example.test",
+    },
     hasEditMode: true,
     ...overrides,
   };
@@ -1019,10 +978,6 @@ function fixture(overrides = {}) {
     $refs: {
       form: { validate: () => Promise.resolve({ valid: true }) },
       send_form: { validate: () => Promise.resolve({ valid: true }) },
-      section_editor: {
-        showEmailSectionEditor: (value) => emitted.push(["options", value]),
-      },
-      scale_container: { clientHeight: 600 },
     },
     $emit: (...args) => emitted.push(args),
     $router: { push: (route) => routes.push(route) },
@@ -1036,9 +991,13 @@ function fixture(overrides = {}) {
     MergeObjects: (target, patch) => Object.assign(target, patch),
     $t: (key, params = {}) => key + (params.name ? ` ${params.name}` : ""),
     $tm: () => [],
+    $rt: String,
     $n: (value) => String(value),
     $i18n: { locale: "en" },
-    $vuetify: { theme: { current: { dark: false, colors: {} } } },
+    $vuetify: {
+      theme: { current: { dark: false, colors: {} } },
+      display: { width: 1200 },
+    },
     GlobalRules: rules,
     $nextTick: (callback) => callback?.(),
   };
@@ -1050,6 +1009,8 @@ function fixture(overrides = {}) {
   component.created.call(state);
   return Object.assign(state, { emitted, routes });
 }
+const reviewState = (state) =>
+  Object.fromEntries(state.reviewChecks.map((c) => [c.key, c.state]));
 
 const requestsBeforeOpening = requests.length;
 const existing = fixture();
@@ -1075,11 +1036,101 @@ const invalidCurrency = fixture({
   initialConfig: { name: "New draft", currency: "INVALID" },
 });
 assert.equal(invalidCurrency.mail_currency, "USD");
+const designOnly = fixture({ section: "design" });
+fixture({ section: "general" });
+fixture({ email: null, section: "send" });
 assert.equal(
   requests.length,
   requestsBeforeOpening,
-  "Opening create/edit never writes a draft automatically.",
+  "Opening a campaign outside Review & send, or a new draft, makes no request.",
 );
+const designKeyBefore = designOnly.audienceKey;
+designOnly.email.filter = [{ type: "LIMIT", limit: 5 }];
+assert.notEqual(designOnly.audienceKey, designKeyBefore);
+component.watch.audienceKey.call(designOnly);
+assert.equal(
+  requests.length,
+  requestsBeforeOpening,
+  "Rule changes are not counted before Review & send loads.",
+);
+
+// Audience count: Review & send counts the saved rules (owned by the Audience tab).
+const audienceStart = requests.length;
+const audience = fixture({ section: "send" });
+const [countRequest] = requests.slice(audienceStart);
+assert.deepEqual(
+  requests.slice(audienceStart).map(({ method, url }) => [method, url]),
+  [
+    ["post", "/test/POST_SHOP_AUDIENCE_PREVIEW/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_SETTINGS/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_BILLING/7"],
+  ],
+  "Opening Review & send counts the audience and reads its context.",
+);
+assert.equal(countRequest.payload.filters, audience.email.filter);
+assert.equal(audience.users_count, null);
+countRequest.resolve({ data: { error: false, total: 42 } });
+await flush();
+assert.equal(audience.users_count, 42);
+assert.equal(audience.audience_error, false);
+assert.equal(reviewState(audience).audience, "ok");
+for (const failure of ["logical", "network"]) {
+  const recount = audience.countAudience();
+  if (failure === "logical")
+    requests.at(-1).resolve({ data: { error: true, error_msg: "Count failed" } });
+  else requests.at(-1).reject(new Error("Local count failure"));
+  await recount;
+  assert.equal(audience.users_count, null, "A failed count is unknown, not zero.");
+  assert.equal(audience.audience_error, true);
+  assert.equal(reviewState(audience).audience, "error");
+  assert.equal(audience.requestReady, false);
+}
+const olderCount = audience.countAudience();
+const olderRequest = requests.at(-1);
+const newerCount = audience.countAudience();
+requests.at(-1).resolve({ data: { error: false, total: 7 } });
+await newerCount;
+olderRequest.resolve({ data: { error: false, total: 99 } });
+await olderCount;
+assert.equal(audience.users_count, 7, "A late count for older rules is discarded.");
+assert.equal(audience.audience_error, false);
+const audienceKeyBefore = audience.audienceKey;
+audience.email.filter = [
+  ...audience.email.filter,
+  { type: "LIMIT", limit: 5 },
+];
+assert.notEqual(audience.audienceKey, audienceKeyBefore);
+const recountIndex = requests.length;
+component.watch.audienceKey.call(audience);
+assert.deepEqual(
+  requests
+    .slice(recountIndex)
+    .map(({ method, url, payload }) => [method, url, plain(payload)]),
+  [
+    [
+      "post",
+      "/test/POST_SHOP_AUDIENCE_PREVIEW/7",
+      { filters: plain(audience.email.filter) },
+    ],
+  ],
+  "Changed audience rules are counted again once Review & send has loaded.",
+);
+// Another campaign: its count starts unknown and Review & send loads it again.
+const switchIndex = requests.length;
+audience.email = { ...savedEmail(), id: 21 };
+component.watch.resourceKey.call(audience);
+assert.equal(audience.users_count, null, "A count never carries over to another campaign.");
+assert.deepEqual(
+  requests.slice(switchIndex).map(({ method, url }) => [method, url]),
+  [
+    ["post", "/test/POST_SHOP_AUDIENCE_PREVIEW/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_SETTINGS/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_BILLING/7"],
+  ],
+);
+requests[recountIndex].resolve({ data: { error: false, total: 64 } });
+await flush();
+assert.equal(audience.users_count, null, "A late count for the previous campaign is discarded.");
 
 const rendered = await renderNative(editor, component, existing.$props);
 assert(
@@ -1108,96 +1159,158 @@ assert.deepEqual(plain(attr(currencyInput, "active-currencies")), [
   "USD",
   "EUR",
 ]);
-const recipients = rendered.records.find(
-  (record) => record.name === "BCustomersFunnel",
+assert(
+  !rendered.records.some((record) => record.name === "BCustomersFunnel"),
+  "The Audience tab owns the rules; the editor no longer mounts a funnel.",
 );
-assert(recipients, "The native recipient funnel stays mounted in the editor.");
-assert.equal(vue.toRaw(attr(recipients, "model-value")), existing.email.filter);
-assert.deepEqual(plain(attr(recipients, "permanent-filters")), [
-  { type: "SUBSCRIBED", subscribed: true },
-]);
-const nativeDrawer = rendered.records.find(
-  (record) => record.name === "BEmailMarketingEditorSection",
+// Design tab: the email designer edits this campaign's structure; File sits in its toolbar.
+const designer = rendered.records.find(
+  (record) => record.name === "BEmailDesigner",
 );
-assert(nativeDrawer);
-assert.equal(vue.toRaw(attr(nativeDrawer, "email")), existing.email);
-assert.notEqual(attr(nativeDrawer, "modern"), undefined);
+assert(designer, "The Design tab mounts the email designer.");
+assert.equal(vue.toRaw(attr(designer, "structure")), existing.structure);
+assert.equal(vue.toRaw(attr(designer, "shop")), existing.shop);
+assert.equal(vue.toRaw(attr(designer, "email")), existing.email);
+assert.equal(attr(designer, "editable"), true);
 assert.equal(
-  existing.cost,
-  null,
-  "An uncalculated audience has no estimated cost yet.",
+  attr(designer, "sender-name"),
+  "Test shop",
+  "Without settings the shop name is the From name.",
 );
+assert.equal(attr(designer, "subject"), "The new collection");
+for (const event of ["drop-file", "apply-template", "use-design", "insert-tag"])
+  assert.equal(
+    typeof attr(designer, `on-${event}`),
+    "function",
+    `${event} reaches the editor.`,
+  );
+assert.deepEqual(designer.slots, ["toolbar"]);
+const fileMenu = rendered.records.find(
+  (record) =>
+    record.name === "VList" &&
+    String(attr(record, "class") || "")
+      .split(/\s+/)
+      .includes("b-email-editor__file-menu"),
+);
+assert(fileMenu, "The File menu renders.");
 assert(
-  !rendered.records.some((record) => record.name === "UPrice"),
-  "Unknown cost is not displayed as a zero-priced estimate.",
+  fileMenu.within.includes("BEmailDesigner"),
+  "The File menu sits in the designer toolbar.",
 );
-assert.match(rendered.html, /email_builder\.workspace\.cost_unavailable/);
-const zeroCost = await renderNative(editor, component, existing.$props, {
-  users_count: 0,
+const fileItems = (view) =>
+  view.records
+    .filter(
+      (record) =>
+        record.name === "VListItem" && record.within.includes("BEmailDesigner"),
+    )
+    .map((record) => attr(record, "title"));
+assert.deepEqual(fileItems(rendered), [
+  "email_builder.design.file_import",
+  "email_builder.design.file_export",
+  "email_builder.design.file_html",
+  "email_builder.design.file_open",
+]);
+const fileOpen = rendered.records.find(
+  (record) =>
+    record.name === "VListItem" &&
+    attr(record, "title") === "email_builder.design.file_open",
+);
+assert.equal(attr(fileOpen, "href"), "/test/GET_EMAIL_RENDER/7/13");
+assert.equal(attr(fileOpen, "rel"), "noopener noreferrer");
+for (const [label, props, access] of [
+  ["sent", { ...existing.$props, email: { ...savedEmail(), sent: true } }, true],
+  ["queued", { ...existing.$props, email: { ...savedEmail(), in_que: true } }, true],
+  ["view-only", { ...existing.$props, hasEditMode: false }, true],
+  ["write", existing.$props, false],
+]) {
+  writeAccess = access;
+  const view = await renderNative(editor, component, props);
+  const locked = view.records.find((record) => record.name === "BEmailDesigner");
+  assert.equal(
+    attr(locked, "editable"),
+    false,
+    `${label} opens the designer read-only.`,
+  );
+  assert(
+    !fileItems(view).includes("email_builder.design.file_import"),
+    `${label} cannot import a design.`,
+  );
+  assert(fileItems(view).includes("email_builder.design.file_export"));
+}
+writeAccess = true;
+const newDesigner = createRendered.records.find(
+  (record) => record.name === "BEmailDesigner",
+);
+assert.equal(attr(newDesigner, "editable"), true);
+assert.deepEqual(
+  fileItems(createRendered),
+  ["email_builder.design.file_import"],
+  "A new draft has nothing saved to export.",
+);
+// Review & send: the fee comes from billing and a counted audience, never a guessed zero.
+const reviewRender = await renderNative(editor, component, existing.$props, {
+  active_section: "send",
 });
-assert(
-  zeroCost.records.some(
-    (record) =>
-      record.name === "UPrice" &&
-      attr(record, "amount") === 0 &&
-      attr(record, "currency") === "EUR",
-  ),
+const feeCard = reviewRender.records.find(
+  (record) => record.name === "BEmailFeeCard",
 );
-const noService = await renderNative(
+assert(feeCard);
+assert.equal(attr(feeCard, "recipients"), null, "An uncounted audience has no fee yet.");
+assert.equal(attr(feeCard, "price"), null, "No price is shown before billing loads.");
+assert(reviewRender.records.some((record) => record.name === "BEmailReviewChecks"));
+assert.match(reviewRender.html, /b-email-editor__request/);
+assert(!reviewRender.records.some((record) => record.name === "BEmailReviewState"));
+const sentReview = await renderNative(
   editor,
   component,
-  { ...existing.$props, service: null },
-  { users_count: 40 },
+  { ...existing.$props, email: { ...savedEmail(), sent: true } },
+  { active_section: "send" },
 );
-assert(!noService.records.some((record) => record.name === "UPrice"));
-const readonlyEditor = await renderNative(editor, component, {
-  ...existing.$props,
-  email: { ...savedEmail(), sent: true },
-});
-const readonlyRecipients = readonlyEditor.records.find(
-  (record) => record.name === "BCustomersFunnel",
+assert(
+  sentReview.records.some((record) => record.name === "BEmailReviewState"),
+  "A sent campaign shows its review state instead of the request bar.",
 );
-assert(readonlyRecipients);
-assert.equal(
-  attr(readonlyRecipients, "read-only"),
-  true,
-  "Sent emails use the native readonly rules path without blocking report controls.",
+assert(!sentReview.html.includes("b-email-editor__request"));
+assert(
+  !sentReview.records.some((record) =>
+    ["BEmailReviewChecks", "BEmailFeeCard"].includes(record.name),
+  ),
 );
 assert.deepEqual(plain(existing.editorSections.map((section) => section.key)), [
   "general",
-  "audience",
   "design",
   "send",
 ]);
 const sectionsBefore = plain(existing.structure);
-for (const section of ["general", "audience", "design", "send"]) {
+const panelClasses = {
+  general: "b-email-editor__panel",
+  design: "b-email-editor__design",
+  send: "b-email-editor__review",
+};
+for (const section of ["general", "design", "send"]) {
   const selected = await renderNative(editor, component, existing.$props, {
     active_section: section,
   });
-  const panels = [
-    ...selected.html.matchAll(
-      /<section[^>]*class="[^"]*b-email-editor__panel[^>]*>/g,
-    ),
-  ];
+  const panels = Array.from(selected.html.matchAll(/<section\b[^>]*>/g), ([markup]) => ({
+    markup,
+    panel: (markup.match(/class="([^"]*)"/)?.[1] || "")
+      .split(/\s+/)
+      .find((name) => Object.values(panelClasses).includes(name)),
+  })).filter(({ panel }) => panel);
   assert.equal(
     panels.length,
-    4,
+    3,
     "Every section remains mounted while local navigation changes.",
   );
-  assert.equal(
-    panels.filter(([markup]) => /display:none/.test(markup)).length,
-    3,
+  assert.deepEqual(
+    panels
+      .filter(({ markup }) => !/display:none/.test(markup))
+      .map(({ panel }) => panel),
+    [panelClasses[section]],
   );
   assert.equal(
     (selected.html.match(/aria-current="location"/g) || []).length,
     1,
-  );
-  assert(
-    selected.records.some(
-      (record) =>
-        record.name === "BCustomersFunnel" &&
-        vue.toRaw(attr(record, "model-value")) === existing.email.filter,
-    ),
   );
   assert(
     selected.records.some(
@@ -1231,61 +1344,155 @@ for (const action of rendered.records.filter(
   );
 }
 
-// Keep the native four block structures and option references, rather than rebuilding email content.
-assert.deepEqual(Object.keys(nativeSections).sort(), [
-  "image",
-  "product",
-  "text",
-  "two-columns",
-]);
-for (const type of Object.keys(nativeSections)) {
-  const draft = fixture();
-  const before = draft.structure.sections.length;
-  draft.addSection(type, before - 1);
-  assert.equal(draft.structure.sections.length, before + 1);
-  assert.equal(draft.structure.sections.at(-1).type, type);
-  assert.notEqual(draft.structure.sections.at(-1), nativeSections[type]);
-  draft.deleteSection(before);
-  assert.equal(draft.structure.sections.length, before);
-}
-const optionStructure = structure();
-const pageOptions = EmailOptionsHelper.GeneratePageOptions(
-  optionStructure,
-).flatMap((group) => group.children);
-assert.deepEqual(plain(pageOptions.map((option) => option.key)), [
-  "max_width",
-  "page_color",
-  "sections_color",
-  "color_1",
-  "color_2",
-  "font_title",
-  "font_text",
-]);
-assert(pageOptions.every((option) => option.object === optionStructure));
-for (const [type, generate] of [
-  ["product", "GenerateProductOptions"],
-  ["image", "GenerateImageOptions"],
-  ["two-columns", "GenerateTwoColumnsOptions"],
-  ["text", "GenerateTextOptions"],
-]) {
-  const block = structuredClone(nativeSections[type]);
-  const options = EmailOptionsHelper[generate](block).flatMap(
-    (group) => group.children || [group],
+// Templates replace the design after a confirm; the preview text, subject and audience stay.
+const updates = (state) =>
+  state.emitted.filter(([event]) => event === "update:structure");
+const templated = fixture();
+templated.structure.preheader = "Kept preview text";
+let noticeIndex = notices.length;
+let updatesBefore = updates(templated).length;
+templated.applyTemplate("holiday");
+assert.equal(notices[noticeIndex]?.[0], "danger", "Replacing a design asks first.");
+assert.equal(updates(templated).length, updatesBefore, "Nothing changes before the confirm.");
+notices[noticeIndex][4]();
+const holiday = updates(templated).at(-1)[1];
+assert.deepEqual(
+  plain(holiday),
+  plain({
+    ...designTemplates.buildEmailTemplate("holiday", templated.$t),
+    preheader: "Kept preview text",
+  }),
+);
+assert(designBlocks.emailIsValidDesign(holiday));
+assert.deepEqual(plain(fonts.at(-1)), {
+  google: { families: ["Playfair Display", "Inter"] },
+});
+const blankDesign = fixture({ structure: { sections: [] } });
+noticeIndex = notices.length;
+blankDesign.applyTemplate("arrivals");
+assert.equal(notices.length, noticeIndex, "An empty design is replaced without a confirm.");
+assert.deepEqual(
+  plain(updates(blankDesign).at(-1)[1]),
+  plain(designTemplates.buildEmailTemplate("arrivals", blankDesign.$t)),
+);
+for (const change of ["missing", "access"]) {
+  const late = fixture();
+  updatesBefore = updates(late).length;
+  late.applyTemplate(change === "missing" ? "missing" : "flash");
+  if (change === "access") writeAccess = false;
+  notices.at(-1)[4]();
+  writeAccess = true;
+  assert.equal(
+    updates(late).length,
+    updatesBefore,
+    `A ${change} template changes nothing after the confirm.`,
   );
-  assert(options.length > 0);
-  assert(options.some((option) => option.object === block));
 }
+
+// Use design: reads another campaign of this shop, checks it, then asks before replacing.
+const pastDesign = designTemplates.buildEmailTemplate("winback", (key) => key);
+const reuseResponse = (email) => ({ data: { error: false, email } });
+const reusing = fixture();
+let reuseIndex = requests.length;
+let reuse = reusing.useDesign(21);
+assert.deepEqual(
+  [
+    requests[reuseIndex].method,
+    requests[reuseIndex].url,
+    plain(requests[reuseIndex].payload),
+  ],
+  ["get", "/test/GET_EMAIL_INFO/7/21", { params: { offset: 0, days: 1 } }],
+);
+requests[reuseIndex].resolve(
+  reuseResponse({ id: 21, name: "Win back", structure: pastDesign }),
+);
+await reuse;
+assert.deepEqual(notices.at(-1).slice(0, 3), [
+  "danger",
+  "email_builder.design.replace_title",
+  "email_builder.design.reuse_message Win back",
+]);
+updatesBefore = updates(reusing).length;
+notices.at(-1)[4]();
+const reused = updates(reusing).at(-1)[1];
+assert.equal(updates(reusing).length, updatesBefore + 1);
+assert.deepEqual(plain(reused), plain(pastDesign));
+assert.notEqual(reused, pastDesign, "A reused design is a copy.");
+for (const [label, result] of [
+  ["unknown block", reuseResponse({ id: 21, structure: { sections: [{ type: "html" }] } })],
+  ["no sections", reuseResponse({ id: 21, structure: { header: {} } })],
+  ["another campaign", reuseResponse({ id: 22, structure: pastDesign })],
+  ["missing", reuseResponse(null)],
+  ["error", { data: { error: true, error_msg: "No access" } }],
+  ["network", null],
+]) {
+  const refused = fixture();
+  reuseIndex = requests.length;
+  noticeIndex = notices.length;
+  updatesBefore = updates(refused).length;
+  reuse = refused.useDesign(21);
+  if (result) requests[reuseIndex].resolve(result);
+  else requests[reuseIndex].reject(new Error("Local read failure"));
+  await reuse;
+  assert.deepEqual(
+    notices.slice(noticeIndex).map(([kind, , message]) => [kind, message]),
+    [
+      label === "network"
+        ? ["network", undefined]
+        : ["error", label === "error" ? "No access" : "email_builder.workspace.template_invalid"],
+    ],
+    `${label} is refused.`,
+  );
+  assert.equal(updates(refused).length, updatesBefore);
+}
+for (const change of ["email", "unmount"]) {
+  const stale = fixture();
+  reuseIndex = requests.length;
+  reuse = stale.useDesign(21);
+  if (change === "email") stale.email = { ...savedEmail(), id: 99 };
+  noticeIndex = notices.length;
+  updatesBefore = updates(stale).length;
+  if (change === "unmount") {
+    requests[reuseIndex].resolve(reuseResponse({ id: 21, structure: pastDesign }));
+    await reuse;
+    component.beforeUnmount.call(stale);
+    notices.at(-1)[4]();
+  } else {
+    requests[reuseIndex].resolve(reuseResponse({ id: 21, structure: pastDesign }));
+    await reuse;
+    assert.equal(notices.length, noticeIndex, "A late design read for another campaign is ignored.");
+  }
+  assert.equal(updates(stale).length, updatesBefore, `${change} discards a late design.`);
+}
+
+// Merge tags type at the cursor, only in a field inside this editor.
+const tagging = fixture({ section: "design" });
+const tagField = { tagName: "INPUT" };
+tagging.$el = { contains: (element) => element === tagField };
+dom.activeElement = tagField;
+noticeIndex = notices.length;
+tagging.insertTag("first_name");
+assert.deepEqual(dom.typed.at(-1), ["insertText", "{{first_name}}"]);
+assert.equal(notices.length, noticeIndex);
+dom.activeElement = { tagName: "INPUT" };
+let typedBefore = dom.typed.length;
+tagging.insertTag("shop_name");
+assert.equal(dom.typed.length, typedBefore, "A field outside the editor is never typed into.");
+assert.deepEqual(notices.at(-1), ["warning", null, "email_builder.design.tag_cursor"]);
+dom.activeElement = null;
 
 const payloadKeys = [
   "cluster_id",
   "currency",
-  "filter",
   "from",
   "name",
   "schedule_at",
+  "sender_name",
   "structure",
   "subject",
 ];
+// Only a new campaign carries starting rules; the Audience tab saves them afterwards.
+const createPayloadKeys = [...payloadKeys, "filter"].sort();
 const updatedEmail = (state, patch = {}) => ({
   ...state.email,
   name: state.mail_name,
@@ -1316,7 +1523,15 @@ assert.equal(
   "A persisted email keeps its original currency at the write boundary.",
 );
 assert.equal(requests[index].payload.structure, edit.structure);
-assert.equal(requests[index].payload.filter, edit.filter);
+assert(
+  !("filter" in requests[index].payload),
+  "Saving an existing campaign never overwrites the Audience tab's rules.",
+);
+assert.equal(
+  requests[index].payload.sender_name,
+  null,
+  "An empty From name falls back to the defaults.",
+);
 assert.equal(requests[index].payload.name, "Updated draft");
 await edit.saveEmail();
 assert.equal(
@@ -1332,6 +1547,19 @@ assert(
       event === "update:email" && email.name === "Updated draft",
   ),
 );
+const named = fixture({
+  email: { ...savedEmail(), meta: { sender_name: "Autumn Team" } },
+});
+assert.equal(named.mail_sender_name, "Autumn Team");
+named.mail_sender_name = "  Autumn Studio  ";
+index = requests.length;
+operation = named.saveEmail();
+await flush();
+assert.equal(requests[index].method, "put");
+assert.deepEqual(Object.keys(requests[index].payload).sort(), payloadKeys);
+assert.equal(requests[index].payload.sender_name, "Autumn Studio");
+await settle(operation, index, response(updatedEmail(named)));
+assert.equal(named.isDirty, false, "A saved From name is the new clean draft.");
 
 const inactiveCurrency = fixture();
 inactiveCurrency.shop.currencies = ["USD"];
@@ -1362,7 +1590,8 @@ await flush();
 assert.equal(requests.length, index + 1);
 assert.equal(requests[index].method, "post");
 assert.equal(requests[index].url, "/test/POST_CREATE_EMAIL/7");
-assert.deepEqual(Object.keys(requests[index].payload).sort(), payloadKeys);
+assert.deepEqual(Object.keys(requests[index].payload).sort(), createPayloadKeys);
+assert.equal(requests[index].payload.filter, create.filter);
 assert.equal(requests[index].payload.currency, "EUR");
 await settle(
   operation,
@@ -1613,27 +1842,34 @@ for (const restriction of ["sent", "write", "read"]) {
   writeAccess = restriction !== "write";
   const readonly = fixture();
   if (restriction === "sent") readonly.email.sent = true;
-  readonly.structure.sections.push({ type: "text", title: "Second block" });
   const before = plain(readonly.structure);
   const emittedBefore = readonly.emitted.length;
-  readonly.addSection("text", 0);
-  readonly.deleteSection(0);
-  readonly.moveDown(readonly.structure.sections[0]);
-  readonly.moveUp(readonly.structure.sections[1]);
-  readonly.addFooter();
-  readonly.removeFooter();
-  readonly.addHeader();
-  readonly.removeHeader();
-  readonly.addAction(readonly.structure.sections[0]);
-  readonly.addProperty(readonly.structure.sections[0], "added", true);
-  readonly.deleteProperty(readonly.structure.sections[0], "title");
-  readonly.forceUpdateContent();
+  const requestsBefore = requests.length;
+  const noticesBefore = notices.length;
+  const fileLoadsBefore = fileLoads.length;
+  readonly.applyTemplate("holiday");
+  await readonly.useDesign(21);
+  readonly.showLoadFile();
+  readonly.loadFileTemplate({ name: "template.smail" });
+  const field = { tagName: "TEXTAREA" };
+  readonly.$el = { contains: (element) => element === field };
+  dom.activeElement = field;
+  typedBefore = dom.typed.length;
+  readonly.insertTag("first_name");
+  dom.activeElement = null;
   assert.deepEqual(
     plain(readonly.structure),
     before,
-    `${restriction} cannot mutate block data.`,
+    `${restriction} cannot replace or edit the design.`,
   );
   assert.equal(readonly.emitted.length, emittedBefore);
+  assert.equal(requests.length, requestsBefore, `${restriction} reads no other design.`);
+  assert.equal(fileLoads.length, fileLoadsBefore, `${restriction} opens no design file.`);
+  assert.equal(readonly.load_file, false);
+  assert.equal(dom.typed.length, typedBefore, `${restriction} cannot type merge tags.`);
+  assert.deepEqual(notices.slice(noticesBefore), [
+    ["warning", null, "email_builder.design.tag_cursor"],
+  ]);
 }
 readAccess = writeAccess = true;
 
@@ -1669,6 +1905,31 @@ for (const change of ["none", "email", "access", "unmount"]) {
     );
   }
   writeAccess = true;
+}
+for (const [label, design] of [
+  ["unknown block", { sections: [{ type: "html", html: "<script></script>" }] }],
+  ["no sections", { header: { title: "Imported" } }],
+  [
+    "too many sections",
+    {
+      sections: Array.from(
+        { length: designBlocks.EMAIL_LIMITS.sections + 1 },
+        () => ({ type: "spacer" }),
+      ),
+    },
+  ],
+]) {
+  const invalidImport = fixture();
+  const emittedAt = invalidImport.emitted.length;
+  const noticesAt = notices.length;
+  const fileIndex = fileLoads.length;
+  invalidImport.loadFileTemplate({ name: "template.smail" });
+  fileLoads[fileIndex].resolve(design);
+  await flush();
+  assert.equal(invalidImport.emitted.length, emittedAt, `${label} is not imported.`);
+  assert.deepEqual(notices.slice(noticesAt), [
+    ["error", null, "email_builder.workspace.template_invalid"],
+  ]);
 }
 
 // The visible journey must keep optional timing and actual review state in order.
@@ -1728,6 +1989,315 @@ for (const [props, expectedSteps, expectedStatus] of [
   else assert(!html.includes('class="sd-modern-status__dot"'));
 }
 
+// ━━━━━━━━━━━━━━━━━━━━━━ Campaign tabs (section mode) ━━━━━━━━━━━━━━━━━━━━━━
+// A routed tab shows one section: the campaign header owns navigation.
+const designTab = fixture({ section: "design" });
+assert.equal(designTab.active_section, "design");
+const designTabRender = await renderNative(editor, component, {
+  ...designTab.$props,
+});
+assert.match(designTabRender.html, /b-email-editor--tab/);
+assert.match(designTabRender.html, /b-email-editor--wide/);
+assert(!designTabRender.html.includes("b-email-editor__nav"));
+assert(!designTabRender.html.includes("b-email-editor__page-header"));
+assert(!designTabRender.html.includes("b-email-editor__section-footer"));
+const fullEditorRender = await renderNative(editor, component, existing.$props);
+assert.match(fullEditorRender.html, /b-email-editor__nav/);
+assert(!fullEditorRender.html.includes("b-email-editor--tab"));
+
+// Unsaved-change tracking drives the route-leave confirm; discard restores the saved draft.
+const dirtyTab = fixture({ section: "send" });
+assert.equal(dirtyTab.isDirty, false, "A freshly loaded campaign is clean.");
+dirtyTab.mail_subject = "Changed subject";
+assert.equal(dirtyTab.isDirty, true);
+dirtyTab.discardChanges();
+assert.equal(dirtyTab.mail_subject, "The new collection");
+assert.equal(dirtyTab.isDirty, false);
+assert.deepEqual(
+  plain(dirtyTab.emitted.at(-1)),
+  ["update:structure", plain(structure())],
+  "Discarding puts the saved design back into the campaign shell.",
+);
+dirtyTab.filter = [{ type: "LIMIT", limit: 3 }];
+assert.equal(
+  dirtyTab.isDirty,
+  false,
+  "Audience rules belong to the Audience tab; they are not part of this draft.",
+);
+
+// Tab routes reuse one editor instance: only `section` changes on a header click.
+const switchTab = (state, section) => {
+  const before = state.active_section;
+  state.section = section;
+  component.watch.section.call(state, section);
+  if (state.active_section !== before)
+    component.watch.active_section.call(state, state.active_section);
+};
+const reusedTab = fixture({
+  section: "design",
+  email: { ...savedEmail(), meta: { sender_name: "Autumn Team" } },
+});
+assert.equal(reusedTab.mail_sender_name, "Autumn Team", "The From name loads from campaign meta.");
+let tabReads = requests.length;
+switchTab(reusedTab, "send");
+assert.equal(reusedTab.active_section, "send", "Review & send replaces Design.");
+assert.equal(reusedTab.isDirty, false, "Switching tabs is not an edit.");
+assert.deepEqual(
+  requests.slice(tabReads).map(({ method, url }) => [method, url]),
+  [
+    ["post", "/test/POST_SHOP_AUDIENCE_PREVIEW/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_SETTINGS/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_BILLING/7"],
+  ],
+  "Switching to Review & send counts the audience and reads its context.",
+);
+assert.deepEqual(plain(requests[tabReads].payload), {
+  filters: plain(reusedTab.email.filter),
+});
+switchTab(reusedTab, "general");
+assert.equal(reusedTab.active_section, "general");
+assert.equal(reusedTab.isDirty, false);
+switchTab(reusedTab, null);
+assert.equal(reusedTab.active_section, "general", "The full editor keeps the section.");
+tabReads = requests.length;
+switchTab(reusedTab, "send");
+assert.equal(
+  requests.length,
+  tabReads,
+  "The audience and Review & send context are read once per campaign.",
+);
+assert.equal(reusedTab.isDirty, false);
+reusedTab.mail_sender_name = "Autumn Studio";
+assert.equal(reusedTab.isDirty, true, "Editing the From name is an unsaved change.");
+reusedTab.discardChanges();
+assert.equal(reusedTab.mail_sender_name, "Autumn Team");
+assert.equal(reusedTab.isDirty, false);
+const fullToTab = fixture();
+switchTab(fullToTab, "design");
+assert.equal(fullToTab.active_section, "design");
+assert.equal(fullToTab.isDirty, false);
+const editedTab = fixture({ section: "design" });
+editedTab.mail_subject = "Changed subject";
+switchTab(editedTab, "send");
+assert.equal(editedTab.isDirty, true, "A tab switch never hides unsaved edits.");
+editedTab.discardChanges();
+assert.equal(editedTab.isDirty, false);
+
+// A queued request locks editing but keeps Cancel request available.
+const queued = fixture({ email: { ...savedEmail(), in_que: true } });
+assert.equal(queued.can_edit, false);
+assert.equal(queued.sendDisabled, false, "Cancel stays enabled while queued.");
+const queuedRender = await renderNative(editor, component, queued.$props);
+assert.match(queuedRender.html, /email_builder\.workspace\.queued_locked/);
+const sentCampaign = fixture({ email: { ...savedEmail(), sent: true } });
+assert.equal(sentCampaign.sendDisabled, true);
+// A rejected request stays queued: explain it and show the reviewer's note when present.
+const rejectedEmail = {
+  ...savedEmail(),
+  in_que: true,
+  approve: "REJECT",
+  meta: { lifecycle: { review_note: "  Fix the hero image  " } },
+};
+const rejected = fixture({ email: rejectedEmail });
+assert.equal(rejected.reviewNote, "Fix the hero image");
+assert.equal(rejected.sendDisabled, false, "Cancel stays available after rejection.");
+const rejectedRender = await renderNative(editor, component, rejected.$props);
+assert.match(rejectedRender.html, /email_builder\.workspace\.rejected_locked/);
+assert.match(rejectedRender.html, /Fix the hero image/);
+assert(!rejectedRender.html.includes("email_builder.workspace.queued_locked"));
+assert.equal(
+  fixture({ email: { ...rejectedEmail, meta: null } }).reviewNote,
+  null,
+  "Campaigns without lifecycle metadata show no note.",
+);
+
+// Pre-flight: errors block, warnings only advise, schedule appears when used.
+const checks = fixture({ section: "send" });
+const checkState = (state) =>
+  Object.fromEntries(state.preflightChecks.map((c) => [c.key, c.state]));
+checks.users_count = null;
+assert.deepEqual(checkState(checks), {
+  provider: "ok",
+  sender: "ok",
+  subject: "warning",
+  audience: "pending",
+  unsubscribe: "ok",
+  links: "ok",
+  images: "ok",
+});
+checks.users_count = 0;
+assert.equal(checkState(checks).audience, "error");
+checks.users_count = 25;
+assert.equal(checkState(checks).audience, "ok");
+const richChecks = fixture({
+  structure: {
+    ...structure(),
+    preheader: "Fresh arrivals inside",
+    header: { title: "Hi", action: { title: "Shop", tracking: false } },
+    sections: [{ type: "image", image: null }],
+  },
+});
+assert.deepEqual(
+  [
+    checkState(richChecks).subject,
+    checkState(richChecks).links,
+    checkState(richChecks).images,
+  ],
+  ["ok", "warning", "warning"],
+);
+richChecks.mail_subject = "";
+assert.equal(checkState(richChecks).subject, "error");
+const noFrom = fixture({ mailService: { enable: true, driver: "smtp" } });
+assert.equal(checkState(noFrom).sender, "warning", "A provider without a From address only advises.");
+assert.equal(noFrom.fromAddress, null);
+assert(!("schedule" in checkState(richChecks)));
+richChecks.schedule_enable = true;
+richChecks.mail_schedule = null;
+assert.equal(checkState(richChecks).schedule, "error");
+const providerOff = fixture({ mailService: { enable: false } });
+assert.equal(checkState(providerOff).provider, "error");
+assert.equal(providerOff.canSendTest, false);
+
+// Request review: errors and unfinished checks block it; warnings only advise.
+const ready = fixture({ section: "send" });
+assert.equal(reviewState(ready).audience, "pending");
+assert.equal(ready.requestReady, false, "An uncounted audience blocks the request.");
+index = requests.length;
+await ready.requestReview();
+assert.equal(requests.length, index, "A blocked request sends nothing.");
+ready.users_count = 25;
+assert.deepEqual(
+  Object.values(reviewState(ready)).filter((state) => state !== "ok"),
+  ["warning"],
+);
+assert.equal(ready.requestReady, true, "Warnings never block the request.");
+ready.mail_subject = "";
+assert.equal(reviewState(ready).subject, "error");
+assert.equal(ready.requestReady, false);
+ready.mail_subject = "The new collection";
+index = requests.length;
+operation = ready.requestReview();
+await flush();
+assert.equal(requests[index].url, "/test/PUT_UPDATE_EMAIL/7/13", "The draft is saved first.");
+requests[index].resolve(response(updatedEmail(ready)));
+await flush();
+await flush();
+assert.equal(requests[index + 1].url, "/test/POST_SEND_EMAIL/7/13");
+await settle(
+  operation,
+  index + 1,
+  response(updatedEmail(ready, { in_que: true, approve: "PENDING" })),
+);
+
+// Wallet: read with Review & send; a short wallet warns but never blocks the request.
+const walletStart = requests.length;
+const wallet = fixture({ section: "send" });
+const walletReads = requests.slice(walletStart);
+assert.deepEqual(
+  walletReads.map(({ method, url }) => [method, url]),
+  [
+    ["post", "/test/POST_SHOP_AUDIENCE_PREVIEW/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_SETTINGS/7"],
+    ["get", "/test/GET_SHOP_EMAIL_MARKETING_BILLING/7"],
+  ],
+);
+assert(!("wallet" in reviewState(wallet)), "No wallet check before billing loads.");
+walletReads[0].resolve({ data: { error: false, total: 25 } });
+walletReads[1].resolve({
+  data: { error: false, is_owner: true, settings: { sender_name: "Studio" } },
+});
+walletReads[2].resolve({
+  data: {
+    error: false,
+    price: { per_email: 0.001, currency: "USD" },
+    wallet: { access: true, free: 0.01, currency: "USD" },
+    limits: { batch_size: 500, run_minutes: 5 },
+  },
+});
+await flush();
+await flush();
+assert.equal(wallet.users_count, 25);
+assert.equal(wallet.senderName, "Studio", "Settings supply the default From name.");
+assert.equal(wallet.canReview, true);
+assert.equal(reviewState(wallet).wallet, "warning", "A wallet below the fee warns.");
+assert.equal(wallet.requestReady, true, "A short wallet never blocks the request.");
+wallet.billing.wallet.free = 1;
+assert.equal(reviewState(wallet).wallet, "ok", "A wallet that covers the fee passes.");
+assert.equal(wallet.requestReady, true);
+wallet.billing.wallet.access = false;
+assert.equal(reviewState(wallet).wallet, "ok", "A hidden balance is not a warning.");
+wallet.billing = { price: null, wallet: null };
+assert.equal(reviewState(wallet).wallet, "warning");
+index = requests.length;
+await wallet.loadReviewContext();
+assert.equal(requests.length, index, "Review context is read once per campaign.");
+
+// Send a test: posts to the requester's own address; unsaved edits are saved first.
+const tester = fixture({ section: "send" });
+assert.equal(tester.canSendTest, true);
+index = requests.length;
+operation = tester.sendTest();
+await flush();
+assert.equal(requests.length, index + 1);
+assert.equal(requests[index].method, "post");
+assert.equal(requests[index].url, "/test/POST_TEST_EMAIL/7/13");
+assert.equal(tester.busy_test, true);
+await settle(operation, index, { data: { error: false, to: "me@example.test" } });
+assert.equal(tester.test_sent_to, "me@example.test");
+assert.match(tester.test_sent_at, /^\d{4}-\d{2}-\d{2}T/);
+assert.equal(tester.busy_test, false);
+const dirtyTester = fixture({ section: "send" });
+dirtyTester.mail_subject = "Edited before test";
+index = requests.length;
+operation = dirtyTester.sendTest();
+await flush();
+assert.equal(requests[index].method, "put", "Unsaved edits are saved first.");
+requests[index].resolve(
+  response(updatedEmail(dirtyTester, { subject: "Edited before test" })),
+);
+await flush();
+await flush();
+assert.equal(requests[index + 1]?.url, "/test/POST_TEST_EMAIL/7/13");
+await settle(operation, index + 1, { data: { error: true, error_msg: "Limit" } });
+assert.equal(dirtyTester.test_sent_to, null);
+assert.equal(dirtyTester.test_sent_at, null);
+assert.deepEqual(notices.at(-1), ["error", null, "Limit"]);
+const lockedTester = fixture({ section: "send" });
+writeAccess = false;
+assert.equal(lockedTester.canSendTest, false);
+writeAccess = true;
+
+// Ctrl/Cmd+S saves while this editor is on the page; unmounting removes the listener.
+const shortcut = fixture({ section: "design" });
+const listenersBefore = listeners.length;
+component.mounted.call(shortcut);
+assert.deepEqual(listeners.slice(listenersBefore), [
+  ["add", "keydown", shortcut.onSaveShortcut],
+]);
+let prevented = 0;
+const keydown = (patch = {}) => ({
+  key: "s",
+  ctrlKey: true,
+  preventDefault: () => prevented++,
+  ...patch,
+});
+index = requests.length;
+shortcut.onSaveShortcut(keydown());
+assert.equal(requests.length, index, "A detached editor ignores the shortcut.");
+shortcut.$el = { isConnected: true };
+shortcut.onSaveShortcut(keydown({ ctrlKey: false }));
+shortcut.onSaveShortcut(keydown({ altKey: true }));
+assert.equal(prevented, 0);
+shortcut.onSaveShortcut(keydown({ ctrlKey: false, metaKey: true, key: "S" }));
+await flush();
+assert.equal(prevented, 1);
+assert.equal(requests.length, index + 1);
+assert.equal(requests[index].url, "/test/PUT_UPDATE_EMAIL/7/13");
+requests[index].resolve(response(updatedEmail(shortcut)));
+await flush();
+component.beforeUnmount.call(shortcut);
+assert.deepEqual(listeners.at(-1), ["remove", "keydown", shortcut.onSaveShortcut]);
+
 console.log(
-  "Email editor: scoped SFCs, native blocks/options, guarded save/send/cancel, retry and resource lifetime checks passed.",
+  "Email editor: scoped SFCs, Design tab designer and File menu, templates/reuse/import/merge tags, guarded save/send/cancel, retry, audience count, campaign tabs, pre-flight, request/wallet readiness, test-send and save-shortcut checks passed.",
 );

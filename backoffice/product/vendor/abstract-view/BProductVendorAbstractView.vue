@@ -19,9 +19,10 @@
         <h2 class="sd-modern-title-text">{{ $t(vendor ? 'global.commons.vendor' : 'global.commons.vendors') }}</h2>
         <p class="sd-modern-subtitle">{{ $t(vendor ? 'b_product_dashboard.identity.vendor_subtitle' : 'b_product_dashboard.identity.vendors_subtitle') }}</p>
       </b-product-overview-title>
+      <v-btn v-if="!IS_VENDOR_PANEL" :to="{ name: 'BPageMarketplaceVendors' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.identity.vendor_management') }}</v-btn>
     </header>
     <b-product-vendor-abstract-view-item v-if="vendor" :shop="shop" :vendor="vendor" modern is-owner />
-    <div v-else class="b-product-vendor-refined__list"><b-product-vendor-abstract-view-item v-for="item in vendors" :key="item.id" :shop="shop" :vendor="item" modern /></div>
+    <template v-else><b-product-vendor-abstract-view-item v-for="item in vendors" :key="item.id" :shop="shop" :vendor="item" modern /></template>
   </section>
   <s-widget-box
     v-else-if="vendor"
@@ -74,6 +75,10 @@ export default {
   },
   data: () => ({}),
   computed: {
+    IS_VENDOR_PANEL() {
+      /*🟢 Vendor Panel 🟢*/
+      return this.$route.params.vendor_id && this.$route.matched.some((record) => record.meta.vendor);
+    },
     vendor() {
       // Single vendor product mode. Vendors access only to their product in the vendor pane, so vendor is equal to product vendor!
       return this.product.vendor;
@@ -96,8 +101,8 @@ export default {
 .b-product-vendor-refined.sd-modern-widget {
   padding: 22px;
   border-radius: 15px;
-  .sd-modern-header { margin-block-end: 18px; align-items: flex-start; }
-  .b-product-vendor-refined__list { display: grid; gap: 8px; }
+  .sd-modern-header { margin-block-end: 6px; align-items: flex-start; }
+  :deep(.sd-modern-header > .b-product-overview-title) { flex: 1 1 220px; }
 }
 @media (max-width: 560px) { .b-product-vendor-refined.sd-modern-widget { padding: 16px 12px; border-radius: 12px; } }
 </style>

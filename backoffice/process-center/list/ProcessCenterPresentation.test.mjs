@@ -54,9 +54,9 @@ test("stage help is opt-in, keeps five nodes and leaves receiver stage untouched
   const component = { ...evaluate(descriptor.script.content).default, mixins: [], render: evaluate(template.code, () => Vue).render };
   assert.equal(component.props.modernTooltips.default, false);
   const states = Object.fromEntries(["CheckQueue", "OrderConfirm", "PreparingOrder", "SentOrder", "ToCustomer"].map((code) => [code, { code, name: code, icon: "local_shipping" }]));
-  for (const [modernTooltips, modernFinalTooltip] of [[false, false], [true, false], [true, true]]) {
+  for (const [modernTooltips, modernFinalTooltip, openTooltipOnClick] of [[false, false], [true, false], [true, true], [true, true, false]]) {
     const helps = [];
-    const app = Vue.createSSRApp(component, { states, state: "PreparingOrder", modernTooltips, modernFinalTooltip });
+    const app = Vue.createSSRApp(component, { states, state: "PreparingOrder", modernTooltips, modernFinalTooltip, openTooltipOnClick });
     app.component("v-icon", { setup: (_, { slots }) => () => Vue.h("i", slots.default?.()) });
     app.component("v-tooltip", { setup: (_, { attrs, slots }) => { helps.push(attrs); return () => Vue.h("aside", slots.default?.()); } });
     Object.assign(app.config.globalProperties, { $t: (key) => key, $vuetify: { display: { xs: false }, locale: { isRtl: false } }, ThemeColorDeepDark: "#222" });
@@ -70,7 +70,11 @@ test("stage help is opt-in, keeps five nodes and leaves receiver stage untouched
       assert.match(html, /stages\.completed/);
       assert.match(html, /stages\.current/);
       assert.match(html, /stages\.upcoming/);
-      for (const help of helps) assert.equal(help.location, "top");
+      for (const help of helps) {
+        assert.equal(help.location, "top");
+        assert.equal(help["open-on-focus"], true);
+        assert.equal(help["open-on-click"], openTooltipOnClick ?? true);
+      }
     }
   }
 });

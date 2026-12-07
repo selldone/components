@@ -69,10 +69,19 @@
           hash: '#rating',
         }"
         variant="text"
+        color="primary"
         class="sd-modern-button sd-modern-button--small"
         >{{ $t("b_product_dashboard.analytics.rating_criteria") }}</v-btn
       >
     </header>
+    <!-- All-time average first; the criteria and radar below explain it. -->
+    <div v-if="modern && product.rate_count" class="b-product-ratings-modern__average">
+      <strong>{{ numeralFormat(product.rate, "0.0") }}</strong>
+      <div>
+        <v-rating :model-value="Number(product.rate) || 0" readonly half-increments density="compact" size="16" active-color="amber-darken-2" color="grey-lighten-1" dir="ltr" />
+        <small>{{ $t("b_product_dashboard.overview.ratings_count", { count: numeralFormat(product.rate_count, "0,0") }) }} · {{ $t("b_product_dashboard.overview.all_time_label") }}</small>
+      </div>
+    </div>
     <!-- No criterion scores: a gray ghost of the stars, criteria and radar takes the card's spare height. -->
     <u-chart-placeholder
       v-if="modern && !product_ratings_wit_value.length"
@@ -92,12 +101,20 @@
     />
     <div v-else :class="{ 'b-product-ratings-modern__criteria': modern }">
       <template v-if="product_ratings_wit_value?.length">
-        <s-shop-product-rating-view :product="product" class="mb-3" view-only />
+        <!-- Modern: one row per criterion (name, word, bar); the average sits above, so no second star line. -->
+        <ul v-if="modern" class="b-product-ratings-modern__list" role="list">
+          <li v-for="item in product_ratings" :key="item.id">
+            <span class="b-product-ratings-modern__name" :title="item.name">{{ item.name }}</span>
+            <span class="b-product-ratings-modern__word">{{ ratingWord(item) }}</span>
+            <span class="b-product-ratings-modern__bar" aria-hidden="true"><span :style="{ width: `${ratingPercent(item)}%` }" /></span>
+          </li>
+        </ul>
+        <s-shop-product-rating-view v-else :product="product" class="mb-3" view-only />
 
         <apexchart
           :options="modern ? modernRadarOptions : radar_chart_options"
           :series="modern ? modernRadarSeries : radar_series"
-          :height="modern ? 250 : undefined"
+          :height="modern ? 220 : undefined"
           type="radar"
           dir="ltr"
         ></apexchart>
@@ -113,7 +130,7 @@
       fluid
     >
       <v-row align="start">
-        <v-col cols="12" sm="4">
+        <v-col :cols="modern ? 4 : 12" sm="4">
           <div
             :class="modern ? 'b-product-ratings-modern__value' : 'text-h4 mt-7'"
           >
@@ -135,7 +152,7 @@
           </v-tooltip>
         </v-col>
 
-        <v-col cols="12" sm="4">
+        <v-col :cols="modern ? 4 : 12" sm="4">
           <v-rating
             v-if="!modern"
             v-model="todayData.rating_star"
@@ -163,7 +180,7 @@
           </p>
         </v-col>
 
-        <v-col cols="12" sm="4">
+        <v-col :cols="modern ? 4 : 12" sm="4">
           <v-rating
             v-if="!modern"
             v-model="lastWeekData.rating_star"
@@ -323,10 +340,8 @@ export default {
         plotOptions: { radar: { size: this.$vuetify.display.xs ? 58 : 80 } },
         xaxis: {
           categories: this.product_ratings_wit_value.map((item) => item.name),
-          labels: {
-            show: !this.$vuetify.display.xs,
-            style: { fontSize: "11px" },
-          },
+          // The criteria list beside the radar names each axis; the tooltip still does too.
+          labels: { show: false },
         },
         yaxis: { min: 0, max: 100, tickAmount: 4, show: false },
         dataLabels: { enabled: false },
@@ -639,6 +654,15 @@ export default {
   beforeUnmount() {},
 
   methods: {
+    // Same scale and words as the storefront rating bars (URatingBar).
+    ratingPercent(item) {
+      return item.count ? (item.value * 100) / (item.count * 5) : 0;
+    },
+    ratingWord(item) {
+      if (!item.count) return "—";
+      const percent = this.ratingPercent(item);
+      return this.$tm("surveys")[[30, 50, 70, 90].filter((limit) => percent >= limit).length];
+    },
     loadRadarData() {
       if (!this.product_ratings_wit_value.length) return;
 
@@ -662,22 +686,76 @@ export default {
   &__placeholder {
     flex: 1 1 auto;
   }
+  container: product-ratings / inline-size;
+
+  &__average {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: -6px 0 12px;
+    strong { font-size: 34px; font-weight: 500; line-height: 40px; font-variant-numeric: tabular-nums; }
+    small { display: block; }
+  }
   &__criteria {
     display: grid;
-    gap: 20px;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) 220px;
     align-items: center;
   }
   &__criteria > * {
     min-width: 0;
   }
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    > li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 64px;
+      grid-template-areas: "name word" "bar word";
+      gap: 3px 8px;
+      align-items: center;
+    }
+  }
+  &__name {
+    grid-area: name;
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &__word {
+    grid-area: word;
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 12px;
+    text-align: end;
+  }
+  &__bar {
+    grid-area: bar;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--sd-modern-inset);
+    > span { display: block; height: 100%; border-radius: 3px; background: #2f6fdb; }
+  }
+  @container product-ratings (max-width: 400px) {
+    &__criteria { grid-template-columns: minmax(0, 1fr); }
+  }
   &__stats {
-    margin-block: 16px;
+    margin-block: 14px 10px;
+    padding-block-start: 14px !important;
+    border-block-start: 1px solid var(--sd-modern-border);
+    .v-col { padding-block: 0; }
   }
   &__value {
-    font-size: 22px;
-    font-weight: 400;
-    line-height: 30px;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 24px;
+    font-variant-numeric: tabular-nums;
   }
   small {
     font-size: 12px;

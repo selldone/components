@@ -27,7 +27,7 @@
         :aria-label="account.account_name || formatCard(account.account_number)"
         v-bind="activatorProps"
         class="ma-1"
-        color="primary"
+        :color="activatorColor"
         height="40"
         size="small"
         variant="text"
@@ -41,37 +41,39 @@
       </v-btn>
     </template>
 
-    <v-card class="pa-3 text-start" min-width="280" rounded="xl">
-      <div class="d-flex align-center flex-wrap">
+    <v-card class="b-account-box__menu pa-3 text-start" rounded="xl">
+      <div class="b-account-box__menu-header">
         <v-btn
           v-if="!readonly && USER().id === account.user_id"
           :to="{
             name: 'BPageAccountTransactions',
             params: { account_number: account.account_number },
           }"
-          class="px-0 me-2"
+          class="b-account-box__menu-link"
           color="primary"
-          height="40"
+          height="auto"
           rel="noopener noreferrer"
           size="small"
           target="_blank"
           variant="text"
         >
-          <v-icon start>wallet</v-icon>
-          {{ account.account_name || formatCard(account.account_number) }}
-          <v-icon end>open_in_new</v-icon>
+          <v-icon size="16" aria-hidden="true">wallet</v-icon>
+          <span>{{ account.account_name || formatCard(account.account_number) }}</span>
+          <v-icon size="16" aria-hidden="true">open_in_new</v-icon>
+          <v-tooltip
+            :text="$t('process_center.modern.payment_wallet_link_help')"
+            activator="parent" location="top" open-on-focus :persistent="false"
+            content-class="sd-modern-tooltip text-start"
+          />
         </v-btn>
-        <div v-else class="d-flex align-center font-weight-bold me-2">
-          <v-icon class="me-1">wallet</v-icon>
-          {{ account.account_name || formatCard(account.account_number) }}
+        <div v-else class="b-account-box__menu-identity font-weight-bold">
+          <v-icon size="16" aria-hidden="true">wallet</v-icon>
+          <span>{{ account.account_name || formatCard(account.account_number) }}</span>
         </div>
-        <v-spacer></v-spacer>
-        <u-currency-icon
-          :currency="account.currency"
-          class="ms-2"
-          flag
-        ></u-currency-icon>
-        <b class="ms-1">{{ account.currency }}</b>
+        <span class="b-account-box__menu-currency">
+          <u-currency-icon :currency="account.currency" flag />
+          <b>{{ account.currency }}</b>
+        </span>
       </div>
 
       <div class="font-weight-bold my-2">
@@ -164,6 +166,7 @@ export default {
     account: { required: true },
     compact: Boolean,
     readonly: Boolean,
+    activatorColor: { type: String, default: "primary" },
   },
 
   data: () => ({}),
@@ -174,4 +177,53 @@ export default {
 };
 </script>
 
-<style scoped></style>
+<style scoped lang="scss">
+.b-account-box__menu {
+  inline-size: min(280px, calc(100vw - 24px));
+}
+
+.b-account-box__menu-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.b-account-box__menu-link,
+.b-account-box__menu-identity {
+  flex: 1 1 160px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.b-account-box__menu-link {
+  min-block-size: 40px;
+  padding: 6px;
+  text-align: start;
+
+  :deep(.v-btn__content) {
+    justify-content: flex-start;
+    gap: 6px;
+    min-inline-size: 0;
+    white-space: normal;
+  }
+
+  @media (pointer: coarse), (max-width: 600px) {
+    min-block-size: 44px;
+  }
+}
+
+.b-account-box__menu-identity,
+.b-account-box__menu-currency {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.b-account-box__menu-link :deep(.v-icon),
+.b-account-box__menu-identity > .v-icon,
+.b-account-box__menu-currency {
+  flex-shrink: 0;
+}
+</style>

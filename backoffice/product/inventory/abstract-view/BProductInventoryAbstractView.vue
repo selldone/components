@@ -55,7 +55,7 @@
             $t(
               isSubscription
                 ? "product_admin.dashboard.inventory.subscribers_title"
-                : "product_admin.dashboard.inventory.title",
+                : "b_product_dashboard.overview.inventory_title",
             )
           }}
         </h2>
@@ -64,14 +64,16 @@
         </p>
       </b-product-overview-title>
       <v-btn
-        :to="{ name: 'BPageProductInventory' }"
+        :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory' }"
         variant="text"
+        color="primary"
         class="sd-modern-button sd-modern-button--small"
-        >{{ $t("global.commons.manage")
-        }}<v-icon size="16" class="ms-1">arrow_forward</v-icon></v-btn
+        >{{ $t(isFile ? "product_flow.file_errors.manage_files" : "b_product_dashboard.identity.manage_inventory")
+        }}<v-icon size="16" class="ms-1 flip-image-rtl">arrow_forward</v-icon></v-btn
       >
     </header>
     <h2
+      v-if="!modern"
       :class="
         modern
           ? 'b-product-inventory-modern__value'
@@ -94,10 +96,11 @@
       <span v-else>{{ numeralFormat(product.quantity, "0,0.[0] a") }}</span>
     </h2>
 
+    <div :class="{ 'b-product-inventory-modern__top': modern }">
     <div
       ref="chart"
       class="scrollable-element-light"
-      style="overflow-x: auto; overflow-y: hidden; display: flex"
+      style="overflow-x: auto; overflow-y: hidden; display: flex; min-width: 0"
     >
       <u-chart-funnel
         :animated="!modern"
@@ -119,7 +122,36 @@
         :no-legend="!modern"
       />
     </div>
-    <v-row class="text-center mt-2">
+    <!-- Current variant stock and lifetime sales beside the recorded stock history. -->
+    <dl v-if="modern" class="b-product-inventory-modern__facts">
+      <div v-if="variantStock">
+        <dt>{{ $t("b_product_dashboard.overview.variant_stock_title") }}</dt>
+        <dd>{{ numeralFormat(variantStock.total, "0,0") }}</dd>
+        <small>{{ $t("b_product_dashboard.overview.variants_count", { count: variantStock.count }) }}</small>
+      </div>
+      <div v-if="variantStock?.lowest">
+        <dt>{{ $t("b_product_dashboard.overview.lowest_variant") }}</dt>
+        <dd>{{ numeralFormat(variantStock.lowest.quantity, "0,0") }}</dd>
+        <small>{{ variantStock.lowest.label }}</small>
+      </div>
+      <div>
+        <dt>{{ $t("product_admin.dashboard.inventory.total_sell") }}</dt>
+        <dd>{{ numeralFormat(product.sells, "0,0") }}</dd>
+        <small>{{ $t("b_product_dashboard.overview.today_count", { count: numeralFormat(todayData.sell, "0,0") }) }}</small>
+      </div>
+      <div>
+        <dt>
+          <button type="button" class="b-product-inventory-modern__period" :aria-label="periodSalesScope" @click="periodScopeOpen = true" @keydown.esc="periodScopeOpen = false">
+            {{ $t("b_product_dashboard.analytics.period_sales") + " · " + compactPeriod }}
+            <v-tooltip v-model="periodScopeOpen" activator="parent" location="top" open-on-focus :open-on-click="false" content-class="sd-modern-tooltip text-start">{{ periodSalesScope }}</v-tooltip>
+          </button>
+        </dt>
+        <dd>{{ numeralFormat(totalSellsFor30days, "0,0") }}</dd>
+      </div>
+    </dl>
+    </div>
+    <slot />
+    <v-row v-if="!modern" class="text-center mt-2">
       <v-col cols="12" sm="4">
         <h4 :class="modern ? 'b-product-inventory-modern__metric' : 'text-h4'">
           {{ numeralFormat(product.sells, "0,0") }}
@@ -216,6 +248,24 @@ export default {
   },
 
   computed: {
+    IS_VENDOR_PANEL() {
+      /*🟢 Vendor Panel 🟢*/
+      return this.$route.params.vendor_id && this.$route.matched.some((record) => record.meta.vendor);
+    },
+    // Enabled variants only: their total and the one closest to running out.
+    variantStock() {
+      const variants = (this.product.product_variants || []).filter((variant) => variant.enable !== false);
+      if (!variants.length || this.isFile || this.isSubscription) return null;
+      const lowest = variants.reduce((low, variant) => (Number(variant.quantity) < Number(low.quantity) ? variant : low));
+      return {
+        count: variants.length,
+        total: variants.reduce((sum, variant) => sum + (Number(variant.quantity) || 0), 0),
+        lowest: variants.length > 1 ? {
+          quantity: lowest.quantity,
+          label: [lowest.style, lowest.volume, lowest.weight, lowest.pack, lowest.type].filter(Boolean).join(" · ") || lowest.sku || "",
+        } : null,
+      };
+    },
     compactPeriod() {
       try {
         const start = new Date(this.timeSeries.startDate);
@@ -292,6 +342,26 @@ export default {
 
 <style lang="scss" scoped>
 .b-product-inventory-modern {
+  &__top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    gap: 24px;
+    align-items: start;
+  }
+  &__facts {
+    margin: 0;
+    min-width: 0;
+    > div { padding-block: 9px; border-block-start: 1px solid var(--sd-modern-border); }
+    > div:first-child { border-block-start: 0; padding-block-start: 0; }
+    dt { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+    dd { margin: 0; font-size: 18px; font-weight: 500; line-height: 26px; font-variant-numeric: tabular-nums; }
+    small { display: block; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+  }
+  @media (max-width: 760px) {
+    &__top { grid-template-columns: minmax(0, 1fr); }
+    &__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+    &__facts > div:nth-child(2) { border-block-start: 0; padding-block-start: 0; }
+  }
   &__value {
     margin: 0 0 12px;
     font-size: 26px;

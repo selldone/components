@@ -21,10 +21,13 @@
     <!-- Modern shop, fulfillment and role panels: the sections follow the delivery state. Legacy and the vendor panel keep the layout below. -->
     <u-widget-header
       class="sd-modern-form-header b-order-delivery-modern__header"
-      :title="is_pickup ? $t('global.commons.pickup') : $t('order_delivery.title')"
     >
       <template #icon>
         <b-order-processing-icon :name="is_pickup ? 'pickup' : 'delivery'" class="--icon" />
+      </template>
+      <template #title>
+        {{ $t(is_pickup ? 'global.commons.pickup' : 'order_delivery.title') }}
+        <b-order-step-status :status="deliveryStepStatus" />
       </template>
       <template #append-actions>
         <span class="sd-modern-status sd-modern-status--plain b-order-delivery-modern__status">
@@ -290,6 +293,10 @@
           <v-icon size="16" aria-hidden="true">lock</v-icon>
           <span class="sd-modern-notice__content">{{ $t('process_center.modern.method_waiting_notice') }}</span>
         </p>
+        <p v-else-if="in_this_step && splitCodUsesCourier && transportation?.transportation_services?.length" class="sd-modern-notice sd-modern-notice--compact b-order-delivery-modern__note">
+          <v-icon size="16" aria-hidden="true">info_outline</v-icon>
+          <span class="sd-modern-notice__content">{{ $t('process_center.modern.cod_balance_courier') }}</span>
+        </p>
 
         <template v-if="in_this_step">
           <!-- Shipping service: pick the service, compare its rates and buy the label. -->
@@ -393,24 +400,40 @@
           :readonly="isRolePanel"
           @refresh-service="refreshDeliveryServiceOrder"
         >
-          <template v-if="!isRolePanel && (transportation_order?.person || transportation_order?.service)" #actions>
-            <v-btn
-              v-if="transportation_order.person"
-              :to="{ name: 'BPageTransportationCouriers', params: { transportation_id: transportation_order.transportation_id } }"
-              class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
-              color="primary"
-              variant="text"
-            >
-              {{ $t('order_delivery.manage_couriers') }}
-            </v-btn>
+          <template v-if="!isRolePanel && (transportation_order?.person || transportation_order?.service || canAssignCourier)" #actions>
+            <template v-if="!transportation_order.service">
+              <v-btn
+                v-if="transportation_order.person"
+                :to="courierPageTo || { name: 'BPageTransportationCouriers', params: { transportation_id: transportation_order.transportation_id } }"
+                class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
+                color="primary"
+                variant="text"
+              >
+                {{ courierPageTo ? $t('courier_page.order.open_courier') : $t('order_delivery.manage_couriers') }}
+              </v-btn>
+              <!-- Give the open job to a courier now, or move it to another one. -->
+              <v-btn
+                v-if="canAssignCourier"
+                :prepend-icon="transportation_order.person ? 'swap_horiz' : 'person_add'"
+                class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
+                color="primary"
+                variant="text"
+                @click="courier_picker = true"
+              >
+                {{ $t(transportation_order.person ? 'courier_page.order.reassign' : 'courier_page.order.assign') }}
+              </v-btn>
+            </template>
             <v-btn
               v-else
               :to="{ name: 'BPageTransportationServiceOrders', params: { transportation_id: transportation_order.transportation_id, service_id: transportation_order.service.id } }"
+              target="_blank"
+              rel="noopener noreferrer"
               class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
               color="primary"
               variant="text"
             >
               {{ $t('order_delivery.manage_service') }}
+              <v-icon end aria-hidden="true">north_east</v-icon>
             </v-btn>
           </template>
           <template v-if="qrcode_value && !is_pickup && !isDelivered" #side>
@@ -440,6 +463,16 @@
             </div>
           </template>
         </delivery-timeline-transportation-order>
+
+        <b-transportation-courier-picker
+          v-if="canAssignCourier"
+          v-model="courier_picker"
+          :order-code="String(getBasketOrderCode(basket))"
+          :shop="shop"
+          :transportation-id="transportation_order.transportation_id"
+          :transportation-order="transportation_order"
+          @assigned="onCourierAssigned"
+        />
       </section>
 
       <!-- ========================================= Tracking Code & URL ========================================= -->
@@ -605,7 +638,10 @@
       <div class="b-order-delivery-vendor__heading">
         <b-order-processing-icon :name="is_pickup ? 'pickup' : 'delivery'" :size="20" />
         <div>
-          <h2>{{ $t(is_pickup ? 'global.commons.pickup' : 'vendor_fulfillment.delivery.title') }}</h2>
+          <h2>
+            {{ $t(is_pickup ? 'global.commons.pickup' : 'vendor_fulfillment.delivery.title') }}
+            <b-order-step-status :status="deliveryStepStatus" />
+          </h2>
           <p class="sd-modern-subtitle">
             {{ $t(is_pickup ? 'vendor_fulfillment.delivery.pickup_subtitle' : 'vendor_fulfillment.delivery.subtitle') }}
             <v-btn icon variant="text" class="sd-modern-icon-button sd-modern-info-button" :aria-label="$t('process_center.modern.delivery_help')">
@@ -690,7 +726,8 @@
           <v-icon v-else class="me-1" :color="modern ? undefined : 'black'">{{ modern ? 'local_shipping' : 'looks_one' }}</v-icon>
           {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_manual_handoff' : modern ? 'process_center.modern.courier_title' : 'order_delivery.option_deliver_by_courier') }}
         </h3>
-        <p class="my-2 text-muted" v-html="$t(modern ? 'process_center.modern.courier_subtitle' : 'order_delivery.message')"></p>
+        <p v-if="splitCodUsesCourier" class="my-2 text-muted">{{ $t('process_center.modern.cod_balance_courier') }}</p>
+        <p v-else class="my-2 text-muted" v-html="$t(modern ? 'process_center.modern.courier_subtitle' : 'order_delivery.message')"></p>
       </template>
       <p
         v-else
@@ -1469,7 +1506,7 @@
                   :to="
                     IS_VENDOR_PANEL
                       ? {}
-                      : {
+                      : courierPageTo || {
                           name: 'BPageTransportationCouriers',
                           params: {
                             transportation_id:
@@ -1484,7 +1521,7 @@
                 >
                   <b-vendor-order-icon v-if="modernVendorPanel" name="user-round" :size="16" class="me-1" />
                   <v-icon v-else class="me-1" size="small">delivery_dining</v-icon>
-                  {{ $t("order_delivery.manage_couriers") }}
+                  {{ courierPageTo ? $t("courier_page.order.open_courier") : $t("order_delivery.manage_couriers") }}
                 </v-btn>
                 <v-btn
                   v-else-if="!isRolePanel && transportation_order.service"
@@ -1814,6 +1851,7 @@
 
 <script lang="ts">
 import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
+import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import BOrderDashboardTrackingDetails from "../tracking/BOrderDashboardTrackingDetails.vue";
 import SOrderReceiverInfoCard from "../../../../storefront/order/receiver-info/card/SOrderReceiverInfoCard.vue";
 import SOrderBillCard from "../../../../storefront/order/billing/card/SOrderBillCard.vue";
@@ -1838,6 +1876,7 @@ import {
   ShopOptionsHelper,
 } from "@selldone/core-js";
 import BTransportationServiceLabels from "@selldone/components-vue/backoffice/transportation/service/labels/BTransportationServiceLabels.vue";
+import BTransportationCourierPicker from "@selldone/components-vue/backoffice/transportation/courier/picker/BTransportationCourierPicker.vue";
 import { BEventBusMixin } from "../../../../utils/events/BEventBusMixin.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
@@ -1851,6 +1890,7 @@ export default {
   components: {
     BOrderDashboardTrackingDetails,
     BOrderProcessingIcon,
+    BOrderStepStatus,
     BVendorOrderIcon,
     UWidgetHeader,
     UMapImage,
@@ -1861,6 +1901,7 @@ export default {
     USmartVerify,
     DeliveryTimelineTransportationOrder,
     BTransportationServiceLabels,
+    BTransportationCourierPicker,
     UButtonWhatsapp,
     SOrderDeliveryAutoComplete,
     SOrderBillCard,
@@ -1903,6 +1944,7 @@ export default {
       OrderExportPdfType,
 
       dialog_received_by_customer: false,
+      courier_picker: false,
 
       center: { lat: 0, lng: 0 },
 
@@ -1965,6 +2007,14 @@ export default {
     // ━━━━━━━━━━━━━━━━━━━━━━ Modern card (shop, fulfillment, role) ━━━━━━━━━━━━━━━━━━━━━━
     isDelivered() {
       return this.basket.delivery_state === Basket.PhysicalOrderStates.ToCustomer.code;
+    },
+    deliveryStepStatus() {
+      if (this.basket.reject || ![Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status)) return null;
+      if (this.isDelivered) return "complete";
+      if (!this.isRolePanel && !this.modernVendorPanel && !this.writeShopAccess?.("ORDERS")) return null;
+      const canSend = this.in_this_step && !this.isDeliveryActionDisabled;
+      const canConfirmReceipt = this.is_current_receipt_step && !this.busy_toCustomer && !this.busy_return;
+      return canSend || canConfirmReceipt ? "active" : null;
     },
     deliveryStatus() {
       const [tone, label, pickupLabel, subtitle] = this.isDelivered
@@ -2184,6 +2234,21 @@ export default {
       return this.basket.transportation_order;
     },
 
+    /** The courier's own page and the courier picker live in the shop dashboard only. */
+    courierPageAvailable() {
+      return !this.isRolePanel && !this.vendor && "$router" in this && !!this.$router?.hasRoute?.("BPageTransportationCourierDashboard");
+    },
+    courierPageTo() {
+      const order = this.transportation_order;
+      if (!this.courierPageAvailable || !order?.person?.id) return null;
+      return { name: "BPageTransportationCourierDashboard", params: { transportation_id: order.transportation_id, person_id: order.person.id } };
+    },
+    /** An open job of your own couriers (not a shipping service) can be given or moved to a courier. */
+    canAssignCourier() {
+      const order = this.transportation_order;
+      return this.courierPageAvailable && !this.is_pickup && !!order?.id && !order.service && !order.service_id && order.status === "PENDING";
+    },
+
     hasDeliveryTimeline() {
       if (this.transportation_order && !this.is_pickup) return true;
       return this.modern && !!this.delivery_info && !this.basket.reject && [
@@ -2245,8 +2310,12 @@ export default {
       return ShopTransportations[this.transportation_type].icon;
     },
 
+    splitCodUsesCourier() {
+      return !this.is_pickup && !!this.basket.cod_deposit && !this.checked && this.basket.status !== Basket.Status.Payed.code;
+    },
+
     transportation_services() {
-      return this.transportation?.transportation_services;
+      return this.splitCodUsesCourier ? [] : this.transportation?.transportation_services;
 
       /*   if (!this.shop.delivery_services) return [];
          return this.shop.delivery_services.filter((i) =>
@@ -2306,6 +2375,11 @@ export default {
   },
 
   methods: {
+    // The server answers with the job and its new courier; the order reloads for the timeline.
+    onCourierAssigned(person, order) {
+      Object.assign(this.transportation_order, order || {}, { person_id: person?.id ?? null, person });
+      this.$emit("fetch-order");
+    },
     // One X-large primary for the action that can run now; any other state is the standard outlined button.
     actionProminence(active, color = "primary") {
       return active
@@ -2599,6 +2673,9 @@ export default {
 
   // Destination
   &__ship:is(details) { padding-block-start: 6px; }
+  // Keep the summary centered between the existing dividers without increasing their distance.
+  &__ship:is(details:not([open])):has(+ &__section) { padding-block: 11px; }
+  &__ship:is(details:not([open])) + &__section { margin-block-start: 0; }
   &__ship > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; list-style: none; cursor: pointer; font-size: 13px; line-height: 20px; }
   &__ship > summary::-webkit-details-marker { display: none; }
   &__ship > summary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; border-radius: 6px; }

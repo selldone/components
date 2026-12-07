@@ -2471,6 +2471,11 @@ export default {
   }
   .b-product-edit-price__workspace-fields {
     min-width: 0;
+
+    > .b-product-edit-price__workspace-grid {
+      // Keep each outline at its native height when help text wraps.
+      align-items: start;
+    }
   }
   .b-product-edit-price__workspace-grid {
     display: grid;

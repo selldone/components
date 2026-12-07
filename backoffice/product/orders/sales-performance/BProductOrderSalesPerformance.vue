@@ -40,51 +40,75 @@
         </p>
       </b-product-overview-title>
       <v-btn
-        v-if="!IS_VENDOR_PANEL"
-        :to="{ name: 'BPageProductOrders' }"
+        :to="{
+          name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
+            ? 'Vendor_ProductOrdersPage'
+            : 'BPageProductOrders',
+        }"
         variant="text"
+        color="primary"
         class="sd-modern-button sd-modern-button--small"
         >{{ $t("global.commons.orders")
-        }}<v-icon size="16" class="ms-1">arrow_forward</v-icon></v-btn
+        }}<v-icon size="16" class="ms-1 flip-image-rtl"
+          >arrow_forward</v-icon
+        ></v-btn
       >
     </header>
-    <div v-if="modern" class="b-product-sales-modern__metrics">
-      <div v-for="metric in modernMetrics" :key="metric.key">
-        <p>{{ metric.label }}</p>
-        <strong>{{ numeralFormat(metric.value, "0,0") }}</strong>
-        <p
-          v-if="metric.comparison.available && metric.comparison.value !== null"
-        >
-          <up-down-icon :value="metric.comparison.value" />
-          {{ numeralFormat(metric.comparison.value, "0.[0]") }}%
-          {{
-            $t("global.commons.from_previous_n_days", {
-              days: metric.comparison.days,
-            })
-          }}
-        </p>
+    <template v-if="modern">
+      <!-- Totals act as the legend; each comparison covers the latest recorded days only. -->
+      <div class="b-product-sales-modern__legend">
+        <span v-for="metric in modernMetrics" :key="metric.key">
+          <i :style="{ background: metric.color }" aria-hidden="true" />
+          {{ metric.label }} · <b>{{ numeralFormat(metric.value, "0,0") }}</b>
+          <small
+            v-if="
+              metric.comparison.available && metric.comparison.value !== null
+            "
+          >
+            <up-down-icon :value="metric.comparison.value" />
+            {{ numeralFormat(metric.comparison.value, "0.[0]") }}%
+            {{
+              $t(
+                "b_product_dashboard.overview.compare_previous",
+                metric.comparison.days,
+              )
+            }}
+          </small>
+        </span>
       </div>
-    </div>
-    <v-row :class="{ 'b-product-sales-modern__chart': modern }">
-      <v-col
-        cols="12"
-        :lg="modern ? 12 : 10"
-        :md="modern ? 12 : 9"
-        order-lg="2"
+      <!-- Two panels on one time axis, so sales and views keep their own scales. -->
+      <div
+        v-for="panel in modernPanels"
+        :key="panel.key"
+        class="b-product-sales-modern__panel"
       >
+        <span class="b-product-sales-modern__panel-label">{{
+          panel.label
+        }}</span>
+        <apexchart
+          :options="panel.options"
+          :series="panel.series"
+          :type="panel.type"
+          :height="panel.height"
+          dir="ltr"
+          width="100%"
+        />
+      </div>
+    </template>
+    <v-row v-else>
+      <v-col cols="12" lg="10" md="9" order-lg="2">
         <apexchart
           :options="options"
           :series="series"
-          :class="modern ? '' : 'mt-3 mx-n4 mx-sm-0'"
-          :height="modern ? 220 : 180"
-          :type="modern ? 'line' : 'area'"
+          class="mt-3 mx-n4 mx-sm-0"
+          :height="180"
+          type="area"
           dir="ltr"
           width="100%"
         />
       </v-col>
 
       <v-col
-        v-if="!modern"
         class="d-flex flex-wrap text-center"
         cols="12"
         lg="2"
@@ -149,24 +173,138 @@ export default {
   data: () => ({
     start_date: null,
     end_date: null,
+    // Same hues as the key figures above the card.
+    palette: { sell: "#2E9E5B", views: "#D9822B" },
   }),
 
   computed: {
     modernMetrics() {
       return [
         {
-          key: "views",
-          label: this.$t("global.commons.total_views"),
-          value: this.all_views,
-          comparison: getPeriodComparison(this.timeSeries, (row) => row.views),
-        },
-        {
           key: "sell",
-          label: this.$t("global.commons.total_sales"),
+          label: this.$t("b_product_dashboard.overview.units_sold"),
+          color: this.palette.sell,
           value: this.all_sells,
           comparison: getPeriodComparison(this.timeSeries, (row) => row.sell),
         },
+        {
+          key: "views",
+          label: this.$t("b_product_dashboard.overview.views"),
+          color: this.palette.views,
+          value: this.all_views,
+          comparison: getPeriodComparison(this.timeSeries, (row) => row.views),
+        },
       ];
+    },
+    modernPanels() {
+      return [
+        {
+          key: "sell",
+          type: "bar",
+          height: 120,
+          color: this.palette.sell,
+          label: this.$t("b_product_dashboard.overview.units_sold"),
+        },
+        {
+          key: "views",
+          type: "area",
+          height: 150,
+          color: this.palette.views,
+          label: this.$t("b_product_dashboard.analytics.page_views"),
+        },
+      ].map((panel) => {
+        const data = this.timeSeries.arrayOf(panel.key, true, "created_at");
+        const peak = data.reduce(
+          (best, point) => (point[1] > (best?.[1] ?? 0) ? point : best),
+          null,
+        );
+        return {
+          ...panel,
+          series: [{ name: panel.label, data }],
+          options: {
+            chart: {
+              id: `product-${panel.key}`,
+              group: `product-sales-views-${this.product.id}`,
+              background: "transparent",
+              fontFamily: "inherit",
+              toolbar: { show: false },
+              zoom: { enabled: false },
+            },
+            colors: [panel.color],
+            dataLabels: { enabled: false },
+            legend: { show: false },
+            stroke:
+              panel.type === "bar"
+                ? { show: false }
+                : { width: 2, curve: "smooth" },
+            fill: { type: "solid", opacity: panel.type === "bar" ? 1 : 0.1 },
+            plotOptions: { bar: { columnWidth: "55%", borderRadius: 2 } },
+            markers: { size: 0, hover: { size: 4 } },
+            grid: {
+              borderColor: "rgba(0,0,0,.08)",
+              strokeDashArray: 3,
+              padding: { top: -12, left: 6, right: 6 },
+              xaxis: { lines: { show: false } },
+            },
+            xaxis: {
+              type: "datetime",
+              labels: {
+                show: panel.key === "views",
+                formatter: (value) =>
+                  DateConverter.ConvertTimestampToShortString(value),
+              },
+              axisBorder: { show: false },
+              axisTicks: { show: false },
+              tooltip: { enabled: false },
+            },
+            // Equal label widths keep both panels aligned on the shared axis.
+            yaxis: {
+              min: 0,
+              tickAmount: 2,
+              forceNiceScale: true,
+              labels: {
+                minWidth: 30,
+                maxWidth: 30,
+                formatter: (value) => numeral(value).format("0.[0]a"),
+              },
+            },
+            tooltip: {
+              x: {
+                formatter: (value) =>
+                  DateConverter.ConvertTimestampToShortString(value, false),
+              },
+              y: { formatter: (value) => numeral(value).format("0,0") },
+            },
+            annotations: {
+              points:
+                panel.type === "area" && peak
+                  ? [
+                      {
+                        x: peak[0],
+                        y: peak[1],
+                        marker: {
+                          size: 4,
+                          fillColor: "#fff",
+                          strokeColor: panel.color,
+                          strokeWidth: 2,
+                        },
+                        label: {
+                          borderWidth: 0,
+                          offsetY: -4,
+                          style: {
+                            background: "transparent",
+                            color: "#3E434C",
+                            fontSize: "10px",
+                          },
+                          text: `${numeral(peak[1]).format("0,0")} · ${DateConverter.ConvertTimestampToShortString(peak[0], false)}`,
+                        },
+                      },
+                    ]
+                  : [],
+            },
+          },
+        };
+      });
     },
     IS_VENDOR_PANEL() {
       /*🟢 Vendor Panel 🟢*/
@@ -185,21 +323,18 @@ export default {
 
         chart: {
           //  height: 200,
-          type: this.modern ? "line" : "area",
-          stacked: !this.modern,
+          type: "area",
+          stacked: true,
           background: "transparent",
           fontFamily: "var(--font)",
-          ...(this.modern
-            ? { toolbar: { show: false }, zoom: { enabled: false } }
-            : {}),
         },
         colors: ["#388E3C", "#FFA000"],
         dataLabels: {
           enabled: false,
         },
         stroke: {
-          show: this.modern,
-          width: this.modern ? 2 : 3,
+          show: false,
+          width: 3,
           curve: "straight",
         },
         markers: {
@@ -208,7 +343,7 @@ export default {
 
         fill: {
           type: "solid",
-          opacity: this.modern ? 1 : 0.7,
+          opacity: 0.7,
           /* gradient: {
             opacityFrom: 0.75,
             opacityTo: 0.8,
@@ -324,30 +459,44 @@ export default {
 
 <style lang="scss" scoped>
 .b-product-sales-modern {
-  &__metrics {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-    margin-block-end: 12px;
-  }
-  &__metrics p {
-    margin: 0;
+  &__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    margin: -6px 0 8px;
     font-size: 12px;
     line-height: 19px;
-    color: var(--sd-modern-muted);
+    > span {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+    i {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      margin-inline-end: 2px;
+    }
+    b {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    small {
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      margin-inline-start: 4px;
+    }
   }
-  &__metrics strong {
+  &__panel {
+    position: relative;
+    min-width: 0;
+  }
+  &__panel-label {
     display: block;
-    margin-block: 4px;
-    font-size: 26px;
-    font-weight: 500;
-    line-height: 36px;
-  }
-  &__chart {
-    margin: 0;
-  }
-  &__chart > .v-col {
-    padding: 0;
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    line-height: 16px;
   }
 }
 h6 {

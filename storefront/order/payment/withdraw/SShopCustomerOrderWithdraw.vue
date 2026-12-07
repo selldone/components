@@ -1,94 +1,78 @@
 <template>
-  <v-alert
-    v-if="alreadyWithdrawn"
-    class="text-start"
-    color="red"
-    icon="assignment_return"
-    variant="tonal"
-  >
-    This order has been withdrawn by the customer.
-  </v-alert>
-  <div v-else-if="visible"
-       class="widget shadow my-3 mx-0 mx-md-3 border-top overflow-hidden"
+  <div v-if="alreadyWithdrawn" class="s-order-card s-order-card--plain">
+    <span class="s-order-status s-order-status--red">
+      {{ $t("order_page.withdraw.withdrawn") }}
+    </span>
+  </div>
+  <div v-else-if="visible" class="s-order-card s-order-card--plain">
+    <h2 class="s-order-withdraw__title">
+      {{ $t("order_page.withdraw.title") }}
+    </h2>
 
-  >
+    <!-- One line about the period: still open, or already over -->
+    <p v-if="expired" class="s-order-muted">
+      {{
+        deadlineText
+          ? $t("order_page.withdraw.expired_on", { date: deadlineText })
+          : $t("order_page.withdraw.expired")
+      }}
+    </p>
+    <p v-else-if="deadlineText" class="s-order-muted">
+      {{ $t("order_page.withdraw.until", { date: deadlineText }) }}
+    </p>
 
-    <div>
-      <u-widget-header icon="assignment_return" title="Order withdrawal" />
+    <p v-if="policyText" class="s-order-muted text-pre-wrap">
+      {{ policyText }}
+    </p>
 
-      <div class="mt-3 text-start">
-        <p v-if="deadlineText" class="mb-2">
-          You can withdraw this order until {{ deadlineText }}.
-        </p>
+    <p v-if="!supportsAutomaticRefund" class="s-order-muted">
+      {{ $t("order_page.withdraw.no_auto_refund") }}
+    </p>
 
-        <p v-if="policyText" class="text-pre-wrap mb-3">
-          {{ policyText }}
-        </p>
+    <v-btn
+      v-else-if="canWithdraw"
+      :loading="busy"
+      class="s-order-btn ms-n2"
+      color="error"
+      prepend-icon="assignment_return"
+      variant="text"
+      @click="dialog = true"
+    >
+      {{ $t("order_page.withdraw.action") }}
+    </v-btn>
 
-        <v-alert
-          v-if="!supportsAutomaticRefund"
-          class="text-start"
-          color="warning"
-          icon="payments"
-          variant="tonal"
-        >
-          Automatic refund is not supported for this payment method. Please
-          contact the seller.
-        </v-alert>
+    <s-order-dialog
+      v-model="dialog"
+      :title="$t('order_page.withdraw.confirm_title')"
+      icon="assignment_return"
+      max-width="520"
+    >
+      <p>{{ $t("order_page.withdraw.confirm_message") }}</p>
 
-        <v-alert
-          v-else-if="expired"
-          class="text-start"
-          color="#000"
-          icon="timer_off"
-          variant="tonal"
-        >
-          The withdrawal period for this order has expired.
-        </v-alert>
+      <v-checkbox
+        v-model="confirmed"
+        :label="$t('order_page.withdraw.confirm_check')"
+        class="s-order-withdraw__check"
+        color="primary"
+        hide-details
+      />
 
-        <v-btn
-          v-else-if="canWithdraw"
-          class="mt-2"
-          :loading="busy"
-          color="error"
-          prepend-icon="assignment_return"
-          variant="flat"
-          @click="dialog = true"
-        >
-          Withdraw order
+      <template #actions>
+        <v-btn class="s-order-btn" variant="text" @click="dialog = false">
+          {{ $t("global.actions.cancel") }}
         </v-btn>
-      </div>
-    </div>
-
-    <v-dialog v-model="dialog" max-width="560">
-      <v-card class="text-start">
-        <v-card-title>Confirm order withdrawal</v-card-title>
-        <v-card-text>
-          <p>
-            This action requests a full automatic refund for the paid amount. If
-            the order has not been sent, it will be canceled automatically.
-          </p>
-
-          <v-checkbox
-            v-model="confirmed"
-            hide-details
-            label="I confirm that I want to withdraw this order and request a full refund."
-          />
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="dialog = false">Cancel</v-btn>
-          <v-btn
-            :disabled="!confirmed"
-            :loading="busy"
-            color="primary"
-            @click="submitWithdrawOrder"
-          >
-            Confirm withdrawal
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+        <v-btn
+          :disabled="!confirmed"
+          :loading="busy"
+          class="s-order-btn"
+          color="error"
+          variant="flat"
+          @click="submitWithdrawOrder"
+        >
+          {{ $t("order_page.withdraw.confirm_action") }}
+        </v-btn>
+      </template>
+    </s-order-dialog>
   </div>
 </template>
 
@@ -97,14 +81,15 @@ import { defineComponent } from "vue";
 import axios from "axios";
 import CoreMixin from "@selldone/components-vue/mixin/CoreMixin.ts";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
-import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
+import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
+import SOrderDialog from "../../card/SOrderDialog.vue";
+import "../../card/order-card.scss";
 
 export default defineComponent({
   name: "SShopCustomerOrderWithdraw",
 
-  components: { UWidgetHeader },
-
-  mixins: [CoreMixin],
+  mixins: [CoreMixin, DateMixin],
+  components: { SOrderDialog },
 
   props: {
     order: {
@@ -168,7 +153,7 @@ export default defineComponent({
     deadlineText(): string | null {
       const deadline = this.withdrawOrder?.deadline_at;
       if (!deadline) return null;
-      return new Date(deadline).toLocaleString();
+      return (this as any).getLocalTimeStringSmall(deadline);
     },
   },
 
@@ -197,7 +182,7 @@ export default defineComponent({
           this.confirmed = false;
           NotificationService.showSuccessAlert(
             null,
-            message || "Order withdrawal has been submitted.",
+            message || this.$t("order_page.withdraw.submitted"),
           );
           this.$emit("request:refresh");
         })
@@ -211,3 +196,16 @@ export default defineComponent({
   },
 });
 </script>
+
+<style lang="scss" scoped>
+.s-order-withdraw__title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.s-order-withdraw__check {
+  margin-block-start: 8px;
+  margin-inline-start: -8px;
+}
+</style>

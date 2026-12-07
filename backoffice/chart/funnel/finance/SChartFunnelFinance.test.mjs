@@ -127,3 +127,17 @@ test("an unavailable rate, missing value or no observations never becomes a zero
   state.timeSeries.raw_data = [{ finances: [{ currency: "USD" }] }];
   assert.equal(state.estimatedTotal, null);
 });
+
+test("the modern header is one row and the controls one toolbar, with slots for a caller's title and measure switch", () => {
+  const template = sfc.template.content;
+  const summary = template.slice(template.indexOf("__summary"), template.indexOf("__controls"));
+  assert.match(summary, /<slot name="title" \/>[\s\S]*finance_recorded_period[\s\S]*__total/);
+  const controls = template.slice(template.indexOf("__controls"), template.indexOf('ref="modernChart"'));
+  assert.match(controls, /^__controls">\s*<slot name="measure" \/>\s*<label class="b-product-currency-flow__display">/);
+  // The currency list keeps its accessible name without a second visible caption row.
+  assert.match(controls, /<legend class="b-product-currency-flow__sr-only">\s*\{\{ \$t\("admin_shop\.dashboard\.modern\.finance_include_currencies"\) \}\}/);
+
+  const product = readFileSync(new URL("../../../product/finance/charts/BProductFinanceCharts.vue", import.meta.url), "utf8");
+  assert.match(product, /<template v-if="modern" #title>[\s\S]*currency_\$\{finance_key\}_title/);
+  assert.match(product, /<template v-if="modern" #measure>\s*<v-btn-toggle\s+v-model="finance_key"/);
+});

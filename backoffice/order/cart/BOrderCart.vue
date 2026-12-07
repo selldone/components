@@ -474,7 +474,7 @@
             modern
             inline
             order-options
-            @open-valuation="showCustomizeDetail(item)"
+            @open-valuation="showCustomizeDetail(item, $event)"
           />
           <dl v-if="isModernHyper && item.price != null" class="b-order-cart-table-modern__item-details">
             <dt>{{ $t('process_center.modern.hyper_item_unit_price') }}</dt>
@@ -862,7 +862,7 @@
           :modern="modern"
           :pricing="!IS_VENDOR_PANEL"
           valuation
-          @open-valuation="showCustomizeDetail(item)"
+          @open-valuation="showCustomizeDetail(item, $event)"
         />
       </div>
     </template>
@@ -890,13 +890,70 @@
   <v-dialog
     v-model="customize_detail_dialog"
     :aria-label="$t('process_center.modern.basket_valuation_preferences')"
-    fullscreen
+    :activator="valuation_activator"
+    :open-on-click="false"
+    :fullscreen="!modern"
+    :max-width="modern ? 622 : undefined"
     scrollable
-    transition="dialog-bottom-transition"
+    :transition="modern ? undefined : 'dialog-bottom-transition'"
   >
+    <v-card v-if="modern && selected_item" class="b-order-cart-valuation text-start">
+      <header class="b-order-cart-valuation__heading">
+        <span class="b-order-cart-valuation__symbol">
+          <img src="../../../assets/icons/valuation.svg" alt="" width="24" height="24" />
+        </span>
+        <div>
+          <h2>{{ $t('process_center.modern.basket_valuation_preferences') }}</h2>
+          <p>
+            <template v-if="getProduct(selected_item)?.title">
+              <bdi>{{ getProduct(selected_item).title }}</bdi><span aria-hidden="true"> · </span>
+            </template>
+            {{ $t('process_center.modern.basket_valuation_saved_answers') }}
+          </p>
+        </div>
+        <v-btn icon variant="text" density="comfortable" class="b-order-cart-valuation__close sd-modern-icon-button"
+          :aria-label="$t('global.actions.close')" @click="customize_detail_dialog = false">
+          <v-icon size="18" aria-hidden="true">close</v-icon>
+          <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip">{{ $t('global.actions.close') }}</v-tooltip>
+        </v-btn>
+      </header>
+      <v-card-text class="b-order-cart-valuation__body">
+        <dl v-if="valuation_fields.length" class="b-order-cart-valuation__answers">
+          <div v-for="field in valuation_fields" :key="field.name"
+            :class="{ 'b-order-cart-valuation__field--wide': field.wide }">
+            <dt><bdi>{{ field.title }}</bdi></dt>
+            <dd v-if="!field.choices.length" class="b-order-cart-valuation__answer b-order-cart-valuation__answer--empty">
+              {{ $t('process_center.modern.basket_valuation_no_answer') }}
+            </dd>
+            <dd v-for="(choice, index) in field.choices" :key="index" class="b-order-cart-valuation__answer"
+              :class="{ 'b-order-cart-valuation__answer--choice': field.choiceField }">
+              <v-tooltip v-if="choice.image && !unavailable_valuation_images.has(choice.image)"
+                location="top" :eager="false" content-class="sd-modern-tooltip" open-on-focus>
+                <template #activator="{ props }">
+                  <button v-bind="props" type="button" class="b-order-cart-valuation__thumbnail"
+                    :aria-label="[$t('global.actions.show_preview'), field.title, choice.label].join(' · ')"
+                    aria-haspopup="dialog" @click="showValuationImage(choice, $event)">
+                    <img :src="choice.image" alt="" width="30" height="30" @error="unavailable_valuation_images.add(choice.image)" />
+                  </button>
+                </template>
+                <img class="b-order-cart-valuation__hover-image" :src="choice.image" alt="" />
+              </v-tooltip>
+              <div class="b-order-cart-valuation__value">
+                <bdi>{{ choice.label }}</bdi>
+                <p v-if="choice.description" class="b-order-cart-valuation__description">{{ choice.description }}</p>
+              </div>
+              <v-icon v-if="field.choiceField" class="b-order-cart-valuation__check" color="primary" size="16" aria-hidden="true">check</v-icon>
+            </dd>
+          </div>
+        </dl>
+        <p v-else class="b-order-cart-valuation__answer b-order-cart-valuation__answer--empty">
+          {{ $t('process_center.modern.basket_valuation_no_answer') }}
+        </p>
+      </v-card-text>
+    </v-card>
     <v-card
+      v-else-if="!modern"
       class="text-start"
-      :class="{ 'b-order-cart-dialog-modern': modern }"
     >
       <v-card-title>
         <img
@@ -918,8 +975,7 @@
       <v-card-actions>
         <div class="widget-buttons">
           <v-btn
-            :class="{ 'sd-modern-button sd-modern-button--compact': modern }"
-            :size="modern ? undefined : 'x-large'"
+            size="x-large"
             variant="text"
             @click="customize_detail_dialog = false"
           >
@@ -928,6 +984,22 @@
           </v-btn>
         </div>
       </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog v-if="modern" v-model="valuation_image_dialog" :activator="valuation_image_activator"
+    :open-on-click="false" max-width="320" :aria-label="valuation_image?.label">
+    <v-card v-if="valuation_image" class="b-order-cart-valuation b-order-cart-valuation__preview text-start">
+      <header class="b-order-cart-valuation__preview-heading">
+        <h2><bdi>{{ valuation_image.label }}</bdi></h2>
+        <v-btn icon variant="text" density="comfortable" class="b-order-cart-valuation__close sd-modern-icon-button"
+          :aria-label="$t('global.actions.close')" @click="valuation_image_dialog = false">
+          <v-icon size="18" aria-hidden="true">close</v-icon>
+          <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip">{{ $t('global.actions.close') }}</v-tooltip>
+        </v-btn>
+      </header>
+      <img class="b-order-cart-valuation__preview-image" :src="valuation_image.image" :alt="valuation_image.label"
+        @error="valuation_image_dialog = false; unavailable_valuation_images.add(valuation_image.image)" />
     </v-card>
   </v-dialog>
 
@@ -1131,7 +1203,7 @@ import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelp
 import BOrderCartItemDetails from "./BOrderCartItemDetails.vue";
 import { OrderTypeCode } from "@selldone/core-js/enums/order/OrderTypeCode";
 import SProductSectionValuation from "../../../storefront/product/section/valuation/SProductSectionValuation.vue";
-import { getValuationChoiceImage } from "../../../storefront/product/section/valuation/getValuationChoiceImage";
+import { getValuationChoiceImage, normalizeSavedValuationChoice } from "../../../storefront/product/section/valuation/getValuationChoiceImage";
 import { Basket, BasketItemReturn } from "@selldone/core-js";
 import type { BasketItem } from "@selldone/core-js";
 import type { Valuation } from "@selldone/core-js/models/shop/accounting/valuation/valuation.model";
@@ -1261,6 +1333,11 @@ export default {
       //-----------------------------------
       selected_item: null,
       customize_detail_dialog: false,
+      valuation_activator: null as HTMLElement | null,
+      valuation_image_dialog: false,
+      valuation_image_activator: null as HTMLElement | null,
+      valuation_image: null as { label: string; image: string } | null,
+      unavailable_valuation_images: new Set<string>(),
 
       //-----------------------------------
       count_adjustment_dialog: false,
@@ -1277,6 +1354,9 @@ export default {
     customizationsByItem() {
       if (!this.isProcessingBasket || this.isModernFulfillment || !this.items) return {};
       return Object.fromEntries(this.items.map((item) => [item.id, this.itemCustomizations(item)]));
+    },
+    valuation_fields() {
+      return this.modern && this.selected_item ? this.itemCustomizations(this.selected_item, true) : [];
     },
     processingAvailabilityReview() {
       if (!this.isProcessingBasket || this.isModernHyper || this.readonly || this.basket.reject) return false;
@@ -1555,19 +1635,30 @@ export default {
         return [{ key, label: GetVariantNameByCode(key, product), value, raw }];
       });
     },
-    itemCustomizations(item) {
+    itemCustomizations(item, includeUnanswered = false) {
       const product = this.getProduct(item);
       const recorded = item.preferences?.valuation;
       const structure = product?.valuation?.structure;
-      if (product?.price_input !== "custom" || !structure || !recorded) return [];
+      if (!recorded || typeof recorded !== "object") return [];
+      if (!includeUnanswered && (product?.price_input !== "custom" || !structure)) return [];
 
-      return Object.values<Valuation.IDataItem>(structure).flatMap((field) => {
-        if (!field?.name || !Object.hasOwn(recorded, field.name)) return [];
+      const fields = Object.values<Valuation.IDataItem>(structure ?? {}).filter(field => field?.name);
+      if (includeUnanswered) {
+        const defined = new Set(fields.map(field => field.name));
+        for (const name of Object.keys(recorded)) {
+          if (!defined.has(name)) fields.push({ name, title: name });
+        }
+      }
 
-        const saved = recorded[field.name];
+      return fields.flatMap((field) => {
+        const hasSaved = Object.hasOwn(recorded, field.name);
+        if (!hasSaved && !includeUnanswered) return [];
+        const saved = hasSaved ? recorded[field.name] : undefined;
         const values = Array.isArray(saved) ? saved : [saved];
-        const choices = values.flatMap((value) => {
+        const choices = values.flatMap((savedValue) => {
+          const value = normalizeSavedValuationChoice(field, savedValue);
           let label;
+          let description;
           if (field.type === "file") {
             if (typeof value === "string" && value.trim()) {
               label = this.$t("process_center.modern.basket_customization_file");
@@ -1576,16 +1667,18 @@ export default {
             label = value
               ? field.true_title || this.$t("global.actions.yes")
               : field.false_title || this.$t("global.actions.no");
+            description = value ? field.true_desc : field.false_desc;
           } else if (typeof value === "string") {
-            label = value.trim();
+            if (value.trim()) label = includeUnanswered ? value : value.trim();
           } else if (typeof value === "number" && Number.isFinite(value)) {
             label = String(value);
           }
 
-          return label ? [{ label, image: getValuationChoiceImage(field, value) }] : [];
+          return label ? [{ label, description, image: getValuationChoiceImage(field, value) }] : [];
         });
-        return choices.length
-          ? [{ name: field.name, title: field.title || field.name, choices }]
+        const choiceField = field.type === "select" || field.type === "switch";
+        return choices.length || includeUnanswered
+          ? [{ name: field.name, title: field.title || field.name, choices, choiceField, wide: !field.type && choices.length > 0 }]
           : [];
       });
     },
@@ -1613,9 +1706,17 @@ export default {
       return BasketHelper.GetBasketItemSize(item, false);
     },
 
-    showCustomizeDetail(item) {
+    showCustomizeDetail(item, event?: MouseEvent) {
       this.selected_item = item;
+      this.valuation_activator = (event?.currentTarget as HTMLElement | null) ?? null;
+      this.unavailable_valuation_images.clear();
       this.customize_detail_dialog = true;
+    },
+    showValuationImage(choice: { image: string | null; label: string }, event: MouseEvent) {
+      if (!choice.image) return;
+      this.valuation_image = { label: choice.label, image: choice.image };
+      this.valuation_image_activator = event.currentTarget as HTMLElement;
+      this.valuation_image_dialog = true;
     },
     showCountAdjustmentDialog(item) {
       if (this.isRolePanel) return;
@@ -2147,6 +2248,22 @@ export default {
     background: var(--sd-modern-inset);
     overflow: hidden;
   }
+  &:not(.b-order-cart-table-modern--vendor) a.b-order-cart-table-modern__image-link:has(> .item-image) {
+    position: relative;
+
+    > .item-image { border: 0 !important; }
+
+    // Keep the frame on the same rounded edge that clips the enlarged image.
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      border: 1px solid var(--sd-modern-border);
+      border-radius: inherit;
+      pointer-events: none;
+    }
+  }
   .item-image {
     width: var(--basket-thumbnail-size) !important;
     height: var(--basket-thumbnail-size) !important;
@@ -2493,6 +2610,159 @@ export default {
     gap: 8px;
     padding: 0 12px 12px;
   }
+}
+.b-order-cart-valuation {
+  --valuation-border: rgba(var(--v-theme-on-surface), .12);
+  --valuation-muted: rgba(var(--v-theme-on-surface), .72);
+  border: 1px solid var(--valuation-border);
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: normal;
+
+  h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 650;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+  }
+  p, dl, dd { margin: 0; }
+  .b-order-cart-valuation__heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 12px;
+    padding: 16px 18px;
+    border-block-end: 1px solid var(--valuation-border);
+  }
+  .b-order-cart-valuation__heading p {
+    margin-block-start: 3px;
+    color: var(--valuation-muted);
+    font-size: 13px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .b-order-cart-valuation__symbol {
+    display: grid;
+    place-items: center;
+    inline-size: 36px;
+    block-size: 36px;
+    border-radius: 10px;
+    background: rgba(var(--v-theme-primary), .07);
+  }
+  .b-order-cart-valuation__close.v-btn.v-btn--icon {
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--valuation-muted);
+    background: transparent;
+  }
+  .b-order-cart-valuation__body {
+    padding: 16px 18px 20px;
+    font: inherit;
+    letter-spacing: normal;
+  }
+  .b-order-cart-valuation__answers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+  }
+  .b-order-cart-valuation__answers > div { min-inline-size: 0; }
+  .b-order-cart-valuation__field--wide { grid-column: 1 / -1; }
+  dt {
+    margin-block-end: 6px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .b-order-cart-valuation__answer {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-block-size: 42px;
+    padding: 5px 10px;
+    border: 1px solid var(--valuation-border);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+  }
+  .b-order-cart-valuation__answer + .b-order-cart-valuation__answer { margin-block-start: 6px; }
+  .b-order-cart-valuation__answer--choice {
+    border-color: rgba(var(--v-theme-primary), .32);
+    background: rgba(var(--v-theme-primary), .05);
+  }
+  .b-order-cart-valuation__answer--empty { color: var(--valuation-muted); }
+  .b-order-cart-valuation__value {
+    min-inline-size: 0;
+    font-weight: 600;
+    white-space: pre-wrap;
+  }
+  .b-order-cart-valuation__description {
+    color: var(--valuation-muted);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 18px;
+  }
+  .b-order-cart-valuation__check {
+    flex-shrink: 0;
+    margin-inline-start: auto;
+  }
+  .b-order-cart-valuation__thumbnail {
+    display: grid;
+    place-items: center;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    cursor: zoom-in;
+  }
+  .b-order-cart-valuation__thumbnail img {
+    display: block;
+    border-radius: 6px;
+    object-fit: cover;
+  }
+  .b-order-cart-valuation__thumbnail:focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: 2px;
+  }
+  @media (max-width: 460px) {
+    .b-order-cart-valuation__heading, .b-order-cart-valuation__body { padding-inline: 12px; }
+    .b-order-cart-valuation__answers { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  }
+  @media (pointer: coarse) {
+    .b-order-cart-valuation__close.v-btn.v-btn--icon, .b-order-cart-valuation__thumbnail {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+    }
+  }
+}
+.b-order-cart-valuation__hover-image {
+  display: block;
+  width: 108px;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.b-order-cart-valuation__preview {
+  gap: 8px;
+  padding: 12px;
+}
+.b-order-cart-valuation__preview-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 6px;
+}
+.b-order-cart-valuation__preview-image {
+  display: block;
+  width: 100%;
+  max-block-size: 65vh;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  object-fit: contain;
 }
 .b-order-cart-dialog-modern--vendor {
   font-size: var(--sd-modern-font-body, 14px);

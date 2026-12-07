@@ -26,6 +26,19 @@
           {{ $t("b_product_dashboard.analytics.engagement_subtitle") }}
         </p>
       </b-product-overview-title>
+      <v-btn-toggle
+        v-model="result_period"
+        mandatory
+        rounded="lg"
+        class="b-product-feedback-modern__period"
+        :aria-label="$t('b_product_dashboard.overview.compare')"
+        ><v-btn
+          v-for="period in ['day', 'week', 'month']"
+          :key="period"
+          :value="period"
+          >{{ $t(`global.commons.${period}`) }}</v-btn
+        ></v-btn-toggle
+      >
     </header>
     <div class="b-product-feedback-modern__histories">
       <section v-for="item in types" :key="item.key">
@@ -46,51 +59,16 @@
           narrow
           fit
         />
-      </section>
-    </div>
-    <div class="b-product-feedback-modern__summary">
-      <h3>{{ $t("b_product_dashboard.analytics.activity_summary") }}</h3>
-      <v-btn-toggle
-        v-model="result_period"
-        mandatory
-        rounded="lg"
-        class="b-product-feedback-modern__period"
-        ><v-btn
-          v-for="period in ['day', 'week', 'month']"
-          :key="period"
-          :value="period"
-          >{{ $t(`global.commons.${period}`) }}</v-btn
-        ></v-btn-toggle
-      >
-    </div>
-    <p class="sd-modern-subtitle">
-      {{
-        $t(
-          result_period === "day"
-            ? "widgets.overview.report_today"
-            : result_period === "week"
-              ? "widgets.overview.report_last7days"
-              : "widgets.overview.report_last30days",
-        )
-      }}
-    </p>
-    <div class="b-product-feedback-modern__metrics">
-      <div v-for="item in types" :key="item.key">
-        <strong>{{
-          numeralFormat(selected_period_data?.[item.key] ?? 0, "0,0")
-        }}</strong>
-        <p>{{ $t(item.name) }}</p>
-        <span v-if="result_period !== 'month'"
-          ><up-down-icon :value="upDownState(item.key)" />{{
-            numeralFormat(upDownState(item.key), "0,0")
-          }}
+        <!-- Day/Week/Month compares the latest days, independent of the selected dates. -->
+        <p class="b-product-feedback-modern__compare">
           {{
-            $t("global.commons.from_previous_n_days", {
-              days: result_period === "day" ? 1 : 7,
-            })
-          }}</span
-        >
-      </div>
+            $t(
+              `b_product_dashboard.overview.compare_${result_period}`,
+              comparison(item.key),
+            )
+          }}
+        </p>
+      </section>
     </div>
   </section>
   <section
@@ -640,7 +618,21 @@ export default {
       return this.timeSeries.lastMonthData();
     },
   },
+  created() {
+    if (this.productDashboard) this.result_period = "week";
+  },
   methods: {
+    comparison(key) {
+      const read = (row) => this.numeralFormat(row?.[key] ?? 0, "0,0");
+      return this.result_period === "day"
+        ? { current: read(this.todayData), previous: read(this.yesterdayData) }
+        : this.result_period === "week"
+          ? {
+              current: read(this.lastWeekData),
+              previous: read(this.previousWeekData),
+            }
+          : { current: read(this.lastMonthData) };
+    },
     upDownState(key) {
       if (this.result_period === "day") {
         return (
@@ -667,10 +659,16 @@ export default {
 
 <style lang="scss" scoped>
 .b-product-feedback-modern {
+  container: product-engagement / inline-size;
   &__histories {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-    gap: 18px 24px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 16px;
+  }
+  @container product-engagement (max-width: 400px) {
+    &__histories {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   &__histories > section {
     min-width: 0;
@@ -691,19 +689,13 @@ export default {
   &__histories :deep(small) {
     font-size: 11px;
   }
-  &__summary {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    margin-block: 20px 8px;
-  }
-  &__summary h3 {
-    font-size: 14px;
-    line-height: 22px;
-    font-weight: 500;
-    margin: 0;
+  // Wraps rather than truncates: both numbers stay readable in narrow tiles.
+  &__compare {
+    margin: 4px 0 0;
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
   }
   &__period {
     flex-wrap: wrap;
@@ -714,10 +706,13 @@ export default {
     gap: 4px;
     background: var(--sd-modern-inset);
   }
+  // The toggle's default elevated variant would raise every option; only the selected one is raised.
   &__period :deep(.v-btn) {
     min-height: 30px;
     padding: 6px 10px;
     border-radius: 6px !important;
+    background: transparent;
+    box-shadow: none;
     font-size: 11px;
     font-weight: 500;
     letter-spacing: 0;
@@ -729,32 +724,10 @@ export default {
   &__period :deep(.v-btn__overlay) {
     opacity: 0;
   }
-  &__metrics {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px 8px;
-    text-align: center;
-    margin-block-start: 12px;
-  }
-  &__metrics strong {
-    font-size: 18px;
-    font-weight: 400;
-    line-height: 26px;
-  }
-  &__metrics p,
-  &__metrics > div > span {
-    font-size: 11px;
-    line-height: 18px;
-    color: var(--sd-modern-muted);
-    margin: 0;
-  }
   @media (max-width: 600px), (pointer: coarse) {
     &__period :deep(.v-btn) {
       min-height: 44px;
       min-width: 44px;
-    }
-    &__metrics {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 }

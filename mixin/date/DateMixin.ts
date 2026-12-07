@@ -56,6 +56,31 @@ const DateMixin = {
     },
 
     /**
+     * Returns a short localized date such as "Dec 9"; the year is added when it is not this year.
+     * @param {string | number | Date | null} datetimeStr - The date to format.
+     * @returns {string} The formatted date string.
+     */
+    getLocalDateStringSmall: function getLocalDateStringSmall(
+      datetimeStr: string | number | Date | null,
+    ) {
+      if (!datetimeStr) return "";
+      try {
+        const date = new Date(datetimeStr);
+        return Intl.DateTimeFormat(window.$language?.full_locale, {
+          calendar: window.$language?.calendar.calendar,
+          day: "numeric",
+          month: "short",
+          year:
+            date.getFullYear() === new Date().getFullYear()
+              ? undefined
+              : "numeric",
+        } as Intl.DateTimeFormatOptions).format(date);
+      } catch (e) {
+        console.error(datetimeStr, e);
+      }
+    },
+
+    /**
      * Returns a localized, formatted date string.
      * @param {string | null} datetimeStr - The datetime string to format.
      * @returns {string} The formatted date string.

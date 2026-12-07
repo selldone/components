@@ -427,7 +427,7 @@ test("both presentations retain capture/card, basket previews, five stages and a
   const row = {
     id: 23, status: "Payed", delivery_state: "PreparingOrder", currency: "USD", price: 748.55, delivery_price: 0, discount: 15,
     items: [{ product_id: 9 }, { product_id: 9 }, { product_id: 10 }],
-    payment: { status: "RequireCapture", card: { brand: "visa", country: "US", card_no: "****4242" } },
+    payment: { status: "RequireCapture", risk: 15, card: { brand: "visa", country: "US", card_no: "****4242" } },
     customer: { name: "Sample Customer" }, receiver_info: { country: "CA", state: "Alberta", city: "Edmonton" },
     withdraw: true, withdraw_at: "2026-10-01", created_at: "2026-10-01", updated_at: "2026-10-01", basket_item_returns: [{ id: 1 }], connect_orders: [{ id: 2 }],
   };
@@ -440,11 +440,21 @@ test("both presentations retain capture/card, basket previews, five stages and a
     assert.equal(stepper.state, row.delivery_state);
     assert.deepEqual(Object.keys(stepper.states), ["CheckQueue", "OrderConfirm", "PreparingOrder", "SentOrder", "ToCustomer"]);
     assert.equal(stepper['modern-tooltips'], modern);
+    assert.equal(stepper['open-tooltip-on-click'], false);
     assert.deepEqual(Object.values(stepper.states).map(state => state.code), Object.values(Basket.PhysicalOrderStates).map(state => state.code));
     if (modern) assert.deepEqual(Object.values(stepper.states).map(state => state.icon), ['shopping_basket', 'check_circle', 'inventory_2', 'local_shipping', 'done_all']);
     assert.deepEqual(plain(calls.find((call) => call.name === "ProductsDenseImagesCircles").attrs.ids), ["9", "10"]);
     assert.deepEqual(plain(calls.find((call) => call.name === "SOrderStatusesSelect").attrs.modelValue), ["Payed", "COD"]);
     if (modern) {
+      const table = calls.find(call => call.name === 'v-data-table-server');
+      const payment = table.content.find(node => node.props?.class === 'b-process-center-list__payment');
+      const paymentHelp = payment.children.find(node => node.props?.['content-class'] === 'sd-modern-tooltip text-start');
+      assert.equal(payment.props.tabindex, 0);
+      assert.equal(payment.props.onClick, undefined);
+      assert.equal(paymentHelp.props['open-on-focus'], true);
+      assert.equal(paymentHelp.props['open-on-click'], false);
+      payment.props.onKeydown({ key: 'Enter' });
+      assert.deepEqual(plain(navigations.at(-1)), { name: 'BPageOrderPhysicalDashboard', params: { shop_id: 7, basket_id: 23 } });
       assert.match(html, /admin_shop\.orders\.physical\.modern\.withdrawal\.badge/);
       assert.match(html, /admin_shop\.orders\.physical\.modern\.withdrawal\.title/);
       assert.match(html, /admin_shop\.orders\.physical\.modern\.withdrawal\.requested_at/);
@@ -560,6 +570,7 @@ test("modern order types render their own stages and columns without changing ca
       assert.equal(stepper["modern-tooltip-prefix"], prefix === "physical" ? "admin_shop.orders.physical.modern.stages" : `admin_shop.orders.modern.${prefix}.stages`);
       assert.notEqual(stepper.states, states);
       assert.equal(stepper["modern-final-tooltip"], !!props.isDropShipping);
+      assert.equal(stepper["open-tooltip-on-click"], false);
       if (props.type === ProductType.FILE) assert.deepEqual(Object.values(stepper.states).map(state => state.icon), ["link", "cloud_download"]);
       assert.deepEqual(plain(states), canonical[index]);
     } else {
@@ -690,6 +701,9 @@ test("Avocado retains custom title, message, raw item images and fulfillment pro
   assert.deepEqual(plain(images.ids), ["test/first.webp", "test/second.webp"]);
   assert.equal(images["raw-images-path"], "");
   assert.equal(calls.find(call => call.name === "v-progress-linear").attrs["model-value"], 65);
+  const progressHelp = calls.find(call => call.name === "v-tooltip" && call.attrs.activator === "parent" && call.attrs["open-on-click"] === false);
+  assert.ok(progressHelp);
+  assert.equal(progressHelp.attrs["open-on-focus"], true);
 });
 
 test("service Reserved orders remain selected for review and display waiting review before a price", async () => {
@@ -1107,13 +1121,16 @@ test('focused POS Orders preserves native filters, routing, money and request st
         assert.ok(html.includes(Basket.Status[status].title));
         assert.ok(html.includes(`sd-modern-status__dot--${dot}`));
         assert.equal(calls.some(call => call.name === 'SOrderStatusView'), false);
-        if (status === 'COD') assert.match(html, /cash_register\.orders\.cod_help/);
-        if (status === 'COD' || status === 'Payed') {
+        if (status === 'COD') {
+          assert.match(html, /cash_register\.orders\.cod_help/);
           const cell = calls.find(call => call.name === 'v-data-table-server').content.find(node => node.props?.class === 'b-process-center-list__payment');
           const label = cell.children.find(node => node.props?.class?.includes('b-process-center-list__marketplace-payment'));
-          let stopped = 0;
-          label.props.onClick({ stopPropagation: () => stopped++ });
-          assert.equal(stopped, status === 'COD' ? 1 : 0, 'COD help stays on the list; Paid keeps native row navigation');
+          const help = label.children.find(node => node.props?.activator === 'parent');
+          assert.equal(label.props.tabindex, 0);
+          assert.equal(label.props.onClick, undefined);
+          assert.equal(help.props['open-on-click'], false);
+          cell.props.onKeydown({ key: 'Enter' });
+          assert.deepEqual(plain(navigations.at(-1)), { name: 'BPageOrderPosDashboard', params: { shop_id: 7, basket_id: 438 }, query: { pos_return: 'register' } });
         }
       }
       for (const details of [{ status: 'Unknown' }, { payment: { status: 'RequireCapture' } }, { payment: { card: { brand: 'visa', card_no: '****4242', country: 'US' } } }, { gateway_processing: true }]) {

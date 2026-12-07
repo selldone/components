@@ -30,6 +30,7 @@
         :title="$t('process_center.modern.service_progress_title')"
       >
         <template #icon><b-order-processing-icon name="checklist" class="--icon" /></template>
+        <template #append-title><b-order-step-status :status="stepStatus" /></template>
         <template #append-actions>
           <span class="b-order-service-tasks-modern__stage">{{
             $t(progress_stage_key)
@@ -146,6 +147,7 @@
 
 <script lang="ts">
 import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
+import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 import ServiceBillingItem from "../../../../storefront/order/billing/ServiceBillingItem.vue";
@@ -154,7 +156,7 @@ import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHead
 
 export default {
   name: "BOrderDashboardServiceTasks",
-  components: { BOrderProcessingIcon, ServiceBillingItem, UWidgetHeader },
+  components: { BOrderProcessingIcon, BOrderStepStatus, ServiceBillingItem, UWidgetHeader },
   props: {
     modern: { type: Boolean, default: false },
     shop: {
@@ -177,6 +179,11 @@ export default {
   },
 
   computed: {
+    stepStatus() {
+      if (this.basket.reject || !this.is_active) return null;
+      if (this.basket.delivery_state === Basket.ServiceOrderStates.ToCustomer.code) return "complete";
+      return this.current_action_enabled && this.writeShopAccess?.("ORDERS") ? "active" : null;
+    },
     current_action_enabled() {
       return (
         this.is_active &&

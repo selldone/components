@@ -24,7 +24,7 @@
     <td class="py-1">
       <img :src="getShopImagePath(transaction.logo)" class="mx-2" height="24" />
       {{ transaction.name }}
-      <b class="ms-2 small">({{ $t("global.commons.payment_not_settled") }})</b>
+      <b v-if="!modern" class="ms-2 small">({{ $t("global.commons.payment_not_settled") }})</b>
       <i
         v-if="transaction.status === 'Processing'"
         class="fa fa-spinner fa-spin fa-fw mx-2"
@@ -117,6 +117,7 @@
       {{ $t("global.commons.last_status") }}: {{ transaction.status }}
     </td>
     <td :class="modern ? 'text-start' : 'text-center'">
+      <small v-if="modern" class="me-2">{{ $t("global.commons.payment_not_settled") }}</small>
       <v-btn
         v-if="!readonly && transaction.unique_id"
         :loading="busyCheck"
@@ -138,6 +139,14 @@
           :src="getShopImagePath(transaction.logo)"
           class="mx-1"
           height="20"
+        />
+        <v-tooltip
+          v-if="modern"
+          :text="transaction.dir || transaction.cod
+            ? $t('process_center.modern.payment_recorded_status_help')
+            : $t('process_center.modern.payment_check_help', { gateway: transaction.name })"
+          activator="parent" location="top" open-on-focus :persistent="false"
+          content-class="sd-modern-tooltip text-start"
         />
       </v-btn>
     </td>

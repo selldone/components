@@ -44,23 +44,26 @@
         </p>
       </b-product-overview-title>
       <v-btn
-        :to="{ name: 'BPageProductOrders' }"
+        :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_ProductOrdersPage' : 'BPageProductOrders' }"
         variant="text"
+        color="primary"
         class="sd-modern-button sd-modern-button--small"
         >{{ $t("global.commons.orders")
-        }}<v-icon size="16" class="ms-1">arrow_forward</v-icon></v-btn
+        }}<v-icon size="16" class="ms-1 flip-image-rtl">arrow_forward</v-icon></v-btn
       >
     </header>
-    <h2
-      :class="
-        modern ? 'b-product-orders-modern__value' : 'text-h3 font-weight-black'
-      "
-    >
-      {{ numeralFormat(totalPendingOrders, "0,0.[0] a") }}
-    </h2>
+    <div :class="{ 'b-product-orders-modern__total': modern }">
+      <h2
+        :class="
+          modern ? 'b-product-orders-modern__value' : 'text-h3 font-weight-black'
+        "
+      >
+        {{ numeralFormat(totalPendingOrders, "0,0.[0] a") }}
+      </h2>
 
-    <div class="my-2 small">
-      {{ $t("product_admin.dashboard.orders.physical_orders_title") }}
+      <div class="my-2 small">
+        {{ $t("product_admin.dashboard.orders.physical_orders_title") }}
+      </div>
     </div>
 
     <orders-que
@@ -71,10 +74,12 @@
     ></orders-que>
 
     <v-spacer></v-spacer>
+    <div :class="{ 'b-product-orders-modern__shipped': modern }">
     <component :is="modern ? 'button' : 'div'" :type="modern ? 'button' : undefined" class="my-2 small" :class="{ 'b-product-orders-modern__period': modern }" :aria-label="modern ? periodFulfillmentScope : undefined" @click="periodScopeOpen = true" @keydown.esc="periodScopeOpen = false">
       {{
         modern ? $t(isFile ? "b_product_dashboard.analytics.period_downloads" : "b_product_dashboard.analytics.period_shipments") + " · " + compactPeriod : periodFulfillmentScope
       }}
+      <b v-if="modern">{{ numeralFormat(timeSeries.totalOf("send"), "0,0") }}</b>
       <v-tooltip v-if="modern" v-model="periodScopeOpen" activator="parent" location="top" open-on-focus :open-on-click="false" content-class="sd-modern-tooltip text-start">{{ periodFulfillmentScope }}</v-tooltip>
     </component>
 
@@ -95,6 +100,7 @@
       start-zero-category-bug
       type="bar"
     ></time-series-inline-chart>
+    </div>
   </component>
 </template>
 
@@ -153,6 +159,10 @@ export default {
         end: this.getLocalDateString(this.timeSeries.endDate),
       });
     },
+    IS_VENDOR_PANEL() {
+      /*🟢 Vendor Panel 🟢*/
+      return !!this.$route.params.vendor_id && this.$route.matched.some((record) => record.meta.vendor);
+    },
     productType() {
       return ProductType[this.product.type];
     },
@@ -190,6 +200,32 @@ export default {
     font-size: 26px;
     font-weight: 500;
     line-height: 36px;
+  }
+  // Total beside its caption, then one row per stage, then the shipped strip.
+  &__total {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+    .small { margin: 0 !important; }
+  }
+  &__shipped {
+    margin-block-start: 10px;
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    .b-product-orders-modern__period {
+      display: flex;
+      width: 100%;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 0 0 6px !important;
+    }
+    b {
+      color: rgb(var(--v-theme-on-surface));
+      font-size: 14px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
   }
   .small {
     font-size: 12px;

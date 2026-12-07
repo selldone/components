@@ -13,85 +13,63 @@
   -->
 
 <template>
-  <div
+  <s-order-card
     v-bind="$attrs"
-    class="my-3 mx-0 mx-md-3 text-start"
-    :class="{ widget: last_chat }"
+    :title="$t('global.commons.messages')"
+    icon="chat_bubble_outline"
   >
-    <template v-if="last_chat">
-      <div class="d-flex align-center mb-3">
-        <v-avatar :size="32" class="avatar-gradient -thin -staff me-2">
-          <v-img
-            v-if="last_chat.user_id"
-            :src="getUserAvatar(last_chat.user_id)"
-          />
-          <v-icon v-else>account_circle</v-icon>
-        </v-avatar>
-        <div class="flex-grow-1">
-          <b>{{ last_chat.user_name }}</b>
-          <small class="d-block"
-            >{{ getFromNowString(last_chat.date) }} ●
-            {{ getLocalDateString(last_chat.date) }}</small
+    <!-- Latest message of the conversation -->
+    <div v-if="last_chat" class="s-order-chat">
+      <v-avatar :size="32" color="primary">
+        <v-img
+          v-if="last_chat.user_id"
+          :src="getUserAvatar(last_chat.user_id)"
+          alt=""
+        />
+        <v-icon v-else size="18">person</v-icon>
+      </v-avatar>
+      <div class="s-order-chat__text">
+        <p>
+          <strong>{{ last_chat.user_name }}</strong>
+          <span :title="getFromNowString(last_chat.date)" class="s-order-muted">
+            · {{ getLocalTimeStringSmall(last_chat.date) }}</span
           >
-        </div>
+        </p>
+        <p class="s-order-chat__body">{{ last_chat.body }}</p>
       </div>
-      <div class="typo-body my-2">
-        {{ last_chat.body }}
-      </div>
-    </template>
-
-    <div class="widget-buttons">
-      <v-btn color="primary" size="x-large" @click="dialog_chat = true">
-        <v-icon class="me-1">chat</v-icon>
-        {{
-          last_chat
-            ? $t("global.actions.continue_chat")
-            : $t("global.actions.add_message")
-        }}
-      </v-btn>
     </div>
-  </div>
+    <p v-else class="s-order-muted">{{ $t("order_page.chat.empty") }}</p>
+
+    <v-btn
+      block
+      class="s-order-btn s-order-chat__reply"
+      prepend-icon="chat_bubble_outline"
+      variant="outlined"
+      @click="dialog_chat = true"
+    >
+      {{
+        last_chat
+          ? $t("global.actions.continue_chat")
+          : $t("global.actions.add_message")
+      }}
+    </v-btn>
+  </s-order-card>
 
   <!-- ██████████████████████ Dialog > Chat ██████████████████████ -->
-  <v-dialog
-    v-model="dialog_chat"
-    fullscreen
-    scrollable
-    transition="dialog-bottom-transition"
-  >
-    <v-card class="text-start">
-      <v-card-title>
-        <v-avatar class="m-2" size="24">
-          <v-img :src="getShopImagePath($shop.icon, IMAGE_SIZE_SMALL)" />
-        </v-avatar>
-
-        {{ $t("global.commons.chat") }}
-      </v-card-title>
-      <v-card-text>
-        <s-order-chat-box :basket="basket"></s-order-chat-box>
-      </v-card-text>
-      <v-card-actions>
-        <div class="widget-buttons">
-          <v-btn variant="text" size="x-large" @click="dialog_chat = false">
-            <v-icon start>close</v-icon>
-            {{ $t("global.actions.close") }}
-          </v-btn>
-        </div>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <s-order-chat-box v-model="dialog_chat" :basket="basket"></s-order-chat-box>
 </template>
 
 <script lang="ts">
 import { defineComponent } from "vue";
 import SOrderChatBox from "@selldone/components-vue/storefront/order/chat/box/SOrderChatBox.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
+import SOrderCard from "../../card/SOrderCard.vue";
 
 export default defineComponent({
   name: "SOrderChatWidget",
   mixins: [DateMixin],
 
-  components: { SOrderChatBox },
+  components: { SOrderChatBox, SOrderCard },
   inject: ["$shop"],
 
   props: {
@@ -118,4 +96,26 @@ export default defineComponent({
 });
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped lang="scss">
+.s-order-chat {
+  display: flex;
+  gap: 10px;
+
+  &__text {
+    min-width: 0;
+  }
+  // A preview: the full conversation opens from the button.
+  &__body {
+    display: -webkit-box;
+    margin-block-start: 2px;
+    overflow: hidden;
+    white-space: pre-line;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+  &__reply {
+    margin-block-start: 14px;
+  }
+}
+</style>

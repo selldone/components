@@ -28,66 +28,41 @@
     </v-btn>
     <!-- █████████████████████ Dialog > Share █████████████████████ -->
 
-    <v-bottom-sheet
+    <s-order-dialog
       v-model="show_share"
-      content-class="rounded-t-xl"
-      max-width="98vw"
-      width="820"
+      :title="$t('share_order.action')"
+      icon="share"
     >
-      <v-card class="text-start" rounded="t-xl">
-        <v-card-title class="d-flex align-center">
-          <v-icon class="me-2">share</v-icon>
-          {{ $t("share_order.title") }}
-          <v-spacer></v-spacer>
-          <v-chip class="mx-2" color="green" size="small" variant="flat">
-            <v-icon start>lock_clock</v-icon>
-            {{ $t("global.commons.secure") }}
-          </v-chip>
-        </v-card-title>
+      <template #status>
+        <span class="s-order-status s-order-status--green">
+          {{ $t("global.commons.secure") }}
+        </span>
+      </template>
 
-        <v-card-text>
-          <p>
-            {{ $t("share_order.message") }}
-          </p>
+      <p>{{ $t("share_order.message") }}</p>
 
-          <u-loading-progress v-if="busy_share"></u-loading-progress>
+      <u-loading-progress v-if="busy_share"></u-loading-progress>
 
-          <u-smart-switch
-            v-model="share_address"
-            :false-title="$t('share_order.address_excluded')"
-            :true-title="$t('share_order.address_included')"
-            class="my-5"
-            false-icon="local_mall"
-            true-icon="local_mall place"
-            @change="showShareDialog"
-          >
-          </u-smart-switch>
+      <u-smart-switch
+        v-model="share_address"
+        :false-title="$t('share_order.address_excluded')"
+        :true-title="$t('share_order.address_included')"
+        class="my-4"
+        false-icon="local_mall"
+        true-icon="local_mall place"
+        @change="showShareDialog"
+      >
+      </u-smart-switch>
 
-          <u-text-copy-box
-            border
-            :value="wishlist_url"
-            class="my-5"
-            small-width-mode
-          ></u-text-copy-box>
+      <u-text-copy-box
+        border
+        :value="wishlist_url"
+        class="my-4"
+        small-width-mode
+      ></u-text-copy-box>
 
-          <v-list-subheader>
-            <v-icon class="me-1" color="green" size="small"
-              >check_circle
-            </v-icon>
-            {{ $t("share_order.valid_period") }}
-          </v-list-subheader>
-        </v-card-text>
-
-        <v-card-actions>
-          <div class="widget-buttons">
-            <v-btn size="x-large" variant="text" @click="show_share = false">
-              <v-icon start>close</v-icon>
-              {{ $t("global.actions.close") }}
-            </v-btn>
-          </div>
-        </v-card-actions>
-      </v-card>
-    </v-bottom-sheet>
+      <p class="s-order-muted">{{ $t("share_order.valid_period") }}</p>
+    </s-order-dialog>
   </div>
 </template>
 
@@ -96,6 +71,7 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 
 import UTextCopyBox from "../../../ui/text/copy-box/UTextCopyBox.vue";
 import USmartSwitch from "../../../ui/smart/switch/USmartSwitch.vue";
+import SOrderDialog from "../card/SOrderDialog.vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import { ShopURLs } from "@selldone/core-js/helper";
 
@@ -104,7 +80,7 @@ export default {
   name: "SShopShareOrderButton",
   mixins: [TemplateMixin ],
 
-  components: { USmartSwitch, UTextCopyBox },
+  components: { SOrderDialog, USmartSwitch, UTextCopyBox },
   inject: ["$shop"],
   props: {
     compact: Boolean,

@@ -13,131 +13,15 @@
   -->
 
 <template>
-  <div
-    :class="{
-      'border-warning': isRequireAction,
-      'border-danger': isCanceled,
-      'border-info': isProcessing,
-      'border-success': isSucceeded && !isTestPayment,
-      'border-lime': isCOD,
-      'border-purple': isSucceeded && isTestPayment,
-    }"
-    class="widget shadow my-3 mx-0 mx-md-3 border-top overflow-hidden pb-0"
+  <s-order-card
+    :title="$t('order_page.payment.title')"
+    class="s-order-pay"
+    icon="payment"
   >
-    <h2 class="d-flex align-center">
-      <v-icon class="me-1" color="#111">payment</v-icon>
-      {{ $t("order_page.payment.title") }}
+    <template #status>{{ order.currency }}</template>
 
-      <v-spacer></v-spacer>
-      <u-currency-icon :currency="order.currency" gradient></u-currency-icon>
-    </h2>
-
-    <v-list-subheader v-if="payment" class="px-0">
-      <v-icon
-        :color="payment.livemode ? 'green' : 'amber'"
-        class="me-1"
-        size="x-small"
-        >fa:fas fa-circle
-      </v-icon>
-      {{
-        payment.livemode ? $t("global.status.live") : $t("global.status.test")
-      }}
-    </v-list-subheader>
-
-    <!-- Step 1 : Check Payment -->
-    <div class="text-start">
-      <p>
-        <span :class="{ 'text-muted': !isPayed }" class="h3">
-          {{ FormatNumberCurrency(order.price, order.currency) }}
-          <span class="small">
-            {{ GetUserSelectedCurrencyName(order.currency) }}</span
-          >
-        </span>
-
-        <v-chip
-          v-if="isRequireAction"
-          class="mx-2"
-          color="warning"
-          size="small"
-          variant="flat"
-        >
-          <v-icon start> warning</v-icon>
-          {{ $t("global.transaction_status.RequireAction") }}
-        </v-chip>
-
-        <v-chip
-          v-if="isProcessing"
-          class="mx-2"
-          color="blue"
-          size="small"
-          variant="flat"
-        >
-          <v-icon start> loop</v-icon>
-          {{ $t("global.transaction_status.Processing") }}
-        </v-chip>
-
-        <v-chip
-          v-if="isCanceled"
-          class="mx-2"
-          color="red"
-          size="small"
-          variant="flat"
-        >
-          <v-icon start> close</v-icon>
-          {{ $t("global.transaction_status.Canceled") }}
-        </v-chip>
-
-        <v-chip
-          v-if="isSucceeded"
-          :color="isTestPayment ? '#9C27B0' : 'success'"
-          class="mx-2"
-          size="small"
-          variant="flat"
-        >
-          <v-icon start> check</v-icon>
-          {{ $t("global.transaction_status.Succeeded") }}
-
-          <b v-if="isTestPayment" class="ms-1"
-            >● {{ $t("global.status.test") }}</b
-          >
-        </v-chip>
-
-        <v-chip
-          v-if="order.subscription_id"
-          class="mx-2"
-          color="#C2185B"
-          size="small"
-          variant="flat"
-        >
-          <v-icon start> shopping_bag</v-icon>
-
-          By Subscription
-        </v-chip>
-      </p>
-    </div>
-
-    <div
-      :class="{
-        'mx-n5': $vuetify.display.smAndDown,
-        'rounded-xl mb-4 border': !$vuetify.display.smAndDown,
-      }"
-      class="mt-5 overflow-hidden"
-    >
-      <v-table style="border-radius: unset">
-        <template v-slot:default>
-          <thead>
-            <tr>
-              <th class="text-start min-width-200">
-                {{ $t("order_page.payment.table.title") }}
-              </th>
-              <th class="text-left min-width-150">
-                {{ $t("order_page.payment.table.amount") }}
-              </th>
-              <th class="text-start min-width-300">
-                {{ $t("order_page.payment.table.description") }}
-              </th>
-            </tr>
-          </thead>
+    <!-- Price breakdown: label, amount and an optional note under them -->
+    <v-table class="s-order-pay__table">
           <tbody>
             <!------------ Total price ------------>
 
@@ -237,6 +121,12 @@
                   width="24"
                 />
                 {{ $t("order_page.payment.discount_code") }}
+                <span
+                  v-if="order.discount_order.discount_code?.title"
+                  :title="order.discount_order.discount_code.description"
+                >
+                  · {{ order.discount_order.discount_code.title }}
+                </span>
               </td>
               <td class="text-left">
                 <u-price
@@ -244,14 +134,6 @@
                   :currency="order.discount_order.currency"
                   not-show-zero
                 ></u-price>
-              </td>
-              <td v-if="order.discount_order.discount_code">
-                <p class="my-1">
-                  {{ order.discount_order.discount_code.title }}
-                </p>
-                <p class="text-muted m-0 limited-text-300px">
-                  {{ order.discount_order.discount_code.description }}
-                </p>
               </td>
             </tr>
 
@@ -265,6 +147,12 @@
                   width="24"
                 />
                 {{ $t("global.commons.coupon") }}
+                <span
+                  v-if="order.coupon_order.coupon?.title"
+                  :title="order.coupon_order.coupon.description"
+                >
+                  · {{ order.coupon_order.coupon.title }}
+                </span>
               </td>
               <td class="text-left">
                 <u-price
@@ -273,13 +161,6 @@
                   not-show-zero
                 ></u-price>
               </td>
-              <td v-if="order.coupon_order.coupon">
-                <p class="my-1">{{ order.coupon_order.coupon.title }}</p>
-                <p class="text-muted m-0 limited-text-300px">
-                  {{ order.coupon_order.coupon.description }}
-                </p>
-              </td>
-              <td v-else></td>
             </tr>
 
             <!------------ Customer Club ------------>
@@ -293,6 +174,9 @@
                 />
 
                 {{ $t("global.commons.customer_club") }}
+                <span :title="order.club_order.club.description">
+                  · {{ $t(club.name) }}
+                </span>
               </td>
               <td class="text-left">
                 <u-price
@@ -300,14 +184,6 @@
                   :currency="order.club_order.currency"
                   not-show-zero
                 ></u-price>
-              </td>
-              <td>
-                <p class="my-1">
-                  {{ $t(club.name) }}
-                </p>
-                <p class="text-muted m-0 limited-text-300px">
-                  {{ order.club_order.club.description }}
-                </p>
               </td>
             </tr>
 
@@ -419,6 +295,21 @@
             >
             </s-order-payment-row-wallet>
 
+            <!------------ Subtotal: shown when tax is added on top of it ------------>
+
+            <tr v-if="order.tax && !order.tax_included" class="text-start">
+              <td>
+                {{ $t("order_page.payment.total_order_price_before_tax") }}
+              </td>
+              <td class="text-left">
+                <u-price
+                  :amount="order.price"
+                  :currency="order.currency"
+                ></u-price>
+              </td>
+              <td></td>
+            </tr>
+
             <!------------ Tax ------------>
 
             <tr v-if="order.tax" class="text-start">
@@ -465,6 +356,74 @@
               <td></td>
             </tr>
 
+          </tbody>
+    </v-table>
+
+    <div class="s-order-part s-order-pay__sum">
+      <strong>{{ $t("order_page.payment.total") }}</strong>
+      <u-price
+        :amount="final_price"
+        :currency="order.currency"
+        class="s-order-pay__total"
+      ></u-price>
+    </div>
+
+    <!-- Payment state and records: gift cards, bills, pending and settled payments -->
+    <div class="s-order-inset s-order-pay__inset">
+    <div class="s-order-pay__state">
+      <span v-if="isRequireAction" class="s-order-status s-order-status--amber">
+        {{ $t("order_page.payment.payment_waiting") }}
+      </span>
+      <span v-if="isProcessing" class="s-order-status s-order-status--theme">
+        {{ $t("global.transaction_status.Processing") }}
+      </span>
+      <span v-if="isCanceled" class="s-order-status s-order-status--red">
+        {{ $t("global.transaction_status.Canceled") }}
+      </span>
+      <span v-if="isSucceeded" class="s-order-status s-order-status--green">
+        {{ $t("order_page.payment.payment_completed") }}
+      </span>
+      <span v-if="isTestPayment" class="s-order-muted">
+        {{ $t("global.status.test") }}
+      </span>
+      <span v-if="order.subscription_id" class="s-order-muted">
+        {{ $t("order_page.payment.by_subscription") }}
+      </span>
+      <time v-if="paid_at" class="s-order-muted s-order-pay__when">
+        {{ getLocalTimeStringSmall(paid_at) }}
+      </time>
+    </div>
+
+    <dl v-if="paid_differs" class="s-order-rows">
+      <dt>
+        {{ $t("order_page.payment.buyer_payment") }}
+        <span v-if="order.tax">+ {{ $t("global.commons.tax") }}</span>
+      </dt>
+      <dd>
+        <u-price :amount="total_payed" :currency="order.currency"></u-price>
+      </dd>
+    </dl>
+
+    <!-- Advance and cash split, until both payments are listed below as records -->
+    <dl v-if="cod_deposit && !(advance_payment && payment)" class="s-order-rows">
+      <dt>
+        {{ $t(isOrderCanceled ? "global.payment_form.cod_advance.advance"
+          : cod_deposit.paid ? "global.payment_form.cod_advance.paid"
+          : "global.payment_form.cod_advance.online_now") }}
+      </dt>
+      <dd><u-price :amount="cod_deposit.amount" :currency="cod_deposit.currency" /></dd>
+      <template v-if="!isOrderCanceled">
+        <dt>{{ $t(isPayed ? "global.payment_form.cod_advance.paid_at_delivery"
+          : "global.payment_form.cod_advance.at_delivery") }}</dt>
+        <dd><u-price :amount="cod_deposit.remaining" :currency="cod_deposit.currency" /></dd>
+      </template>
+    </dl>
+    <p v-if="cod_deposit && !cod_deposit.paid && !isOrderCanceled" class="s-order-muted" role="status">
+      {{ $t("global.payment_form.cod_advance.pending") }}
+    </p>
+
+    <v-table class="s-order-pay__table s-order-pay__records">
+          <tbody>
             <!------------ Gift cards ------------>
             <s-shop-row-customer-payment-gift-card
               v-for="giftcard in order.gift_cards"
@@ -476,45 +435,43 @@
             <!------------ Bills (For service or subscriptions) ------------>
 
             <template v-for="(bill, index) in bills" :key="'bl-' + index">
+              <!-- One bill: its state, date and amount; a paid bill opens its payment records -->
               <tr
-                :class="{
-                  'border-start-blue': bill.status === BillStatus.PENDING.code,
-                  'border-start-green no-border-bottom-tr':
-                    bill.status === BillStatus.PAYED.code,
-                  'border-start-red': bill.status === BillStatus.CANCELED.code,
-                  'row-hover': bill.payment || bill.gift_cards?.length,
-                }"
+                :class="{ pp: bill.payment || bill.gift_cards?.length }"
+                class="s-order-pay__bill"
                 @click="
                   expanded_bill = expanded_bill === bill.id ? null : bill.id
                 "
               >
                 <td>
-                  <div class="text-start py-1 d-flex align-center">
-                    <v-icon class="mx-2" color="black">receipt_long</v-icon>
-
-                    <div class="flex-grow-1">
-                      <b>{{ $t("global.commons.bill") }} {{ bill.id }}</b>
-                      <small
-                        v-if="bill.payment?.payment_at"
-                        :title="$t('global.commons.payment_date')"
-                        class="d-block"
-                      >
-                        {{ getFromNowString(bill.payment.payment_at) }} ●
-                        {{ getLocalTimeStringSmall(bill.payment.payment_at) }}
-                      </small>
-                      <small v-else class="d-block">Not paid yet!</small>
-                    </div>
-
-                    <i
-                      v-if="bill.status === BillStatus.PENDING.code"
-                      class="fas fa-spinner fa-spin m-1 text-blue"
-                    ></i>
-                    <img
-                      v-else-if="bill.payment?.gateway?.logo"
-                      :src="getShopImagePath(bill.payment?.gateway?.logo)"
-                      height="20"
-                    />
-                  </div>
+                  <span
+                    :class="`s-order-status--${
+                      bill.status === BillStatus.PAYED.code
+                        ? 'green'
+                        : bill.status === BillStatus.CANCELED.code
+                          ? 'red'
+                          : 'amber'
+                    }`"
+                    class="s-order-status"
+                  >
+                    {{ $t("global.commons.bill") }} {{ bill.id }}
+                  </span>
+                  <v-icon
+                    v-if="bill.gift_cards?.length || bill.payment"
+                    :class="{ 'rotate-180': expanded_bill === bill.id }"
+                    size="16"
+                    >expand_more
+                  </v-icon>
+                  <small
+                    v-if="bill.payment?.payment_at"
+                    :title="$t('global.commons.payment_date')"
+                    class="d-block"
+                  >
+                    {{ getLocalTimeStringSmall(bill.payment.payment_at) }}
+                  </small>
+                  <small v-else class="d-block">
+                    {{ $t("order_page.payment.not_paid_yet") }}
+                  </small>
                 </td>
                 <td class="text-left">
                   <u-price
@@ -523,71 +480,37 @@
                   ></u-price>
                 </td>
 
-                <td class="text-start">
-                  <div
-                    v-if="
-                      bill.payment?.status ===
-                      TransactionStatus.RequireCapture.code
-                    "
-                    class="small"
+                <td
+                  v-if="
+                    bill.payment?.status ===
+                    TransactionStatus.RequireCapture.code
+                  "
+                >
+                  {{
+                    $t(
+                      "order_page.payment.payment_is_in_require_capture_message",
+                    )
+                  }}
+                </td>
+                <td
+                  v-else-if="
+                    !isSubscription /*Manual payment not supported for subscription!*/ &&
+                    bill.status === BillStatus.PENDING.code
+                  "
+                >
+                  <v-btn
+                    v-if="current_bill_waiting === bill"
+                    block
+                    class="s-order-btn"
+                    color="primary"
+                    variant="flat"
+                    @click.stop="goToPaymentBill(bill)"
                   >
-                    <v-icon class="me-1" size="small">check</v-icon>
-                    {{
-                      $t(
-                        "order_page.payment.payment_is_in_require_capture_message",
-                      )
-                    }}
-                  </div>
-                  <div
-                    v-else-if="
-                      !isSubscription /*Manual payment not supported for subscription!*/ &&
-                      bill.status === BillStatus.PENDING.code
-                    "
-                    class="widget-buttons my-1"
-                  >
-                    <v-btn
-                      v-if="current_bill_waiting === bill"
-                      :disabled="current_bill_waiting !== bill"
-                      :size="
-                        current_bill_waiting === bill ? 'x-large' : undefined
-                      "
-                      :variant="
-                        current_bill_waiting !== bill ? 'elevated' : undefined
-                      "
-                      color="success"
-                      @click.stop="goToPaymentBill(bill)"
-                    >
-                      <v-icon
-                        v-if="current_bill_waiting === bill"
-                        class="me-2 blink-me"
-                        size="small"
-                        >lens
-                      </v-icon>
-
-                      {{ $t("global.actions.pay_now") }}
-                    </v-btn>
-                    <small v-else>
-                      {{
-                        $t("order_page.payment.settle_the_earlier_bill_first")
-                      }}</small
-                    >
-                  </div>
-
-                  <div v-if="bill.payment?.card" class="d-inline-block">
-                    <u-payment-card
-                      :card="bill.payment.card"
-                      :currency="bill.payment.currency"
-                      :method="bill.payment.method"
-                      horizontal
-                    ></u-payment-card>
-                  </div>
-
-                  <v-icon
-                    v-if="bill.gift_cards?.length || bill.payment"
-                    :class="{ 'rotate-180': expanded_bill !== bill.id }"
-                    class="float-end"
-                    >expand_more
-                  </v-icon>
+                    {{ $t("global.actions.pay_now") }}
+                  </v-btn>
+                  <template v-else>
+                    {{ $t("order_page.payment.settle_the_earlier_bill_first") }}
+                  </template>
                 </td>
               </tr>
 
@@ -626,75 +549,49 @@
             <!------------ Payment ------------>
 
             <s-shop-row-customer-payment-record
+              v-if="advance_payment"
+              :payment="advance_payment"
+              :payment-label="$t('global.payment_form.cod_advance.advance')"
+              dated
+            />
+            <s-shop-row-customer-payment-record
               v-if="payment"
               :is-subscribed="isSubscription && order.status === 'Payed'"
               :is-unsubscribed="isSubscription && order.status === 'Canceled'"
               :payment="payment"
-              class="border-top-medium"
+              :payment-label="cod_deposit ? $t('global.payment_form.cod_advance.paid_at_delivery') : undefined"
+              :dated="!paid_at"
             >
             </s-shop-row-customer-payment-record>
 
             <!------------ Cashback ------------>
             <s-order-payment-row-cashback :order="order">
             </s-order-payment-row-cashback>
-          </tbody></template>
-      </v-table>
-
-      <v-row
-        v-if="has_subscription_portal"
-        class="border-top bg-light"
-        no-gutters
-      >
-        <v-col
-          :class="{ disabled: busy_portal }"
-          class="p-2 row-hover pp"
-          cols="12"
-          @click="createMyPortalUrl()"
-        >
-          <v-btn
-            :loading="busy_portal"
-            class="float-end"
-            icon
-            variant="text"
-            color="#1976D2"
-          >
-            <v-icon>open_in_new</v-icon>
-          </v-btn>
-
-          <b class="d-block">
-            <v-icon v-if="cache_portal" class="me-1 zoomIn" color="green"
-              >check_circle
-            </v-icon>
-            <v-icon v-else class="me-1" color="#333">credit_card</v-icon>
-            Subscription Portal</b
-          >
-          <small
-            >Billing history / Current plans / Update card and payment methods
-          </small>
-        </v-col>
-      </v-row>
-      <v-row class="border-top bg-light" no-gutters>
-        <v-col class="p-2" cols="12" sm="6">
-          <p class="font-weight-bold text-muted small my-1">
-            {{ $t("order_page.payment.total_order_price_before_tax") }}
-          </p>
-
-          <u-price :amount="order.price" :currency="order.currency"></u-price>
-        </v-col>
-
-        <v-col v-if="isPayed" class="p-2" cols="12" sm="6">
-          <p class="font-weight-bold text-muted small my-1">
-            {{ $t("order_page.payment.buyer_payment") }}
-            <span v-if="order.tax">+ {{ $t("global.commons.tax") }}</span>
-          </p>
-
-          <u-price :amount="total_payed" :currency="order.currency"></u-price>
-        </v-col>
-      </v-row>
+          </tbody>
+    </v-table>
     </div>
-  </div>
+
+    <!-- Subscription portal of the payment provider: billing history, plans and saved cards -->
+    <div v-if="has_subscription_portal" class="s-order-pay__portal">
+      <v-btn
+        :loading="busy_portal"
+        :prepend-icon="cache_portal ? 'check_circle' : 'credit_card'"
+        append-icon="open_in_new"
+        class="s-order-btn"
+        color="primary"
+        variant="text"
+        @click="createMyPortalUrl()"
+      >
+        {{ $t("order_page.payment.portal") }}
+      </v-btn>
+      <p class="s-order-muted">{{ $t("order_page.payment.portal_note") }}</p>
+    </div>
+
+    <!-- Order documents and other actions of the page that shows this card -->
+    <slot name="actions" />
+  </s-order-card>
   <s-shop-customer-order-withdraw
-    v-if="order"
+    v-if="order && withdraw"
     :order="order"
     :payment="payment"
     @request:refresh="$emit('request:refresh')"
@@ -711,7 +608,6 @@ import SShopRowCustomerPaymentGiftCard from "../../../storefront/order/payment/r
 import SShopRowCustomerPaymentRecord from "../../../storefront/order/payment/rows/SShopRowCustomerPaymentRecord.vue";
 import SShopRowCustomerPendingPayment from "../../../storefront/order/payment/rows/SShopRowCustomerPendingPayment.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
-import UCurrencyIcon from "../../../ui/currency/icon/UCurrencyIcon.vue";
 import UPaymentCard from "../../../ui/payment/card/UPaymentCard.vue";
 import { URLHelper } from "@selldone/core-js/helper/url/URLHelper";
 import { TransactionStatus } from "@selldone/core-js/enums/payment/TransactionStatus";
@@ -724,16 +620,17 @@ import ClubMixin from "@selldone/components-vue/mixin/club/ClubMixin.ts";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
 
 import SShopCustomerOrderWithdraw from "./withdraw/SShopCustomerOrderWithdraw.vue";
+import SOrderCard from "../card/SOrderCard.vue";
 export default {
   name: "SShopCustomerOrderPaymentWidget",
   mixins: [DateMixin, CoreMixin, ClubMixin, CurrencyMixin],
 
   components: {
+    SOrderCard,
     SShopCustomerOrderWithdraw,
     SOrderPaymentRowCashback,
     SOrderPaymentRowWallet,
     UPaymentCard,
-    UCurrencyIcon,
     SShopRowCustomerPendingPayment,
     SShopRowCustomerPaymentRecord,
     SShopRowCustomerPaymentGiftCard,
@@ -744,7 +641,13 @@ export default {
       require: true,
       type: Object,
     },
+    /** The page shows the withdrawal block itself when this is off. */
+    withdraw: {
+      default: true,
+      type: Boolean,
+    },
   },
+  emits: ["request:refresh"],
 
   data: function () {
     return {
@@ -788,7 +691,25 @@ export default {
       return this.order.type === ProductType.SUBSCRIPTION.code;
     },
     transactions_pending() {
-      return this.order.transactions_pending;
+      const transactions = this.order.transactions_pending ?? [];
+      if (!this.cod_deposit) return transactions;
+      if (this.isOrderCanceled) return [];
+
+      // The advance can be paid while the order still awaits collection of the cash balance.
+      return transactions.filter((transaction) => Boolean(transaction.cod) === this.cod_deposit.paid);
+    },
+
+    cod_deposit() {
+      return this.order.cod_deposit;
+    },
+
+    advance_payment() {
+      const advance = this.order.cod_advance_payment;
+      return this.cod_deposit?.paid && advance?.payment_at ? advance : null;
+    },
+
+    isOrderCanceled() {
+      return this.order.status === Basket.Status.Canceled.code;
     },
 
     payment() {
@@ -819,8 +740,8 @@ export default {
     },
     isCanceled() {
       return (
-        !this.isPayed &&
-        this.transactions_pending.some((item) => item.status === "Canceled")
+        this.isOrderCanceled ||
+        (!this.isPayed && this.transactions_pending.some((item) => item.status === "Canceled"))
       );
     },
     isSucceeded() {
@@ -891,6 +812,29 @@ export default {
       return PriceHelper.FixPrecisionForCurrency(out, this.order.currency);
     },
 
+    /** What the order comes to: its price plus the tax that is not already inside it. */
+    final_price() {
+      return (
+        this.order.price +
+        (this.order.tax_included ? 0 : this.order.tax || 0) +
+        (this.order.tax_shipping || 0)
+      );
+    },
+
+    /** Date of the paid line: the one payment of a settled order without bills or an advance. */
+    paid_at() {
+      return this.isPayed && !this.advance_payment && !this.bills?.length
+        ? this.payment?.payment_at
+        : null;
+    },
+
+    /** The paid amount is listed only when it is not the order total. */
+    paid_differs() {
+      const fix = (amount) =>
+        PriceHelper.FixPrecisionForCurrency(amount, this.order.currency);
+      return this.isPayed && fix(this.total_payed) !== fix(this.final_price);
+    },
+
     total_payed() {
       let out = 0;
 
@@ -903,12 +847,12 @@ export default {
       // Normal payment:
       else {
         if (this.payment) out += this.payment.amount;
+        if (this.cod_deposit?.paid) out += this.cod_deposit.amount;
       }
 
-      if (this.gift_cards)
-        this.gift_cards.forEach((item) => {
-          out += item.amount;
-        });
+      this.order.gift_cards?.forEach((item) => {
+        out += item.amount;
+      });
 
       return out;
     },
@@ -983,4 +927,148 @@ export default {
 };
 </script>
 
-<style scoped></style>
+<style lang="scss" scoped>
+.s-order-pay {
+  &__sum {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-block-start: 14px;
+    padding-block-start: 14px;
+
+    strong {
+      font-size: 15px;
+    }
+  }
+  &__sum &__total {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+
+    &:lang(en) {
+      letter-spacing: -0.01em;
+    }
+  }
+  &__inset {
+    display: grid;
+    gap: 8px;
+    margin-block-start: 16px;
+
+    &:not(:has(.s-order-status, .s-order-muted, dt, tr)) {
+      display: none;
+    }
+  }
+  &__state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+
+    &:empty {
+      display: none;
+    }
+  }
+  &__when {
+    margin-inline-start: auto;
+  }
+  &__portal {
+    margin-block-start: 8px;
+
+    .v-btn {
+      margin-inline-start: -10px;
+    }
+  }
+
+  // Each table row becomes: label and amount on one line, the note under them.
+  &__table {
+    background-color: transparent;
+    color: inherit;
+
+    :deep(table),
+    :deep(tbody) {
+      display: block;
+    }
+    :deep(tbody > tr) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 2px 16px;
+      padding-block: 4px;
+    }
+    :deep(tbody > tr > td) {
+      display: block;
+      height: auto;
+      padding: 0;
+      border: 0;
+      font-size: 14px;
+      line-height: 22px;
+    }
+    :deep(tbody > tr > td:first-child) {
+      color: var(--order-muted);
+    }
+    // The amount keeps the label's line height, whatever the price's own inline parts need.
+    :deep(tbody > tr > td:nth-child(2)) {
+      height: 22px;
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+    :deep(tbody > tr > td:nth-child(3)),
+    :deep(tbody > tr > td[colspan]) {
+      grid-column: 1 / -1;
+      font-size: 13px;
+      line-height: 20px;
+    }
+    :deep(tbody > tr > td:empty) {
+      display: none;
+    }
+    :deep(tbody > tr > td:first-child > img) {
+      width: auto;
+      height: 20px;
+      vertical-align: -4px;
+    }
+  }
+  // The breakdown is plain label and amount rows; only the total carries weight.
+  &__table:not(.s-order-pay__records) {
+    :deep(tbody > tr > td:first-child > img) {
+      display: none;
+    }
+    :deep(.u--price) {
+      font-weight: inherit;
+    }
+  }
+  // Payment records are details of the state above them: small and quiet.
+  &__records {
+    :deep(tbody > tr) {
+      padding-block: 3px;
+    }
+    :deep(tbody > tr > td) {
+      font-size: 13px;
+      line-height: 20px;
+    }
+    :deep(tbody > tr > td:first-child > img) {
+      height: 18px;
+    }
+    :deep(tbody > tr > td:nth-child(2)) {
+      height: 20px;
+    }
+    :deep(tbody > tr > td:nth-child(2) .u--price) {
+      font-weight: 500;
+    }
+    :deep(tbody > tr > td:nth-child(3)) {
+      color: var(--order-muted);
+    }
+    // Bills of a service or subscription order.
+    :deep(tbody > tr.s-order-pay__bill small) {
+      color: var(--order-muted);
+    }
+    :deep(tbody > tr.s-order-pay__bill .v-btn) {
+      margin-block: 4px;
+    }
+    &:not(:has(tr)) {
+      display: none;
+    }
+  }
+}
+</style>

@@ -33,7 +33,7 @@
       :class="{
         'sd-modern-form-header b-order-preparation-modern__header': modern,
       }"
-      :title="$t('process_center.preparing.title')"
+      :title="modern ? undefined : $t('process_center.preparing.title')"
     >
       <template #icon>
         <b-order-processing-icon
@@ -41,6 +41,10 @@
           :size="modernVendorPanel ? 20 : 22"
           :class="modernVendorPanel ? 'b-order-preparation-modern__vendor-heading-icon' : 'me-2'"
         />
+      </template>
+      <template v-if="modern" #title>
+        {{ $t('process_center.preparing.title') }}
+        <b-order-step-status :status="preparationStepStatus" />
       </template>
       <template v-if="modernVendorPanel && show_inputs && !vendorPackageWarning" #actions>
         <button type="button" class="b-order-preparation-modern__vendor-toggle" :aria-expanded="vendorPackageExpanded" @click="vendor_package_expanded = !vendorPackageExpanded"><b-vendor-order-icon name="chevron-down" :size="16" :class="{ 'rotate-180': vendorPackageExpanded }" />{{ $t(vendorPackageExpanded ? 'vendor_fulfillment.hide_preparation' : 'vendor_fulfillment.show_preparation') }}</button>
@@ -528,6 +532,14 @@
                 <bdi>{{ $t("global.commons.max") }} {{ shop_transportation?.distance }} {{ distance_unit }}</bdi>
               </v-alert>
             </template>
+            <b-process-center-print-label-button v-if="showPrintPackageLabel" :basket="basket">
+              <template #activator="{ props }">
+                <v-btn v-bind="props" color="primary" variant="text" class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-preparation-modern__print-label">
+                  <v-icon start size="16" aria-hidden="true">fa:fas fa-receipt</v-icon>
+                  {{ $t('process_center.modern.preparation_print_package_label') }}
+                </v-btn>
+              </template>
+            </b-process-center-print-label-button>
           </v-col>
           <div
             :class="{
@@ -921,14 +933,19 @@ import { Basket, DeliveryServiceHelper } from "@selldone/core-js";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
 import BVendorOrderIcon from "../../../process-center/list/icon/BVendorOrderIcon.vue";
 import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
+import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import { VendorMemberTypes } from "@selldone/core-js/models/shop/vendor/vendor_member.model.ts";
 import BBoxInput from "@selldone/components-vue/backoffice/box/input/BBoxInput.vue";
+import BProcessCenterPrintLabelButton from "@selldone/components-vue/backoffice/process-center/print/label/BProcessCenterPrintLabelButton.vue";
 
 export default {
   name: "BOrderDashboardPreparing",
+  inject: { $shop: { default: null } },
   components: {
+    BProcessCenterPrintLabelButton,
     BVendorOrderIcon,
     BOrderProcessingIcon,
+    BOrderStepStatus,
     BBoxInput,
     UWidgetHeader,
     SDenseImagesCircles,
@@ -988,6 +1005,14 @@ export default {
   computed: {
     modernMerchantLayout() {
       return this.modern && !this.modernVendorPanel && !this.isRolePanel;
+    },
+    showPrintPackageLabel() {
+      const { shop_id, basket_id } = this.$route.params;
+      // The native label sheet uses the shop provided by the merchant page.
+      return this.modernMerchantLayout && !this.isFulfillment && !!this.shop?.id &&
+        String(this.$shop?.id) === String(this.shop.id) &&
+        (shop_id == null || String(shop_id) === String(this.shop.id)) &&
+        !!this.basket?.id && String(this.basket.id) === String(basket_id);
     },
     isModernFulfillment() {
       return this.modern && this.isFulfillment;
@@ -1080,6 +1105,12 @@ export default {
         Basket.PhysicalOrderStates.SentOrder.code,
         Basket.PhysicalOrderStates.ToCustomer.code,
       ].includes(this.basket.delivery_state);
+    },
+    preparationStepStatus() {
+      if (this.basket.reject || ![Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status)) return null;
+      if (this.checked) return "complete";
+      if (!this.isRolePanel && !this.modernVendorPanel && !this.writeShopAccess?.("ORDERS")) return null;
+      return this.in_this_step && !this.is_ready_action_disabled ? "active" : null;
     },
     in_this_step() {
       return (
@@ -1679,6 +1710,10 @@ export default {
 
   .b-order-preparation-modern__method > .b-order-preparation-modern__section-title {
     margin-block-end: 12px;
+  }
+
+  .b-order-preparation-modern__print-label {
+    margin-block-start: 4px;
   }
 
   .b-order-preparation-modern__carrier {

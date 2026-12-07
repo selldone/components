@@ -627,12 +627,24 @@ export default defineComponent({
           const height = inlineDetail
             ? Math.max(box.height, inlineDetail.bottom - box.top)
             : box.height;
-          boxes[node.id] = {
+          const measured: ApiDocFlowBox = {
             x: box.left - rect.left,
             y: box.top - rect.top,
             w: box.width,
             h: height,
           };
+          const anchor = tile
+            .querySelector?.("[data-flow-anchor]")
+            ?.getBoundingClientRect();
+          if (anchor && anchor.width > 0 && anchor.height > 0) {
+            measured.anchor = {
+              x: anchor.left - rect.left,
+              y: anchor.top - rect.top,
+              w: anchor.width,
+              h: anchor.height,
+            };
+          }
+          boxes[node.id] = measured;
         }
         const stages = edgeStages(block, this.layouts[index]);
         // Runtime decorations share the exact measured geometry used by the connectors.

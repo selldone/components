@@ -14,7 +14,8 @@
 
 <template>
   <v-list-item prepend-icon="calculate">
-    <template v-slot:title>
+    <template v-if="modern" v-slot:title>{{ $t("product_flow.pricing.title") }}</template>
+    <template v-else v-slot:title>
       {{ $t("product_flow.pricing.title") }}
       ●
       <u-price :amount="min_price" :currency="$product.currency"></u-price>
@@ -38,6 +39,13 @@
           :amount="$product.price"
           :currency="$product.currency"
         ></u-price>
+      </div>
+
+      <div v-if="modern && min_price !== max_price" class="b-product-flow__caption">
+        {{ $t("b_product_dashboard.overview.variant_prices") }}
+        <u-price :amount="min_price" :currency="$product.currency"></u-price>
+        –
+        <u-price :amount="max_price" :currency="$product.currency"></u-price>
       </div>
 
       <div v-if="has_valuation">

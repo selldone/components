@@ -50,7 +50,12 @@
         <div v-if="unknownEvent && data.message" class="b-order-timeline-event__description">{{ String(data.message) }}</div>
 
         <!-- Preserve the saved amount/message rather than inferring a payment state. -->
-        <div v-if="payment && payment.message !== undefined && payment.message !== null" class="b-order-timeline-event__payment">
+        <div v-if="paymentGatewayName || payment?.message != null" class="b-order-timeline-event__payment">
+          <span v-if="paymentGatewayName" class="b-order-timeline-event__payment-gateway">
+            <img v-if="payment.gateway.icon" :src="getShopImagePath(payment.gateway.icon)" alt="" width="16" height="16" />
+            <v-icon v-else size="16" aria-hidden="true">payments</v-icon>
+            <bdi>{{ paymentGatewayName }}</bdi>
+          </span>
           <template v-if="isCurrentOrderReference">
             <v-tooltip location="top" content-class="sd-modern-tooltip text-start" :open-on-focus="true" :open-on-click="true">
               <template #activator="{ props }">
@@ -63,7 +68,7 @@
               <div class="mt-1">{{ $t('order_timeline.modern.recorded_reference') }}: <bdi>{{ payment.message }}</bdi></div>
             </v-tooltip>
           </template>
-          <span v-else-if="payment.message !== undefined && payment.message !== null" class="b-order-timeline-event__payment-message">{{ payment.message }}</span>
+          <span v-else-if="payment?.message != null" class="b-order-timeline-event__payment-message">{{ payment.message }}</span>
         </div>
 
         <div v-if="item.by || data.delivery_service_id || data.delivery_user_id || data.connect_id || (item.pin && validDate)" class="b-order-timeline-event__meta">
@@ -157,6 +162,10 @@ export default {
     wireIcon() { return wireIcon; },
     data() { return this.item.data && typeof this.item.data === 'object' && !Array.isArray(this.item.data) ? this.item.data : {}; },
     payment() { return this.data.payment && typeof this.data.payment === 'object' && !Array.isArray(this.data.payment) ? this.data.payment : null; },
+    paymentGatewayName() {
+      const name = this.payment?.gateway?.name;
+      return typeof name === 'string' ? name.trim() : '';
+    },
     hasRecordedAmount() { return this.payment && this.payment.amount !== null && this.payment.amount !== undefined && String(this.payment.amount).trim() !== ''; },
     hasAmount() { return this.hasRecordedAmount && ['number','string'].includes(typeof this.payment.amount) && Number.isFinite(Number(this.payment.amount)); },
     hasCurrency() { return typeof this.payment?.currency === 'string' ? !!this.payment.currency.trim() : !!this.payment?.currency?.code; },
@@ -199,6 +208,13 @@ export default {
   &__description--note { color: rgb(var(--v-theme-on-surface)); }
   &__heading, &__description { :deep(img) { vertical-align: middle; } :deep(strong), :deep(b) { font-weight: 500; } }
   &__payment { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-block-start: 4px; }
+  &__payment-gateway {
+    display: inline-flex; align-items: center; gap: 6px; min-inline-size: 0; max-inline-size: 100%;
+    padding: 2px 6px; border: 1px solid var(--sd-modern-border); border-radius: 6px;
+    font-size: 11px; line-height: 17px;
+    > img { flex: 0 0 16px; object-fit: contain; }
+    > bdi { min-inline-size: 0; overflow-wrap: anywhere; }
+  }
   &__amount { display: inline-flex; align-items: center; gap: 4px; color: rgb(var(--v-theme-on-surface)); font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; :deep(.u--price) { font-size: inherit; font-weight: inherit; } }
   &__invalid-amount { display: inline-flex; align-items: center; gap: 5px; color: var(--sd-modern-muted); font-size: 11px; font-weight: 400; line-height: 17px; }
   &__payment-message { overflow-wrap: anywhere; }

@@ -344,6 +344,7 @@
                 class="d-flex justify-end position-relative max-w-100 py-1 hover-scale-y-3x"
                 :tabindex="modern ? 0 : undefined"
                 :aria-label="modern ? $t('admin_shop.orders.modern.avocado.progress', { progress: item.progress }) : undefined"
+                @keydown.enter.self="handleSelected(item)"
               >
                 <v-progress-linear
                   :color="
@@ -358,7 +359,7 @@
                   rounded
                 >
                 </v-progress-linear>
-                <v-tooltip activator="parent" location="top" :open-on-focus="modern ? true : undefined" :open-on-click="modern ? true : undefined" :content-class="modern ? 'sd-modern-tooltip text-start' : undefined">
+                <v-tooltip activator="parent" location="top" :open-on-focus="modern ? true : undefined" :open-on-click="false" :content-class="modern ? 'sd-modern-tooltip text-start' : undefined">
                   <template v-if="modern">{{ $t('admin_shop.orders.modern.avocado.progress', { progress: item.progress }) }}</template>
                   <template v-else>Fulfillment progress: {{ item.progress }}%</template>
                 </v-tooltip>
@@ -817,12 +818,12 @@
           class="b-process-center-list__payment"
           :tabindex="modern && getPaymentDetailRows(item.payment).length ? 0 : undefined"
           :aria-label="modern && getPaymentDetailRows(item.payment).length ? $t('admin_shop.orders.physical.modern.payment.title') : undefined"
-          @click="modern && getPaymentDetailRows(item.payment).length && $event.stopPropagation()"
+          @keydown.enter="handleSelected(item)"
         >
-        <span v-if="(modernMarketplace || modernPos) && marketplacePaymentStatus(item)" class="sd-modern-status sd-modern-status--plain b-process-center-list__marketplace-payment" :tabindex="modernPos && item.status === BasketStatus.COD.code ? 0 : undefined" @click="modernPos && item.status === BasketStatus.COD.code && $event.stopPropagation()">
+        <span v-if="(modernMarketplace || modernPos) && marketplacePaymentStatus(item)" class="sd-modern-status sd-modern-status--plain b-process-center-list__marketplace-payment" :tabindex="modernPos && item.status === BasketStatus.COD.code ? 0 : undefined">
           <span class="sd-modern-status__dot" :class="item.status === BasketStatus.Payed.code ? 'sd-modern-status__dot--success' : item.status === BasketStatus.Canceled.code ? 'sd-modern-status__dot--error' : 'sd-modern-status__dot--warning'"></span>
           {{ $t(marketplacePaymentStatus(item).title) }}
-          <v-tooltip v-if="modernPos && item.status === BasketStatus.COD.code" activator="parent" location="top" open-on-focus open-on-click content-class="sd-modern-tooltip text-start">{{ $t('cash_register.orders.cod_help') }}</v-tooltip>
+          <v-tooltip v-if="modernPos && item.status === BasketStatus.COD.code" activator="parent" location="top" open-on-focus :open-on-click="false" content-class="sd-modern-tooltip text-start">{{ $t('cash_register.orders.cod_help') }}</v-tooltip>
         </span>
         <s-order-status-view
           v-else
@@ -839,7 +840,7 @@
             activator="parent"
             location="top"
             :open-on-focus="true"
-            :open-on-click="true"
+            :open-on-click="false"
             :persistent="false"
             :max-width="330"
             content-class="sd-modern-tooltip text-start"
@@ -884,6 +885,7 @@
           :modern-tooltips="modern"
           :modern-tooltip-prefix="modernTooltipPrefix"
           :modern-final-tooltip="modernWholesale || ((modernMarketplace || modernVendorPanel) && !hasReceiverInfo)"
+          :open-tooltip-on-click="false"
           class="my-1 b-process-center-list__stepper"
           :style="modernVendorPanel ? { '--sd-vendor-stage-offset': `${50 / Object.keys(deliveryStates).length}%` } : undefined"
           :color="modern ? 'rgba(var(--v-theme-on-surface), 0.25)' : undefined"

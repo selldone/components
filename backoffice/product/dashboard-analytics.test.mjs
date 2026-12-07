@@ -60,6 +60,7 @@ function fixture(options, props = {}) {
     modern: true,
     $t: (key) => key,
     $route: { params: {}, matched: [] },
+    $slots: {},
     $vuetify: { display: { xs: false } },
     ...options.data?.(),
     ...props,
@@ -269,7 +270,7 @@ test("compact date help stays open on the first tap after hover or focus, and Es
       $t: (key, values) => values ? `${key}: ${values.start} → ${values.end}` : key,
       numeralFormat: String,
     });
-    const render = new Function("Vue", compileDom(descriptor(file).template.content, { mode: "function" }).code)({ ...Vue, resolveComponent: (name) => name, resolveDynamicComponent: (name) => name });
+    const render = new Function("Vue", compileDom(descriptor(file).template.content, { mode: "function" }).code)({ ...Vue, resolveComponent: (name) => name, resolveDynamicComponent: (name) => name, renderSlot: () => null });
     const nodes = [];
     function visit(node) {
       if (!node || typeof node !== "object") return;
@@ -422,6 +423,7 @@ test("ratings show gray ghosts instead of blank space when nothing is rated", ()
         lastWeekData: () => ({ ratings: 0, rating_star: 0 }),
       },
       numeralFormat: String,
+      $tm: () => ["Poor", "Fair", "Average", "Good", "Excellent"],
     });
     const nodes = [];
     const visit = (node) => {
@@ -435,23 +437,24 @@ test("ratings show gray ghosts instead of blank space when nothing is rated", ()
     return {
       ghosts: Object.fromEntries(nodes.filter((node) => node.type === "u-chart-placeholder").map((node) => [node.props.kind, node.props.title || node.props.text])),
       charts: nodes.filter((node) => node.type === "apexchart").map((node) => node.props.type),
+      words: nodes.filter((node) => node.props?.class === "b-product-ratings-modern__word").map((node) => node.children),
     };
   };
 
   // No criteria and no ratings in the period: both ghosts, no empty charts.
   assert.deepEqual(draw([], [0, 0]), {
     ghosts: { ratings: "b_product_dashboard.analytics.ratings_empty_criteria_title", bars: "b_product_dashboard.analytics.ratings_empty_period" },
-    charts: [],
+    charts: [], words: [],
   });
   // Criteria without votes say so; one rated day keeps the real period chart.
   assert.deepEqual(draw([{ id: 1, name: "Quality", count: 0, value: 0 }], [0, 2]), {
     ghosts: { ratings: "b_product_dashboard.analytics.ratings_empty_title" },
-    charts: ["line"],
+    charts: ["line"], words: [],
   });
-  // Recorded criterion scores keep the radar.
-  assert.deepEqual(draw([{ id: 1, name: "Quality", count: 2, value: 8 }], [0, 2]), { ghosts: {}, charts: ["radar", "line"] });
+  // Recorded criterion scores keep the radar; each criterion row uses the storefront word scale (8 of 10 → Good).
+  assert.deepEqual(draw([{ id: 1, name: "Quality", count: 2, value: 8 }, { id: 2, name: "Fit", count: 0, value: 0 }], [0, 2]), { ghosts: {}, charts: ["radar", "line"], words: ["Good", "—"] });
   // The legacy widget keeps its text message and charts.
-  assert.deepEqual(draw([], [0, 0], false), { ghosts: {}, charts: ["line"] });
+  assert.deepEqual(draw([], [0, 0], false), { ghosts: {}, charts: ["line"], words: [] });
 });
 
 test("both expectation exports retain their separate shop and vendor endpoints", () => {
@@ -482,4 +485,99 @@ test("both expectation exports retain their separate shop and vendor endpoints",
   };
   assert.equal(state.download_for_auction, "vendor/sale/7/11");
   assert.equal(state.download_for_available, "vendor/stock/7/11");
+});
+
+// Renders a template against a plain state; components stay as named stubs.
+function renderNodes(file, state) {
+  const render = new Function("Vue", compileDom(descriptor(file).template.content, { mode: "function" }).code)({ ...Vue, resolveComponent: (name) => name, resolveDynamicComponent: (name) => name, renderSlot: () => null });
+  const nodes = [];
+  (function visit(node) {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) { node.forEach(visit); return; }
+    nodes.push(node);
+    visit(node.children);
+    if (typeof node.children?.default === "function") visit(node.children.default());
+  })(render.call(state, state, []));
+  return nodes;
+}
+const textOf = (nodes) => nodes.map((node) => (typeof node.children === "string" ? node.children : "")).join(" ");
+const vendorRoute = { params: { vendor_id: "6" }, matched: [{ meta: { vendor: true } }] };
+
+test("orders in progress lists each stage with its share and explains product types without stages", () => {
+  const state = (code) => ({ code, name: `stage.${code}`, icon: "circle" });
+  const Basket = {
+    PhysicalOrderStates: { CheckQueue: state("CheckQueue"), OrderConfirm: state("OrderConfirm"), PreparingOrder: state("PreparingOrder"), SentOrder: state("SentOrder") },
+    VirtualOrderStates: { CheckQueue: state("CheckQueue"), OrderConfirm: state("OrderConfirm"), PreparingOrder: state("PreparingOrder") },
+  };
+  const ProductType = { PHYSICAL: { code: "PHYSICAL" }, VIRTUAL: { code: "VIRTUAL" }, FILE: { code: "FILE" } };
+  const options = component(files[7], { Basket, ProductType });
+  const orderQue = [
+    { type: "PHYSICAL", delivery_state: "CheckQueue", count: 3 },
+    { type: "PHYSICAL", delivery_state: "SentOrder", count: 1 },
+    { type: "VIRTUAL", delivery_state: "CheckQueue", count: 9 },
+  ];
+  const physical = fixture(options, { type: "PHYSICAL", orderQue, numeralFormat: String });
+  assert.deepEqual(["CheckQueue", "OrderConfirm", "PreparingOrder", "SentOrder"].map(physical.share), ["75%", "0%", "0%", "25%"]);
+  const rows = renderNodes(files[7], physical).filter((node) => node.type === "li");
+  assert.equal(rows.length, 4);
+  assert.match(textOf(renderNodes(files[7], physical)), /stage\.SentOrder/);
+
+  for (const [type, key] of [["FILE", "stages_file"], ["SERVICE", "stages_none"]]) {
+    const empty = fixture(options, { type, orderQue, numeralFormat: String });
+    assert.deepEqual(plain(empty.list), []);
+    assert.match(textOf(renderNodes(files[7], empty)), new RegExp(`b_product_dashboard\\.overview\\.${key}`));
+  }
+});
+
+test("inventory and orders links open the vendor pages inside the vendor panel", () => {
+  const ProductType = { FILE: { code: "FILE" }, SUBSCRIPTION: { code: "SUBSCRIPTION" }, PHYSICAL: { code: "PHYSICAL", color: "#123456" } };
+  const expected = { [files[0]]: ["Vendor_ProductInventoryPage", "BPageProductInventory"], [files[1]]: ["Vendor_ProductOrdersPage", "BPageProductOrders"] };
+  for (const file of [files[0], files[1]]) {
+    const options = component(file, { ProductType, window: { $language: { full_locale: "en-US", calendar: { calendar: "gregory" } } } });
+    for (const [route, name] of [[vendorRoute, expected[file][0]], [{ params: {}, matched: [] }, expected[file][1]]]) {
+      const state = fixture(options, {
+        $route: route, product: { type: "PHYSICAL", quantity: 0, sells: 0, product_variants: [] }, orderQue: [],
+        timeSeries: { startDate: "2026-09-29", endDate: "2026-10-29", raw_data: [], todayData: () => ({ sell: 0 }), totalOf: () => 0 },
+        $tm: () => [], getLocalDateString: (date) => date, numeralFormat: String,
+      });
+      const links = renderNodes(file, state).filter((node) => node.props?.to?.name).map((node) => node.props.to.name);
+      assert.ok(links.includes(name), `${file} → ${name} (${links})`);
+    }
+  }
+});
+
+test("sales and views share one time axis while each keeps its own scale", () => {
+  const options = component(files[2], {
+    DateConverter: { ConvertTimestampToShortString: String, GetStartOfDateBefore: () => null, GetEndOfDateBefore: () => null },
+    numeral: (value) => ({ format: () => String(value) }),
+  });
+  const series = { sell: [[1, 2], [2, 0], [3, 1]], views: [[1, 8], [2, 21], [3, 4]] };
+  const state = fixture(options, { product: { id: 9 }, timeSeries: { arrayOf: (key) => series[key] } });
+  const [sell, views] = state.modernPanels;
+  assert.deepEqual([sell.type, views.type], ["bar", "area"]);
+  assert.equal(sell.options.chart.group, "product-sales-views-9");
+  assert.equal(views.options.chart.group, sell.options.chart.group);
+  assert.notEqual(views.options.chart.id, sell.options.chart.id);
+  assert.equal(sell.options.yaxis.labels.minWidth, views.options.yaxis.labels.minWidth);
+  assert.deepEqual([sell.options.xaxis.labels.show, views.options.xaxis.labels.show], [false, true]);
+  assert.deepEqual(plain(sell.options.annotations.points), []);
+  assert.deepEqual([views.options.annotations.points[0].x, views.options.annotations.points[0].y], [2, 21]);
+  assert.deepEqual(plain(sell.series[0].data), series.sell);
+});
+
+test("engagement comparisons name the same fixed windows as the Day, Week and Month switch", () => {
+  const options = component(files[6]);
+  const row = (likes) => ({ likes });
+  const state = fixture(options, {
+    productDashboard: true, numeralFormat: String,
+    timeSeries: { todayData: () => row(2), yesterdayData: () => row(1), lastWeekData: () => row(7), previousWeekData: () => row(4), lastMonthData: () => row(30) },
+  });
+  options.created.call(state);
+  assert.equal(state.result_period, "week");
+  assert.deepEqual(plain(state.comparison("likes")), { current: "7", previous: "4" });
+  state.result_period = "day";
+  assert.deepEqual(plain(state.comparison("likes")), { current: "2", previous: "1" });
+  state.result_period = "month";
+  assert.deepEqual(plain(state.comparison("likes")), { current: "30" });
+  assert.deepEqual(plain(state.comparison("claps")), { current: "0" });
 });

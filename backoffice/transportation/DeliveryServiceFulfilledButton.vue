@@ -14,6 +14,14 @@
 
 <template>
   <v-menu
+    v-if="
+      !modern ||
+      hasRefresh ||
+      transportationOrder.label ||
+      transportationOrder.qr_code ||
+      deliveryService.url ||
+      transportationOrder.track
+    "
     :content-class="modern ? 'rounded-lg sd-modern-menu text-start' : undefined"
     :min-width="modern ? 220 : undefined"
     :max-width="modern ? 'calc(100vw - 24px)' : undefined"

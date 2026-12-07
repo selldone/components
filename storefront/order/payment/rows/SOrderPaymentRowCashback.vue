@@ -13,27 +13,27 @@
   -->
 <template>
   <!------------ Cashback ------------>
-  <tr v-if="cashback_order" class="text-start">
-    <td>
+  <tr v-if="cashback_order" class="s-order-pay-cashback text-start">
+    <!-- One line; a long program name is cut and stays readable on hover -->
+    <td
+      :title="
+        [cashback?.title, cashback?.description].filter(Boolean).join(' · ')
+      "
+    >
       <img
-        class="mx-2"
+        class="me-2"
         height="24"
         src="@selldone/components-vue/assets/icons/cashback-outline.svg"
         width="24"
       />
       {{ $t("global.commons.cashback") }}
+      <template v-if="cashback?.title"> · {{ cashback.title }}</template>
     </td>
     <td class="text-left">
       <u-price
         :amount="cashback_order.amount_cashback"
         :currency="cashback_order.currency"
       ></u-price>
-    </td>
-    <td>
-      <p>{{ cashback?.title }}</p>
-      <p class="text-muted m-0 single-line">
-        {{ cashback?.description }}
-      </p>
     </td>
   </tr>
 </template>
@@ -57,4 +57,10 @@ export default defineComponent({
 });
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped lang="scss">
+.s-order-pay-cashback > td:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+</style>

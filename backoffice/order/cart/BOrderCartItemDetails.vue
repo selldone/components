@@ -182,15 +182,55 @@
     >
       <template v-slot:label>{{ field.title }}</template>
       <span class="b-order-cart-item-details__choices">
-        <span v-for="({ value, image }, index) in choices" :key="index" class="b-order-cart-item-details__choice">
-          <img v-if="image" :src="image" alt="" width="24" height="24" loading="lazy" />
-          <u-check v-if="typeof value === 'boolean'" :value="value" />
+        <span v-for="({ value, image, label }, index) in choices" :key="index" class="b-order-cart-item-details__choice">
+          <v-tooltip
+            v-if="modern && image && !unavailableValuationImages.has(image)"
+            location="top"
+            content-class="sd-modern-tooltip"
+            :eager="false"
+            :open-delay="150"
+            interactive
+            open-on-hover
+            open-on-focus
+            open-on-click
+          >
+            <template #activator="{ props }">
+              <button
+                v-bind="props"
+                type="button"
+                class="b-order-cart-item-details__image-trigger"
+                :aria-label="[$t('global.actions.show_preview'), field.title || field.name, label].join(' · ')"
+              >
+                <img
+                  class="b-order-cart-item-details__thumbnail"
+                  :src="image"
+                  alt=""
+                  width="24"
+                  height="24"
+                  loading="lazy"
+                  @error="unavailableValuationImages.add(image)"
+                />
+              </button>
+            </template>
+            <img class="b-order-cart-item-details__image-preview" :src="image" :alt="label" />
+          </v-tooltip>
+          <img
+            v-else-if="image && !modern"
+            class="b-order-cart-item-details__thumbnail"
+            :src="image"
+            alt=""
+            width="24"
+            height="24"
+            loading="lazy"
+          />
+          <v-icon
+            v-if="typeof value === 'boolean'"
+            class="b-order-cart-item-details__check"
+            :color="value ? 'green' : 'red'"
+            aria-hidden="true"
+          >{{ value ? "check" : "close" }}</v-icon>
           <bdi v-if="typeof value !== 'boolean'">{{ value }}</bdi>
-          <bdi v-else-if="image">{{
-            value
-              ? field.true_title || $t('global.actions.yes')
-              : field.false_title || $t('global.actions.no')
-          }}</bdi><template v-if="index < choices.length - 1">,</template>
+          <bdi v-else :class="{ 'd-sr-only': !image }">{{ label }}</bdi><template v-if="index < choices.length - 1">,</template>
         </span>
       </span>
     </u-text-value-dashed>
@@ -201,7 +241,7 @@
       size="small"
       title="Custom valuation inputs."
       variant="text"
-      @click="$emit('open-valuation')"
+      @click="$emit('open-valuation', $event)"
     >
       <img
         class="me-1"
@@ -223,7 +263,7 @@ import BillingPeriod from "@selldone/core-js/enums/subscription/BillingPeriod";
 import type { Valuation } from "@selldone/core-js/models/shop/accounting/valuation/valuation.model";
 import UTextValueDashed from "../../../ui/text/value-dashed/UTextValueDashed.vue";
 import UTooltipTips from "@selldone/components-vue/ui/tooltip/tips/UTooltipTips.vue";
-import { getValuationChoiceImage } from "../../../storefront/product/section/valuation/getValuationChoiceImage";
+import { getValuationChoiceImage, normalizeSavedValuationChoice } from "../../../storefront/product/section/valuation/getValuationChoiceImage";
 
 export default {
   name: "BOrderCartItemDetails",
@@ -238,7 +278,7 @@ export default {
     pricing: Boolean,
     valuation: Boolean,
   },
-  data: () => ({ BillingPeriod }),
+  data: () => ({ BillingPeriod, unavailableValuationImages: new Set<string>() }),
   computed: {
     valuationRows() {
       const selected = this.item.preferences?.valuation;
@@ -248,7 +288,16 @@ export default {
         const values = field.type === "select" && Array.isArray(value) ? value : [value];
         return {
           field,
-          choices: values.map((value) => ({ value, image: getValuationChoiceImage(field, value) })),
+          choices: values.map((saved) => {
+            const value = this.modern ? normalizeSavedValuationChoice(field, saved) : saved;
+            const image = getValuationChoiceImage(field, value);
+            const label = typeof value === "boolean"
+              ? value
+                ? field.true_title || this.$t("global.actions.yes")
+                : field.false_title || this.$t("global.actions.no")
+              : String(value ?? "");
+            return { value, image, label };
+          }),
         };
       });
     },
@@ -343,14 +392,43 @@ export default {
   gap: 4px;
   min-width: 0;
 }
-.b-order-cart-item-details__choice > img {
+.b-order-cart-item-details__thumbnail {
+  display: block;
   flex: none;
   border-radius: 4px;
+  object-fit: cover;
+}
+.b-order-cart-item-details__image-trigger {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: zoom-in;
+}
+.b-order-cart-item-details__image-trigger:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+.b-order-cart-item-details__image-preview {
+  display: block;
+  inline-size: min(176px, 100%);
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 6px;
 }
 @media (max-width: 700px), (pointer: coarse) {
   .b-order-cart-table-modern__valuation > summary,
   .b-order-cart-table-modern__valuation > .v-btn {
     min-height: 44px;
+  }
+  .b-order-cart-item-details__image-trigger {
+    min-inline-size: 44px;
+    min-block-size: 44px;
   }
 }
 </style>

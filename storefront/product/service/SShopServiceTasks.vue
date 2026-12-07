@@ -13,34 +13,35 @@
   -->
 
 <template>
-  <div
-    :class="{ '-activated my-12': in_this_step }"
-    class="s--shop-service-tasks widget shadow my-3 mx-0 mx-md-3"
+  <s-order-card
+    :title="$t('order_page.service.title')"
+    class="s--shop-service-tasks"
+    icon="checklist"
   >
-    <div class="border-between-vertical">
-      <service-billing-item
-        v-for="item in items"
-        :key="item.id"
-        :basket="basket"
-        :initial-expand="
-          in_this_step ||
-          basket.delivery_state === ServiceOrderStates.ToCustomer.code
-        "
-        :item="item"
-        :product="item.product"
-        view-only-progress
-      ></service-billing-item>
-    </div>
-  </div>
+    <service-billing-item
+      v-for="item in items"
+      :key="item.id"
+      :basket="basket"
+      :initial-expand="
+        in_this_step ||
+        basket.delivery_state === ServiceOrderStates.ToCustomer.code
+      "
+      :item="item"
+      :product="item.product"
+      class="s--shop-service-tasks__item"
+      view-only-progress
+    ></service-billing-item>
+  </s-order-card>
 </template>
 
 <script lang="ts">
 import ServiceBillingItem from "../../../storefront/order/billing/ServiceBillingItem.vue";
+import SOrderCard from "../../order/card/SOrderCard.vue";
 import { Basket } from "@selldone/core-js";
 
 export default {
   name: "SShopServiceTasks",
-  components: { ServiceBillingItem },
+  components: { SOrderCard, ServiceBillingItem },
   props: {
     basket: {
       require: true,
@@ -72,17 +73,47 @@ export default {
 };
 </script>
 
-<style scoped>
-/*
-━━━━━━━━━━━━━━━━━━━━ 🎺 Variables ━━━━━━━━━━━━━━━━━━━━
- */
+<style lang="scss" scoped>
+// The shared service item keeps its own structure; here it takes the flat look and type scale of the order card.
 .s--shop-service-tasks {
-}
-
-/*
-━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
- */
-
-.s--shop-service-tasks {
+  &__item + &__item {
+    margin-block-start: 16px;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--order-line);
+  }
+  &__item :deep(.text-subtitle-2),
+  &__item :deep(.v-list-subheader) {
+    min-height: 0;
+    padding-inline: 0;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--order-muted);
+  }
+  // Sections of one service: tasks, appointment, booking, charges.
+  &__item :deep(.widget-box) {
+    margin: 12px 0 0 !important;
+    padding: 14px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--order-soft);
+    box-shadow: none;
+  }
+  // The legacy widget title size is forced, so the override has to be forced too.
+  &__item :deep(.widget-box h2) {
+    font-size: 14px !important;
+    line-height: 22px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  &__item :deep(.widget-box h2 .v-icon) {
+    font-size: 18px;
+  }
+  &__item :deep(.task-title) {
+    margin: 0;
+    font-size: 14px;
+    line-height: 22px;
+  }
 }
 </style>

@@ -193,10 +193,15 @@
                     :currency="item.data.payment.currency"
                   ></u-price>
 
-                  <v-icon class="mx-2">trending_flat</v-icon>
-                  <span class="text-subtitle-2">{{
-                      item.data.payment.message
-                    }}</span>
+                  <span v-if="item.data.payment.gateway?.name" class="d-inline-flex align-center ga-1 ms-2">
+                    <img v-if="item.data.payment.gateway.icon" :src="getShopImagePath(item.data.payment.gateway.icon)" alt="" width="16" height="16" />
+                    <v-icon v-else size="16" aria-hidden="true">payments</v-icon>
+                    <bdi>{{ item.data.payment.gateway.name }}</bdi>
+                  </span>
+                  <template v-if="item.data.payment.message != null">
+                    <v-icon class="mx-2">trending_flat</v-icon>
+                    <span class="text-subtitle-2">{{ item.data.payment.message }}</span>
+                  </template>
                 </v-list-item-subtitle>
 
                 <v-list-item-subtitle

@@ -470,6 +470,22 @@ test("tree detours route around rows and through an outer lane while opposite ne
   assert.equal(forward.below, undefined);
 });
 
+test("anchors control horizontal clearance when adjacent tiles touch", () => {
+  const left = { x: 0, y: 0, w: 120, h: 90, anchor: { x: 36, y: 4, w: 48, h: 48 } };
+  const right = { x: 120, y: 0, w: 120, h: 108, anchor: { x: 156, y: 4, w: 48, h: 48 } };
+  const forward = flowHelpers.connectorPath(left, right);
+  const rtl = flowHelpers.connectorPath(right, left, { rtl: true });
+
+  assert.equal(forward.horizontal, true);
+  assert.match(forward.d, /^M89,28 .* 151,28$/);
+  assert.equal(rtl.horizontal, true);
+  assert.match(rtl.d, /^M151,28 .* 89,28$/);
+  assert.equal(flowHelpers.connectorPath(
+    { ...left, anchor: undefined },
+    { ...right, anchor: undefined },
+  ).horizontal, false);
+});
+
 test("the shared renderer draws node kinds, full labels and the tree stage", async () => {
   const block = helpers.parseArticleFlowchart(samples.find((sample) => sample.id === "decision").flowchart);
   const app = configure(Vue.createApp(SharedFlow, { block }));

@@ -54,7 +54,7 @@ const api = {
     GET_VENDOR_ORDER_TIMELINE: (vendor, type, order) => `/fixture/vendors/${vendor}/orders/${type}/${order}/timeline`,
     GET_MY_VENDOR_ORDER_EMAIL_PREVIEW: (vendor, order, type) => `/fixture/vendors/${vendor}/orders/${order}/email/${type}`,
   },
-  CDN: { GET_CONNECT_ICON: id => `/fixture/connect/${id}.svg`, GET_USER_AVATAR: id => `/fixture/avatar/${id}.png`, GET_DELIVERY_SERVICE_ICON: id => `/fixture/delivery/${id}.svg` },
+  CDN: { GET_CONNECT_ICON: id => `/fixture/connect/${id}.svg`, GET_USER_AVATAR: id => `/fixture/avatar/${id}.png`, GET_DELIVERY_SERVICE_ICON: id => `/fixture/delivery/${id}.svg`, GET_SHOP_IMAGE_PATH: image => `/fixture/gateway/${image}` },
   $language: { full_locale: "en-US", calendar: { calendar: "gregory" } },
 };
 const { Basket } = evaluate(read("../../../../core-js/models/shop/order/basket/basket.model.ts"), path => ({ default: path }));
@@ -289,13 +289,17 @@ addButton = flatten(mountedParent.host.root).find(node => node.type === "button"
 assert.equal(addButton.props.disabled, true);
 mountedParent.app.unmount();
 groupedProps = undefined;
+const advancePayment = { amount: 12, currency: "USD", gateway: { code: "stripe_usd", name: "Stripe", icon: "stripe.svg" } };
 const mountedLegacy = await mount(parent, { shop: { id: 7 }, order: { id: 25 }, isPhysical: true }, {
   components: { ...Object.fromEntries(Object.keys(parent.components).map(name => [name, passthrough])), BOrderTimelineGrouped: groupedStub },
-  data: () => ({ ...parent.data(), timelines: [old] }),
+  data: () => ({ ...parent.data(), timelines: [old, { ...old, id: 4, type: "info", data: { message: "Advance received", payment: advancePayment } }] }),
 });
 assert.equal(groupedProps, undefined);assert.equal(mountedLegacy.state.useModernTimeline, false);
 const legacyAdd = flatten(mountedLegacy.host.root).find(node => node.type === "button" && text(node).includes("global.commons.add_note"));
-assert.equal(legacyAdd.props.size, "x-large");assert.equal(legacyAdd.props.variant, "text");mountedLegacy.app.unmount();
+assert.equal(legacyAdd.props.size, "x-large");assert.equal(legacyAdd.props.variant, "text");
+assert(text(mountedLegacy.host.root).includes("Stripe"));
+assert(flatten(mountedLegacy.host.root).some(node => node.type === "img" && node.props.src === "/fixture/gateway/stripe.svg"));
+mountedLegacy.app.unmount();
 const mountedVendor = await mount(parent, { shop: { id: 7 }, order: { id: 25 }, vendor: { id: 9 }, modern: true, isPhysical: true }, {
   components: { ...Object.fromEntries(Object.keys(parent.components).map(name => [name, passthrough])), BOrderTimelineGrouped: groupedStub },
 }, { globals: { $route: route(true) } });
@@ -320,16 +324,19 @@ const sms = record(25, "sms-payment", { phone: "fixture-phone" });
 const message = record(24, "email-payment", { can_resend: true });
 const standaloneNote = record(23, "note", { message: "Internal fixture" });
 const savedPayment = record(22, "payment", { payment: { amount: -5, currency: "USD", message: "Basket-25" } });
+const confirmedAdvance = record(21, "info", { message: "Advance received", payment: advancePayment });
+const confirmedHandover = record(20, "payment-cod-confirm", { payment: { amount: 88, currency: "USD", gateway: { code: "cod_usd", name: "پرداخت در محل" } } });
+const plainInfo = record(19, "info", { message: "Other information" });
 const recorded = [], getTitle = item => `Recorded <strong>${item.type}</strong>`;
 const listeners = Object.fromEntries(["preview", "resend", "edit", "save", "cancel-edit", "pin", "delete", "retry"].map(name => ["on" + name.split("-").map(word => word[0].toUpperCase() + word.slice(1)).join(""), item => recorded.push([name, item])]));
 const mountedGroup = await mount(groupedComponent, {
-  shop: { id: 7 }, order, orderType: "physical", timelines: [sms, message, standaloneNote, savedPayment], getTitle, ...listeners,
+  shop: { id: 7 }, order, orderType: "physical", timelines: [sms, message, standaloneNote, savedPayment, confirmedAdvance, confirmedHandover, plainInfo], getTitle, ...listeners,
 }, { components: { ...groupedComponent.components, BOrderTimelineEvent: eventComponent } }, {
   stubs: Object.fromEntries(eventComponent.testComponentNames.map(name => [name, name === "v-btn" ? button : passthrough])),
 });
 const article = id => flatten(mountedGroup.host.root).find(node => node.type === "article" && node.props["data-timeline-event"] === id);
 const action = (node, label) => flatten(node).find(child => child.type === "button" && text(child).includes(label));
-assert.equal(mountedGroup.state.visibleCount, 4);
+assert.equal(mountedGroup.state.visibleCount, 7);
 assert.equal(mountedGroup.state.sections[0].rows[0].bundle, true);
 assert.equal(mountedGroup.state.sections[0].rows[0].items[1], message);
 assert(article(25));assert(article(24));assert(article(23));assert(article(22));
@@ -344,13 +351,23 @@ assert.equal(flatten(article(22)).find(node => node.type === "price").props.amou
 assert.equal(flatten(article(22)).find(node => node.type === "price").props.currency, "USD");
 assert(text(article(22)).includes("Basket-25"));
 assert(text(article(22)).includes("SM-25"), "The actual CoreMixin resolves the known order label");
+const gatewayBadge = item => flatten(item).find(node => node.props.class === "b-order-timeline-event__payment-gateway");
+assert.equal(gatewayBadge(article(22)), undefined, "Historical entries retain their reference without inventing a gateway");
+assert.equal(flatten(article(21)).find(node => node.type === "price").props.amount, 12);
+assert(text(gatewayBadge(article(21))).includes("Stripe"));
+const gatewayIcon = flatten(gatewayBadge(article(21))).find(node => node.type === "img");
+assert.equal(gatewayIcon.props.src, "/fixture/gateway/stripe.svg");
+assert.equal(gatewayIcon.props.alt, "");
+assert(text(gatewayBadge(article(20))).includes("پرداخت در محل"));
+assert(flatten(gatewayBadge(article(20))).some(node => node.props["aria-hidden"] === "true" && text(node) === "payments"));
 const toggle = flatten(mountedGroup.host.root).find(node => node.type === "button" && node.props["aria-controls"]);
 assert.equal(toggle.props["aria-expanded"], true);toggle.props.onClick();await Vue.nextTick();
 assert.equal(toggle.props["aria-expanded"], false);
 const bundleItems = flatten(mountedGroup.host.root).find(node => node.props.id === toggle.props["aria-controls"]);
 assert.equal(bundleItems.style.display, "none");
 mountedGroup.state.filter = "payment";await Vue.nextTick();
-assert.equal(mountedGroup.state.visibleCount, 1);assert(article(22));assert.equal(article(24), undefined);
+assert.equal(mountedGroup.state.visibleCount, 3);assert(article(22));assert(article(21));assert(article(20));
+assert.equal(article(24), undefined);assert.equal(article(19), undefined);
 mountedGroup.state.filter = "note";await Vue.nextTick();
 assert.equal(mountedGroup.state.visibleCount, 1);assert(article(23));
 standaloneNote.editing = true;await Vue.nextTick();

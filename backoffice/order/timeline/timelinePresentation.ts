@@ -42,10 +42,11 @@ const customerNotifications: Record<string, string> = {
   "sms-order-confirmation": "confirmation",
 };
 
-export function getTimelineCategory(type: unknown): TimelineCategory {
+export function getTimelineCategory(type: unknown, data?: TimelineEntry["data"]): TimelineCategory {
   if (type === "note") return "note";
   if (typeof type !== "string") return "order";
   if (paymentTypes.has(type)) return "payment";
+  if (type === "info" && data?.payment && typeof data.payment === "object" && !Array.isArray(data.payment)) return "payment";
   if (
     type.startsWith("email-") ||
     type.startsWith("sms-") ||
@@ -165,7 +166,7 @@ export function buildTimelineSections(
     .map((day) => ({
       ...day,
       rows: day.rows.filter((row) =>
-        filter === "all" || getTimelineCategory(row.items[0].type) === filter,
+        filter === "all" || getTimelineCategory(row.items[0].type, row.items[0].data) === filter,
       ),
     }))
     .filter((day) => day.rows.length > 0);

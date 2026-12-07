@@ -13,43 +13,45 @@
   -->
 
 <template>
-  <tr
-    :class="{
-      'bg-amber': transaction.status === 'RequireAction',
-      'bg-cyan text-white': transaction.status === 'Processing',
-      'bg-red text-white': transaction.status === 'Canceled',
-    }"
-    class="text-start"
-  >
-    <td :colspan="transaction.dir ? 3 : 1" class="py-2">
-      <img :src="getShopImagePath(transaction.logo)" class="mx-2" height="24" />
+  <!-- A payment that is not settled yet: its state, the way to settle it and, for a direct payment, where to send the money -->
+  <tr class="s-order-pay-pending text-start">
+    <td>
+      <img
+        v-if="transaction.logo"
+        :src="getShopImagePath(transaction.logo)"
+        alt=""
+        class="me-2"
+        height="24"
+      />
       {{ transaction.name }}
-      <b class="ms-2 small">({{ $t("global.commons.payment_not_settled") }})</b>
-
-      <v-chip
-        v-if="!transaction.livemode"
-        class="mx-2 pointer-event-none my-1"
-        color="#fff"
-        size="small"
-        variant="flat"
-      >
-        <v-icon
-          :color="transaction.livemode ? 'green' : 'amber'"
-          size="small"
-          start
-          >{{ transaction.livemode ? "check" : "science" }}
-        </v-icon>
-        {{
-          transaction.livemode
-            ? $t("global.commons.livemode")
-            : $t("global.commons.debug")
-        }}
-      </v-chip>
-
-      <i
+    </td>
+    <!-- A direct payment names its amount in the transfer details below. -->
+    <td class="text-left">
+      <u-price
+        v-if="!transaction.dir"
+        :amount="transaction.amount"
+        :currency="transaction.currency"
+      ></u-price>
+    </td>
+    <td>
+      {{
+        transaction.status === "RequireAction"
+          ? $t("global.commons.payment_not_settled")
+          : getTransactionStatusName(transaction.status)
+      }}
+      <v-progress-circular
         v-if="transaction.status === 'Processing'"
-        class="fa fa-spinner fa-spin fa-fw mx-2"
-      ></i>
+        indeterminate
+        size="12"
+        width="2"
+      />
+      <template v-if="!transaction.livemode">
+        · {{ $t("global.status.test") }}
+      </template>
+      <time class="d-block">
+        {{ $t("global.commons.issued_at") }}:
+        {{ getLocalTimeStringSmall(transaction.issued_at) }}
+      </time>
 
       <div
         v-if="
@@ -59,12 +61,12 @@
           !transaction.cash &&
           !transaction.dir
         "
+        class="s-order-pay-pending__actions"
       >
         <v-btn
-          class="mx-2 my-1"
-          color="primary"
-          size="small"
-          variant="elevated"
+          block
+          class="s-order-btn"
+          variant="outlined"
           @click="
             TryToPayOrder(
               transaction.gateway_code,
@@ -73,25 +75,25 @@
             )
           "
         >
-          <v-icon class="me-1" size="small">fa:fas fa-shopping-bag</v-icon>
           {{ $t("global.actions.pay_now") }}
           <img
             v-if="transaction.icon"
             :src="getShopImagePath(transaction.icon)"
-            class="ms-2 me-n1"
+            alt=""
+            class="ms-2"
             height="18"
             width="18"
           />
         </v-btn>
 
         <v-btn
-          class="mx-2 my-1"
-          color="#fff"
-          size="small"
-          variant="elevated"
+          v-if="!order?.cod_deposit"
+          block
+          class="s-order-btn"
+          color="primary"
+          variant="text"
           @click="changePaymentMethod(transaction)"
         >
-          <v-icon class="me-1" size="small">fa:fas fa-credit-card</v-icon>
           {{ $t("global.actions.change_payment_method") }}
         </v-btn>
       </div>
@@ -133,95 +135,40 @@
       <v-img
         v-else-if="transaction.dir && payment_receipt"
         :src="getShopImagePath(payment_receipt)"
-        class="pointer-zoom-in rounded-2rem"
-        width="240"
+        class="pointer-zoom-in mt-2"
+        max-width="240"
+        rounded="lg"
         @click="showFullscreen"
       ></v-img>
 
       <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Public Form Info ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
       <!-- Payment card to card or money transfer bank info in DIR (Direct) payments-->
 
-      <v-card
-        v-if="public_form"
-        class="p-4 rounded-18px mx-auto"
-        flat
-        light
-        max-width="420"
-      >
-        <small class="text-black op-0-6">
+      <div v-if="public_form" class="s-order-pay-pending__form">
+        <span class="s-order-cap">
           {{ $t("pending_payment.public_form_title") }}
-          <v-icon size="small">arrow_drop_down</v-icon>
-        </small>
-        <div v-for="(val, key) in public_form" :key="key" class="py-1">
+        </span>
+        <template v-for="(val, key) in public_form" :key="key">
           <div v-if="key.toLowerCase() === 'qr'" class="text-center">
-            <div v-if="val.includes('::')" class="text-start">
-              {{ extractLabel(val, key) }}:
-            </div>
+            <p v-if="val.includes('::')" class="text-start">
+              {{ extractLabel(val, key) }}
+            </p>
 
             <u-qrcode
               :options="{
-                width: 280,
+                width: 200,
                 color: { dark: '#333', light: '#FFFFFF00' },
               }"
               :value="extractValue(val)"
             />
           </div>
 
-          <div v-else>
-            <p class="mt-2 mb-1 small text-black">
-              {{ extractLabel(val, key) }}:
-            </p>
-            <h3 style="unicode-bidi: plaintext">{{ extractValue(val) }}</h3>
-          </div>
-        </div>
-      </v-card>
-
-      <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Direct Payment > Issue Information ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-      <div v-if="transaction.dir" class="max-widget-width my-3">
-        <u-text-value-dashed>
-          <template v-slot:label>
-            <v-icon class="me-1" style="color: currentColor">loupe</v-icon>
-            {{ $t("global.commons.issued_at") }}
-          </template>
-          {{ getLocalTimeString(transaction.issued_at) }}
-        </u-text-value-dashed>
-
-        <u-text-value-dashed>
-          <template v-slot:label>
-            <v-icon class="me-1" style="color: currentColor"
-              >flip_camera_android
-            </v-icon>
-            {{ $t("global.commons.last_status") }}
-          </template>
-          {{ getTransactionStatusName(transaction.status) }}
-        </u-text-value-dashed>
+          <p v-else>
+            {{ extractLabel(val, key) }}
+            <strong>{{ extractValue(val) }}</strong>
+          </p>
+        </template>
       </div>
-    </td>
-
-    <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Normal Payment > Issue Information ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-
-    <td v-if="!transaction.dir" class="text-left">
-      <u-price
-        :amount="transaction.amount"
-        :currency="transaction.currency"
-      ></u-price>
-    </td>
-    <td v-if="!transaction.dir">
-      <span class="me-1 small">
-        <v-icon class="me-1" size="small" style="color: currentColor"
-          >loupe</v-icon
-        >
-        {{ $t("global.commons.issued_at") }}:</span
-      >
-      {{ getLocalTimeString(transaction.issued_at) }}
-      <br />
-      <span class="me-1 small">
-        <v-icon class="me-1" size="small" style="color: currentColor"
-          >flip_camera_android</v-icon
-        >
-        {{ $t("global.commons.last_status") }}:</span
-      >
-      {{ getTransactionStatusName(transaction.status) }}
     </td>
   </tr>
 </template>
@@ -231,14 +178,13 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 
 import { TransactionStatus } from "@selldone/core-js/enums/payment/TransactionStatus";
 import SImageUploader from "../../../../ui/uploader/SImageUploader.vue";
-import UTextValueDashed from "../../../../ui/text/value-dashed/UTextValueDashed.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import ImageMixin from "@selldone/components-vue/mixin/image/ImageMixin.ts";
 
 export default {
   name: "SShopRowCustomerPendingPayment",
   mixins: [DateMixin, ImageMixin],
-  components: { UTextValueDashed, SImageUploader },
+  components: { SImageUploader },
   props: {
     transaction: {
       require: true,
@@ -296,4 +242,30 @@ export default {
 };
 </script>
 
-<style scoped></style>
+<style lang="scss" scoped>
+.s-order-pay-pending {
+  &__actions {
+    display: grid;
+    gap: 4px;
+    margin-block: 10px 2px;
+  }
+  // Transfer details of a direct payment: each value under its label.
+  &__form {
+    margin-block-start: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background-color: rgb(var(--v-theme-surface));
+
+    p + p {
+      margin-block-start: 8px;
+    }
+    strong {
+      display: block;
+      font-size: 14px;
+      line-height: 22px;
+      color: rgb(var(--v-theme-on-surface));
+      unicode-bidi: plaintext;
+    }
+  }
+}
+</style>

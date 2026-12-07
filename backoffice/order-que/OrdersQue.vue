@@ -13,9 +13,32 @@
   -->
 
 <template>
+  <ul v-if="modern" class="orders-que--modern" role="list">
+    <li v-for="item in list" :key="item.code">
+      <v-icon size="16" aria-hidden="true">{{ item.icon }}</v-icon>
+      <span class="orders-que__stage">
+        <span class="orders-que__stage-label">{{ $t(item.name) }}</span>
+        <span class="orders-que__bar" aria-hidden="true"
+          ><span :style="{ width: share(item.code) }"
+        /></span>
+      </span>
+      <b>{{ numeralFormat(getQueCountBasketsByType(item.code), "0,0") }}</b>
+    </li>
+    <!-- Files are delivered on payment; other types have no stages on this card yet. -->
+    <li v-if="!list.length" class="orders-que__auto">
+      <v-icon size="16" aria-hidden="true">emoji_food_beverage</v-icon>
+      <span class="orders-que__stage-label">{{
+        $t(
+          type === ProductType.FILE.code
+            ? "b_product_dashboard.overview.stages_file"
+            : "b_product_dashboard.overview.stages_none",
+        )
+      }}</span>
+    </li>
+  </ul>
   <div
+    v-else
     class="d-flex justify-content-between align-items-center text-center"
-    :class="{ 'orders-que--modern': modern }"
   >
     <div
       v-for="(item, index) in list"
@@ -28,13 +51,10 @@
         <b>
           {{ numeralFormat(getQueCountBasketsByType(item.code), "0,0") }}
         </b>
-        <span v-if="modern" class="orders-que__stage-label">{{
-          $t(item.name)
-        }}</span>
       </span>
 
       <v-icon
-        v-if="!modern && index !== list.length - 1"
+        v-if="index !== list.length - 1"
         :color="dark ? '#fff' : '#000'"
         class="flex-grow-1 op-0-7 flip-rtl"
         size="16"
@@ -72,6 +92,7 @@ export default {
     },
   },
 
+  data: () => ({ ProductType }),
   computed: {
     list() {
       if (this.type === ProductType.PHYSICAL.code || this.type === "AVO")
@@ -93,6 +114,14 @@ export default {
     },
   },
   methods: {
+    share(delivery_state) {
+      const total = this.list.reduce(
+        (sum, item) => sum + this.getQueCountBasketsByType(item.code),
+        0,
+      );
+      const count = this.getQueCountBasketsByType(delivery_state);
+      return total && count ? `${Math.max(2, (100 * count) / total)}%` : "0%";
+    },
     getQueCountBasketsByType(delivery_state) {
       let order_que = this.orderQue.find((basket) => {
         return (
@@ -108,27 +137,50 @@ export default {
 
 <style scoped>
 .orders-que--modern {
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-block: 18px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
 }
-.orders-que--modern > div {
-  min-width: 50px;
-  flex: 1;
-}
-.orders-que--modern > div > span {
+.orders-que--modern > li {
   display: grid;
-  justify-items: center;
-  gap: 4px;
+  grid-template-columns: 18px minmax(0, 1fr) 44px;
+  gap: 10px;
+  align-items: center;
+  padding-block: 7px;
 }
-.orders-que--modern b {
-  font-size: 18px;
-  font-weight: 400;
-  line-height: 26px;
+.orders-que__stage {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
 }
 .orders-que__stage-label {
-  font-size: 11px;
-  line-height: 17px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.orders-que__bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--sd-modern-inset);
+}
+.orders-que__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: rgb(var(--v-theme-on-surface));
+  opacity: 0.78;
+}
+.orders-que--modern b {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.orders-que__auto {
+  grid-template-columns: 18px minmax(0, 1fr) !important;
+  align-items: start !important;
   color: var(--sd-modern-muted);
 }
 </style>

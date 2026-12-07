@@ -22,6 +22,7 @@
       :title="$t('process_center.modern.virtual_preparation')"
     >
       <template #icon><b-order-processing-icon name="virtual" class="--icon" /></template>
+      <template #append-title><b-order-step-status :status="stepStatus" /></template>
       <template #append-actions>
         <span
           class="sd-modern-status sd-modern-status--plain b-order-virtual-preparation-modern__stage"
@@ -213,6 +214,7 @@
 
 <script lang="ts">
 import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
+import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import { Basket } from "@selldone/core-js";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
@@ -220,7 +222,7 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 export default {
   name: "BOrderDashboardVirtualPreparing",
   mixins: [DateMixin],
-  components: { BOrderProcessingIcon },
+  components: { BOrderProcessingIcon, BOrderStepStatus },
   emits: ["confirm-preparing"],
   props: {
     modern: { type: Boolean, default: false },
@@ -281,6 +283,11 @@ export default {
         Basket.PhysicalOrderStates.SentOrder.code,
         Basket.PhysicalOrderStates.ToCustomer.code,
       ].includes(this.basket.delivery_state);
+    },
+    stepStatus() {
+      if (this.basket.reject || this.basket.status !== Basket.Status.Payed.code) return null;
+      if (this.checked) return "complete";
+      return this.prominent_action && this.writeShopAccess?.("ORDERS") ? "active" : null;
     },
     in_this_step() {
       return (

@@ -13,55 +13,64 @@
   -->
 
 <template>
-  <tr class="s--shop-row-customer-payment-record">
+  <!-- A record of a bill (sub) sits indented under that bill. -->
+  <tr :class="{ 'ps-4': sub }" class="s--shop-row-customer-payment-record">
     <td>
-      <v-icon v-if="sub" class="ms-5 flip-ltr" color="black"
-        >keyboard_return
-      </v-icon>
+      <img
+        v-if="gateway?.icon || gateway?.logo"
+        :src="getShopImagePath(gateway.icon || gateway.logo)"
+        class="me-2"
+        height="24"
+        alt=""
+      />
+      <bdi v-if="gateway?.name">{{ gateway.name }}</bdi>
+      <template v-if="card_label">
+        · <bdi>{{ card_label }}</bdi></template
+      >
+      <template v-else-if="payment.cod">
+        · {{ $t("process_center.payment_widget.cod") }}
+      </template>
+      <small v-if="paymentLabel" class="d-block">{{ paymentLabel }}</small>
 
-      <img :src="getShopImagePath(gateway.icon)" class="mx-2" height="24" />
-      {{ gateway.name }}
-
-      <v-chip v-if="isSubscribed" class="m-1" color="#4CAF50" variant="flat" size="small">
-        <v-icon size="small" start>credit_score</v-icon>
-        Subscribed
-      </v-chip>
-      <v-chip v-if="isUnsubscribed" class="m-1" color="#ddd" variant="flat" size="small">
-        <v-icon size="small" start>credit_card_off</v-icon>
-        Unsubscribed
-      </v-chip>
+      <!-- Recurring payment: whether the subscription is still active -->
+      <span
+        v-if="isSubscribed || isUnsubscribed"
+        :class="{ 's-order-status--green': isSubscribed }"
+        class="s-order-status"
+      >
+        {{
+          $t(
+            isSubscribed
+              ? "order_page.payment.subscribed"
+              : "order_page.payment.unsubscribed",
+          )
+        }}
+      </span>
     </td>
     <td class="text-left">
       <u-price :amount="payment.amount" :currency="payment.currency"></u-price>
     </td>
-    <td class="text-subtitle-2">
-      <div class="d-flex pt-2 align-items-center">
-        <div>
-          <u-payment-card
-            v-if="payment.card"
-            :card="payment.card"
-            :currency="payment.currency"
-            :method="payment.method"
-            horizontal
-          ></u-payment-card>
-          <span v-else-if="payment.cod">{{
-            $t("process_center.payment_widget.cod")
-          }}</span>
-
-          {{ getLocalTimeString(payment.payment_at) }}
-          <u-payment-billing-details
-            v-if="payment.billing_details"
-            :billing-detail="payment.billing_details"
-            class="min-width-200 mb-2"
-          ></u-payment-billing-details>
-        </div>
-
-        <u-map-countries-single
-          v-if="payment.card && payment.card.country"
-          :country="payment.card.country"
-          class="min-width-200 flex-grow-1 m-1"
-        ></u-map-countries-single>
-      </div>
+    <!-- Extra facts of this payment, kept under one line that opens them -->
+    <td v-if="dated || payment.card?.blockchain || payment.billing_details">
+      <time v-if="dated && payment.payment_at">
+        {{ getLocalTimeStringSmall(payment.payment_at) }}
+      </time>
+      <u-payment-card
+        v-if="payment.card?.blockchain"
+        :card="payment.card"
+        :currency="payment.currency"
+        :method="payment.method"
+        horizontal
+      ></u-payment-card>
+      <details v-if="payment.billing_details">
+        <summary>
+          {{ $t("order_page.payment.details") }}
+          <v-icon aria-hidden="true" size="16">expand_more</v-icon>
+        </summary>
+        <u-payment-billing-details
+          :billing-detail="payment.billing_details"
+        ></u-payment-billing-details>
+      </details>
     </td>
   </tr>
 </template>
@@ -69,17 +78,19 @@
 <script lang="ts">
 import UPaymentCard from "../../../../ui/payment/card/UPaymentCard.vue";
 import UPaymentBillingDetails from "../../../../ui/payment/billing-details/UPaymentBillingDetails.vue";
-import UMapCountriesSingle from "../../../../ui/map/countries/single/UMapCountriesSingle.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 export default {
   name: "SShopRowCustomerPaymentRecord",
   mixins: [DateMixin],
-  components: { UMapCountriesSingle, UPaymentBillingDetails, UPaymentCard },
+  components: { UPaymentBillingDetails, UPaymentCard },
   props: {
     payment: {
       require: true,
     },
+    paymentLabel: String,
+    /** Show when this payment was made. */
+    dated: Boolean,
     sub: {
       default: false,
       type: Boolean,
@@ -101,6 +112,19 @@ export default {
       if (!this.payment) return null;
       return this.payment.gateway;
     },
+
+    /** Brand and last digits of a bank card, such as "Visa •••• 4242". */
+    card_label() {
+      const card = this.payment?.card;
+      if (!card || card.blockchain) return null;
+      const last = String(card.card_no ?? "")
+        .replace(/\D/g, "")
+        .slice(-4);
+      const brand = card.brand
+        ? card.brand.charAt(0).toUpperCase() + card.brand.slice(1)
+        : null;
+      return [brand, last && "•••• " + last].filter(Boolean).join(" ");
+    },
   },
 };
 </script>
@@ -115,5 +139,24 @@ export default {
  */
 .s--shop-row-customer-payment-record {
   text-align: start;
+
+  .s-order-status {
+    display: flex;
+    font-weight: 400;
+  }
+  summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+  details[open] > summary .v-icon {
+    transform: rotate(180deg);
+  }
 }
 </style>

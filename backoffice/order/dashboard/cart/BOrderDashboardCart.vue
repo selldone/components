@@ -31,6 +31,9 @@
           :class="{ 'b-order-cart-modern__vendor-heading-icon': modernVendorPanel, 'me-1': !modern }"
         />
       </template>
+      <template v-if="modern" #append-title>
+        <b-order-step-status :status="stepStatus" />
+      </template>
       <template v-slot:append-actions>
         <time
           v-if="inlineItems && basket.reserved_at"
@@ -404,6 +407,7 @@
 
 <script lang="ts">
 import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
+import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import BOrderCart from "../../cart/BOrderCart.vue";
 import VariantItemViewMicro from "../../../../storefront/product/variant/VariantItemViewMicro.vue";
 import { Basket, BasketItem, PriceHelper } from "@selldone/core-js";
@@ -426,6 +430,7 @@ export default {
   inject: ["$vendor"],
   components: {
     BOrderProcessingIcon,
+    BOrderStepStatus,
     BVendorOrderIcon,
     BOrderCartItemsCircle,
     UPodWire,
@@ -556,6 +561,12 @@ export default {
         Basket.PhysicalOrderStates.SentOrder.code,
         Basket.PhysicalOrderStates.ToCustomer.code,
       ].includes(this.basket.delivery_state);
+    },
+    stepStatus() {
+      if (this.basket.reject || !this.isPayedOrCOD) return null;
+      if (this.checked) return "complete";
+      return this.in_this_step && !this.isConfirmDisabled &&
+        (this.isRolePanel || this.writeShopAccess?.("ORDERS")) ? "active" : null;
     },
     in_this_step() {
       return (

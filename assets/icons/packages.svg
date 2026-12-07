@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="packages-top" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#ffd9a0"/><stop offset="1" stop-color="#eeb066"/></linearGradient>
+    <linearGradient id="packages-left" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#e39d55"/><stop offset="1" stop-color="#c47a36"/></linearGradient>
+    <linearGradient id="packages-right" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f8c985"/><stop offset="1" stop-color="#e5a961"/></linearGradient>
+    <linearGradient id="packages-tape" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fbebcf"/><stop offset="1" stop-color="#f0d6a6"/></linearGradient>
+  </defs>
+  <path d="M29 8 L50 18.5 L29 29 L8 18.5 Z" fill="url(#packages-top)"/>
+  <path d="M8 18.5 L29 29 V52 L8 41.5 Z" fill="url(#packages-left)"/>
+  <path d="M29 29 L50 18.5 V41.5 L29 52 Z" fill="url(#packages-right)"/>
+  <path d="M16.4 14.3 L22.7 11.15 L43.7 21.65 L37.4 24.8 Z" fill="url(#packages-tape)"/>
+  <path d="M37.4 24.8 L43.7 21.65 V44.65 L37.4 47.8 Z" fill="url(#packages-tape)"/>
+  <path d="M29 29 V52" stroke="#fff" stroke-opacity=".35" stroke-width="1"/>
+  <g stroke="#3b5bdb" stroke-width="2.6" stroke-linecap="round" fill="none">
+    <path d="M56 18.5 V41.5"/>
+    <path d="M53.2 18.5 H58.8 M53.2 41.5 H58.8"/>
+    <path d="M31.5 56.8 L52.2 46.4"/>
+    <path d="M30.3 54.3 L32.7 59.3 M51 43.9 L53.4 48.9"/>
+  </g>
+</svg>

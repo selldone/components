@@ -13,7 +13,7 @@
   -->
 
 <template>
-  <div class="s--basket-vendor-order-item">
+  <div class="s-order-card s--basket-vendor-order-item">
     <!-- ------------------ Vendor Info ------------------ -->
     <v-row v-if="vendor" class="mb-0">
       <v-col class="text-start d-flex align-center" cols="12" md="6">
@@ -188,6 +188,7 @@
                 :href="delivery_info.tracking_url"
                 class="ms-2"
                 target="_blank"
+                rel="noopener noreferrer"
               >
                 <v-icon class="me-1">gps_fixed</v-icon>
                 {{ $t("order_page.delivery.tracking_url") }}
@@ -197,12 +198,15 @@
         </div>
 
         <div>
-          <delivery-timeline-transportation-order
+          <s-order-shipment-updates
             v-if="transportation_order"
-            :delivery-info="delivery_info"
-            :transportation-order="transportation_order"
-          >
-          </delivery-timeline-transportation-order>
+            :method="delivery_info?.type"
+            :pickup="is_pickup"
+            :placed-at="basket.reserved_at"
+            :seller="vendor?.name"
+            :shipment="transportation_order"
+            :state="vendorOrder.delivery_state"
+          />
         </div>
       </v-col>
     </v-row>
@@ -210,6 +214,7 @@
 </template>
 
 <script lang="ts">
+import "../card/order-card.scss";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UAvatarFolder from "@selldone/components-vue/ui/avatar/folder/UAvatarFolder.vue";
@@ -218,7 +223,7 @@ import SOrderParcelSummary from "../shipping/SOrderParcelSummary.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType.ts";
 import { Basket } from "@selldone/core-js/models";
 import UMapView from "@selldone/components-vue/ui/map/view/UMapView.vue";
-import DeliveryTimelineTransportationOrder from "@selldone/components-vue/storefront/order/delivery/DeliveryTimelineTransportationOrder.vue";
+import SOrderShipmentUpdates from "../shipping/SOrderShipmentUpdates.vue";
 import UMapGeoButton from "@selldone/components-vue/ui/map/geo-button/UMapGeoButton.vue";
 import { ShopTransportations } from "@selldone/core-js/enums/logistic/ShopTransportations.ts";
 import UMapImage from "@selldone/components-vue/ui/map/image/UMapImage.vue";
@@ -231,7 +236,7 @@ export default {
     SOrderParcelSummary,
     UMapImage,
     UMapGeoButton,
-    DeliveryTimelineTransportationOrder,
+    SOrderShipmentUpdates,
     UMapView,
     SOrderDeliveryStatusStepper,
     UAvatarFolder,

@@ -77,6 +77,8 @@ export interface ApiDocFlowBox {
   y: number;
   w: number;
   h: number;
+  /** Optional rendered anchor inside the tile, measured in the same stage coordinates. */
+  anchor?: { x: number; y: number; w: number; h: number };
 }
 
 export interface ApiDocFlowConnector {
@@ -733,6 +735,11 @@ function orthogonal(points: [number, number][]): { d: string; length: number } {
   return { d, length: Math.max(1, Math.ceil(length)) };
 }
 
+function centreX(box: ApiDocFlowBox): number {
+  const frame = box.anchor ?? box;
+  return frame.x + frame.w / 2;
+}
+
 /**
  * Tree link that cannot join its tiles directly. detour -2: a skip inside one row runs through the gap under
  * the row; 0+: the link runs through that outer lane at the inline end, leaving and entering tiles from their
@@ -751,7 +758,6 @@ function treeDetour(
     boxes.filter((other) => sameRow(other, box));
   const bottom = (box: ApiDocFlowBox) =>
     Math.max(...row(box).map((other) => other.y + other.h));
-  const centre = (box: ApiDocFlowBox) => box.x + box.w / 2;
   const middle = (box: ApiDocFlowBox) => box.y + box.h / 2;
   /** Middle of the gap under a row, or a short way below the last row. */
   const under = (box: ApiDocFlowBox) => {
@@ -774,10 +780,10 @@ function treeDetour(
   if (detour < 0) {
     const y = under(from);
     points = [
-      [centre(from), from.y + from.h],
-      [centre(from), y],
-      [centre(to), y],
-      [centre(to), to.y + to.h],
+      [centreX(from), from.y + from.h],
+      [centreX(from), y],
+      [centreX(to), y],
+      [centreX(to), to.y + to.h],
     ];
     labelled = 1;
   } else {
@@ -798,8 +804,8 @@ function treeDetour(
           [lane, middle(from)],
         ]
       : [
-          [centre(from), from.y + from.h],
-          [centre(from), under(from)],
+          [centreX(from), from.y + from.h],
+          [centreX(from), under(from)],
           [lane, under(from)],
         ];
     const enter: [number, number][] = open(to)
@@ -809,8 +815,8 @@ function treeDetour(
         ]
       : [
           [lane, over(to)],
-          [centre(to), over(to)],
-          [centre(to), to.y],
+          [centreX(to), over(to)],
+          [centreX(to), to.y],
         ];
     labelled = open(from) ? 0 : 1;
     points = [...leave, ...enter];
@@ -873,8 +879,8 @@ export function connectorPath(
           box.x < Math.max(from.x, to.x),
       ))
   ) {
-    const top: [number, number] = [from.x + from.w / 2, from.y];
-    const end: [number, number] = [to.x + to.w / 2, to.y];
+    const top: [number, number] = [centreX(from), from.y];
+    const end: [number, number] = [centreX(to), to.y];
     return cubic(top, [top[0], top[1] - 32], [end[0], end[1] - 32], end);
   }
   if (
@@ -899,12 +905,12 @@ export function connectorPath(
       ? Math.min(...boxes.map((box) => box.x)) - 20
       : Math.max(...boxes.map((box) => box.x + box.w)) + 20;
     const points = [
-      [from.x + from.w / 2, down ? from.y + from.h : from.y],
-      [from.x + from.w / 2, exit],
+      [centreX(from), down ? from.y + from.h : from.y],
+      [centreX(from), exit],
       [outside, exit],
       [outside, entry],
-      [to.x + to.w / 2, entry],
-      [to.x + to.w / 2, down ? to.y : to.y + to.h],
+      [centreX(to), entry],
+      [centreX(to), down ? to.y : to.y + to.h],
     ];
     return {
       d: points
@@ -934,18 +940,31 @@ export function connectorPath(
       ),
     };
   }
-  if (sameRow && Math.abs(start[0] - end[0]) >= 8) {
-    // Feedback links use the actual facing edges, including links against the reading direction.
-    start[0] = from.x < to.x ? from.x + from.w : from.x;
-    end[0] = from.x < to.x ? to.x : to.x + to.w;
-    start[1] += options.offset ?? 0;
-    end[1] += options.offset ?? 0;
-    const dx = (end[0] - start[0]) * 0.5;
-    return {
-      ...cubic(start, [start[0] + dx, start[1]], [end[0] - dx, end[1]], end),
-      horizontal: true,
-      ...((options.offset ?? 0) > 0 ? { below: true } : {}),
-    };
+  if (sameRow) {
+    // Feedback links face each other even when they run against the reading direction.
+    const moveRight = from.x < to.x;
+    const direction = moveRight ? 1 : -1;
+    const fromPort = from.anchor ?? from;
+    const toPort = to.anchor ?? to;
+    const gap = 5 * direction;
+    const fromX =
+      (moveRight ? fromPort.x + fromPort.w : fromPort.x) + (from.anchor ? gap : 0);
+    const toX =
+      (moveRight ? toPort.x : toPort.x + toPort.w) - (to.anchor ? gap : 0);
+    const clearance = from.anchor || to.anchor
+      ? (toX - fromX) * direction
+      : Math.abs(start[0] - end[0]);
+    if (clearance >= 8) {
+      const offset = options.offset ?? 0;
+      const fromY = fromPort.y + fromPort.h / 2 + offset;
+      const toY = toPort.y + toPort.h / 2 + offset;
+      const midpoint = (fromX + toX) / 2;
+      return {
+        ...cubic([fromX, fromY], [midpoint, fromY], [midpoint, toY], [toX, toY]),
+        horizontal: true,
+        ...(offset > 0 ? { below: true } : {}),
+      };
+    }
   }
   if (options.layered && from.x !== to.x) {
     const xm = (start[0] + end[0]) / 2;
@@ -953,10 +972,10 @@ export function connectorPath(
   }
   const down = to.y >= from.y;
   const top: [number, number] = [
-    from.x + from.w / 2,
+    centreX(from),
     down ? from.y + from.h : from.y,
   ];
-  const bottom: [number, number] = [to.x + to.w / 2, down ? to.y : to.y + to.h];
+  const bottom: [number, number] = [centreX(to), down ? to.y : to.y + to.h];
   const k = Math.max(24, Math.abs(bottom[1] - top[1]) * 0.6) * (down ? 1 : -1);
   return cubic(top, [top[0], top[1] + k], [bottom[0], bottom[1] - k], bottom);
 }

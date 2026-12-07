@@ -56,31 +56,34 @@
       </v-chip>
     </td>
     <td>
-      <div :title="getFromNowString(giftcard.expire_at)">
-        <small>
-          {{ $t("global.commons.expire_at") }}
-        </small>
-        <span class="small ms-1">
-          {{ getLocalDateString(giftcard.expire_at) }}</span
-        >
-      </div>
-      <div class="my-1">
-        <v-btn
-          v-if="!readonly"
-          class="nbt"
-          :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }"
-          :color="modern ? 'primary' : undefined"
-          :variant="modern ? 'text' : undefined"
-          size="x-small"
+      <div :class="{ 'b-order-payment-giftcard__details': modern }">
+        <div :title="getFromNowString(giftcard.expire_at)">
+          <small>{{ $t("global.commons.expire_at") }}</small>
+          <span class="small ms-1">{{ getLocalDateString(giftcard.expire_at) }}</span>
+        </div>
+        <router-link
+          v-if="modern && !readonly"
+          class="b-order-payment-giftcard__management"
+          :to="managementRoute"
           target="_blank"
-          :to="{
-            name: 'AdminGiftCardManagementPage',
-            params: { gift_card_type_id: giftcard.type_id },
-          }"
-          >{{ $t("global.commons.management") }}
-
-          <v-icon end size="small">{{ modern ? 'north_east' : 'launch' }}</v-icon>
-        </v-btn>
+          rel="noopener noreferrer"
+        >
+          <span class="b-order-payment-giftcard__management-label">
+            {{ $t("global.commons.management") }}
+            <v-icon size="14" aria-hidden="true">north_east</v-icon>
+          </span>
+          <v-tooltip
+            :text="$t('process_center.modern.payment_gift_card_link_help')"
+            activator="parent" location="top" open-on-focus :persistent="false"
+            content-class="sd-modern-tooltip text-start"
+          />
+        </router-link>
+        <div v-else-if="!modern && !readonly" class="my-1">
+          <v-btn class="nbt" size="x-small" target="_blank" :to="managementRoute">
+            {{ $t("global.commons.management") }}
+            <v-icon end size="small">launch</v-icon>
+          </v-btn>
+        </div>
       </div>
     </td>
   </tr>
@@ -105,7 +108,44 @@ export default {
     },
     modern: { type: Boolean, default: false },
   },
+  computed: {
+    managementRoute() {
+      return {
+        name: "AdminGiftCardManagementPage",
+        params: { gift_card_type_id: this.giftcard.type_id },
+      };
+    },
+  },
 };
 </script>
 
-<style scoped></style>
+<style scoped>
+.b-order-payment-giftcard__details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+}
+
+.b-order-payment-giftcard__management {
+  display: inline-flex;
+  align-items: center;
+  color: rgb(var(--v-theme-primary));
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.b-order-payment-giftcard__management-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-block-end: 1px solid currentColor;
+}
+
+@media (max-width: 680px), (pointer: coarse) {
+  .b-order-payment-giftcard__management {
+    min-block-size: 44px;
+  }
+}
+</style>

@@ -119,7 +119,7 @@ export default {
     },
     categories() { return ['all','order','payment','message','note']; },
     sections() { return buildTimelineSections(this.timelines, this.filter); },
-    visibleCount() { return this.timelines.filter(item=>this.filter==='all'||getTimelineCategory(item.type)===this.filter).length; },
+    visibleCount() { return this.timelines.filter(item=>this.filter==='all'||getTimelineCategory(item.type, item.data)===this.filter).length; },
     firstBundleKey() { return this.sections.flatMap(section=>section.rows).find(row=>row.bundle)?.key; },
     orderImage() { return this.getBasketTypeImage(this.order.type); },
   },

@@ -41,6 +41,7 @@
         v-if="!readonly && cashback"
         size="x-small"
         target="_blank"
+        rel="noopener noreferrer"
         class="tnt"
         :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }"
         :color="modern ? 'primary' : undefined"
@@ -52,6 +53,12 @@
         :append-icon="modern ? 'north_east' : 'launch'"
       >
         {{ $t("global.commons.cashback") }}
+        <v-tooltip
+          v-if="modern"
+          :text="$t('process_center.modern.payment_cashback_link_help')"
+          activator="parent" location="top" open-on-focus :persistent="false"
+          content-class="sd-modern-tooltip text-start"
+        />
       </v-btn>
     </td>
   </tr>

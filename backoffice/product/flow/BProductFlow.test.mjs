@@ -147,3 +147,39 @@ assert.equal(visibleLinks("fulfillment", {
 })[0].to.name, "Vendor_ProductOrdersPage");
 
 console.log("Product flow: native branches, live summaries, and permission-scoped settings links passed.");
+
+// Ready to sell counts each red row once as a blocker; a missing image is the only warning.
+// A single assigned vendor satisfies the marketplace check.
+const readiness = flowExports.default.computed.readiness;
+const status = (product, extra = {}) => readiness.call({
+  $product: { type: "PHYSICAL", quantity: 3, icon: "a.png", price: 10, ...product },
+  isSubscription: false, isMarketplace: false, IS_VENDOR_PANEL: false, ...extra,
+});
+const issues = (product, extra) => status(product, extra).blockers;
+assert.equal(JSON.stringify(status({})), JSON.stringify({ blockers: 0, warnings: 0 }));
+assert.equal(JSON.stringify(status({ quantity: 0, icon: null, price: 0 })), JSON.stringify({ blockers: 2, warnings: 1 }));
+assert.equal(issues({ type: "FILE", quantity: 0, files: [] }), 1);
+assert.equal(issues({ type: "FILE", quantity: 0, files: [{ id: 1 }] }), 0);
+assert.equal(issues({ locations: { DE: [] } }), 1);
+assert.equal(issues({ locations: {}, location_rules: [] }), 1);
+assert.equal(issues({ locations: {}, location_rules: [{ id: 1 }] }), 0);
+assert.equal(issues({}, { isSubscription: true }), 1);
+assert.equal(issues({}, { isMarketplace: true }), 1);
+assert.equal(issues({ vendor: { id: 2 } }, { isMarketplace: true }), 0);
+assert.equal(issues({}, { isMarketplace: true, IS_VENDOR_PANEL: true }), 0);
+
+const readyLabel = (value) => flowExports.default.computed.readinessLabel.call({
+  readiness: value,
+  $t: (key, count) => `${key.split(".").at(-1)}${count === undefined ? "" : `:${count}`}`,
+});
+assert.equal(readyLabel({ blockers: 0, warnings: 0 }), "ready_ok");
+assert.equal(readyLabel({ blockers: 3, warnings: 1 }), "ready_blockers:3 · ready_warnings:1");
+assert.equal(readyLabel({ blockers: 0, warnings: 1 }), "ready_warnings:1");
+
+// Diagram tiles: a short plan count, two-line labels and captions, and a readable rail that scrolls past nine steps.
+const flowFile = readFileSync(new URL("BProductFlow.vue", import.meta.url), "utf8");
+assert.match(flowFile, /\$t\("b_product_dashboard\.flow\.overview\.plans_count", plans\.length\)/);
+assert.doesNotMatch(flowFile, /product_flow\.pricing\.subscription_pricing_msg/);
+assert.match(flowFile, /\.api-doc-content__tile-head strong\) \{[^}]*-webkit-line-clamp: 2;[^}]*overflow-wrap: normal;/);
+assert.match(flowFile, /\.b-product-flow__node-summary \{[^}]*-webkit-line-clamp: 2;/);
+assert.match(flowFile, /min-inline-size: calc\(var\(--product-flow-columns\) \* 106px - 14px\);/);

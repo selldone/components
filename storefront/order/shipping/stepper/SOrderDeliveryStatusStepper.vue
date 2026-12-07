@@ -65,13 +65,13 @@
             type="button"
             class="s-order-delivery-status-stepper__help"
             :aria-label="$t(item.name)"
-            @click.stop
+            @click="openTooltipOnClick && $event.stopPropagation()"
           >
             <v-tooltip
               activator="parent"
               location="top"
               :open-on-focus="true"
-              :open-on-click="true"
+              :open-on-click="openTooltipOnClick"
               :persistent="false"
               :max-width="300"
               content-class="sd-modern-tooltip text-start"
@@ -167,6 +167,10 @@ export default {
     modernTooltips: {
       type: Boolean,
       default: false,
+    },
+    openTooltipOnClick: {
+      type: Boolean,
+      default: true,
     },
     modernTooltipPrefix: {
       type: String,

@@ -13,10 +13,7 @@
   -->
 
 <template>
-  <div
-    class="s--basket-vendor-orders widget shadow my-3 mx-0 mx-md-3"
-    v-if="vendor_orders"
-  >
+  <div v-if="vendor_orders" class="s--basket-vendor-orders">
     <s-basket-vendor-order-item
       v-for="v in vendor_orders"
       :key="v.id"
@@ -69,6 +66,8 @@ export default {
 ━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
  */
 .s--basket-vendor-orders {
+  display: grid;
+  gap: 20px;
   text-align: start;
 }
 </style>

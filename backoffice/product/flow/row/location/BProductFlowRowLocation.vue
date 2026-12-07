@@ -17,17 +17,32 @@
     <v-list-item
       :prepend-icon="locations_count ? 'mode_of_travel' : 'public'"
       :title="
-        $t(modern ? 'b_product_dashboard.flow.location_title' : 'product_flow.location.title', {
+        modern ? $t('b_product_inventory.locations.title') : $t('product_flow.location.title', {
           status: locations_count
-            ? $t(modern ? 'b_product_dashboard.flow.location_custom' : 'product_flow.location.status.has_restriction', {
+            ? $t('product_flow.location.status.has_restriction', {
                 count: locations_count,
               })
-            : $t(modern ? 'b_product_dashboard.flow.location_inherited' : 'product_flow.location.status.no_restriction'),
+            : $t('product_flow.location.status.no_restriction'),
         })
       "
       class="flex-grow-1"
     >
-      <v-list-item-subtitle v-if="shop_countries?.length">
+      <v-list-item-subtitle v-if="modern">
+        <b-product-locations-summary :locations="locations" :rules="$product.location_rules || []" :countries="shop_countries" />
+        <div v-if="invalid_countries.length" class="b-product-flow__caption">
+          <span class="sd-modern-status__dot sd-modern-status__dot--error" aria-hidden="true" />
+          {{ invalid_countries.map((i) => getCountryName(i)).join(", ") }}:
+          {{ $t("b_product_dashboard.overview.outside_store_countries") }}
+        </div>
+        <div v-if="shop_countries?.length" class="b-product-flow__caption">
+          {{ $t("b_product_dashboard.overview.store_sells_to", { count: shop_countries.length }) }}
+        </div>
+        <div v-else-if="shop_countries" class="b-product-flow__caption">
+          <span class="sd-modern-status__dot sd-modern-status__dot--error" aria-hidden="true" />
+          {{ $t("product_flow.location.disable_for_all_countries_msg") }}
+        </div>
+      </v-list-item-subtitle>
+      <v-list-item-subtitle v-else-if="shop_countries?.length">
         <span v-if="modern" class="sd-modern-status__dot sd-modern-status__dot--success" aria-hidden="true" />
         <v-icon v-else class="me-1" color="green">check_circle</v-icon>
 
@@ -48,7 +63,7 @@
       </v-list-item-subtitle>
 
       <v-chip
-        v-for="country in countries"
+        v-for="country in modern ? [] : countries"
         :key="country"
         class="ma-1"
         :color="modern ? undefined : '#fafafa'"
@@ -107,7 +122,7 @@
         color="primary"
         variant="text"
       >
-        <v-avatar class="avatar-gradient -thin -shop me-1" size="24">
+        <v-avatar v-if="!modern" class="avatar-gradient -thin -shop me-1" size="24">
           <v-img :src="getShopImagePath($shop.icon, 64)"></v-img>
         </v-avatar>
         {{ $t("product_flow.location.shop_locations") }}
@@ -122,19 +137,22 @@
         color="primary"
         variant="text"
       >
-        <v-avatar class="avatar-gradient -thin -product me-1" size="24">
+        <v-avatar v-if="!modern" class="avatar-gradient -thin -product me-1" size="24">
           <v-img :src="getShopImagePath($product.icon, 64)"></v-img>
         </v-avatar>
-        {{ $t("product_flow.location.product_locations") }}
+        {{ modern ? $t("global.actions.edit") : $t("product_flow.location.product_locations") }}
+        <v-icon v-if="modern" end size="15" class="flip-image-rtl">arrow_forward</v-icon>
       </v-btn>
     </div>
   </v-row>
 </template>
 
 <script lang="ts">
+import BProductLocationsSummary from "../../../location/summary/BProductLocationsSummary.vue";
+
 export default {
   name: "BProductFlowRowLocation",
-  components: {},
+  components: { BProductLocationsSummary },
   inject: ["$shop", "$product"],
 
   props: { modern: { type: Boolean, default: false } },
@@ -163,6 +181,9 @@ export default {
     },
     countries() {
       return [...new Set([...Object.keys(this.locations || {}), ...Object.keys(this.ruleCounts)])];
+    },
+    invalid_countries() {
+      return this.countries.filter((country) => !this.isValidLocation(country));
     },
     ruleCounts() {
       const counts = {};

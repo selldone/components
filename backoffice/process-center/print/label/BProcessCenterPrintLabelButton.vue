@@ -24,6 +24,10 @@
     :action-label="$t('process_center.label_export.open_pdf')"
     :href="labelUrl"
   >
+    <template v-if="$slots.activator" #activator="slotProps">
+      <slot name="activator" v-bind="slotProps" />
+    </template>
+
     <template #preview="{ format }">
       <b-process-center-label-preview :page="pages[format]" />
     </template>

@@ -12,172 +12,168 @@
   - Tread carefully, for you're treading on dreams.
   -->
 
-<template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div class="s--shop-basket-items-list widget shadow my-3 mx-0 mx-md-3">
-    <h2 class="d-flex align-center">
-      <v-icon class="me-1" color="#111">shopping_bag</v-icon>
-      {{ $t("global.commons.cart") }}
-      <v-spacer></v-spacer>
-    </h2>
+<template>
+  <s-order-card
+    :title="$t('global.commons.items')"
+    class="s--shop-basket-items-list"
+    icon="shopping_bag"
+  >
+    <template #status>
+      {{ $t("order_page.hero.items", { count: items.length }, items.length) }}
+    </template>
 
-    <v-list-subheader class="px-0"></v-list-subheader>
-
-    <v-data-table
-      v-model="selected"
-      :header-props="{ sortByText: $t('global.commons.sort_by') }"
-      :headers="headers"
-      :hide-default-footer="!items || items.length <= 10"
-      :items="items"
-      :items-per-page="10"
-      class="bg-transparent"
-      density="compact"
+    <s-shop-basket-row
+      v-for="item in items"
+      :key="item.id"
+      :image="item.variant?.image"
+      :product="item.product"
+      :to="{
+        name: window.$storefront.routes.PRODUCT_PAGE,
+        params: { product_id: item.product_id },
+      }"
+      class="s-order-item"
     >
-      <template v-slot:item.product_id="{ item }">
-        <div class="d-flex align-center">
-          <router-link
-            :to="{
-              name: window.$storefront.routes.PRODUCT_PAGE,
-              params: {
-                product_id: item.product_id,
-              },
-            }"
-          >
-            <v-img
-              :max-height="isFile ? '42px' : '84px'"
-              :max-width="isFile ? '42px' : '84px'"
-              :src="
-                item.product.icon
-                  ? getShopImagePath(
-                      item.variant?.image
-                        ? item.variant?.image
-                        : item.product.icon,
-                      64,
-                    )
-                  : getProductImage(item.product_id)
-              "
-              aspect-ratio="1"
-              class="mx-auto my-2 rounded pointer-pointer border"
-              min-height="62"
-              min-width="62"
-              color="#fff"
-            />
-          </router-link>
-          <v-btn
-            v-if="isFile && isPayed"
-            class="mx-2"
-            color="green"
-            size="large"
-            variant="flat"
-            @click="$emit('show-download-list', item)"
-          >
-            <v-icon class="me-2">cloud_download</v-icon>
-            {{ $t("global.actions.download") }}
-          </v-btn>
-        </div>
-      </template>
-
-      <template v-slot:item.product.title="{ item }">
-        <div class="min-width-200 text-start">
-          <p class="m-0">
-            <b>{{ item.product.title }}</b>
-
-            <v-tooltip location="bottom">
-              <template v-slot:activator="{ props }">
-                <i
-                  v-if="item.product.original"
-                  class="fas fa-certificate text-primary mx-2"
-                  v-bind="props"
-                ></i>
-              </template>
-              <span
-                >{{ $t("order_page.basket_items.original_warranty") }}
-              </span>
-            </v-tooltip>
-
-            <v-tooltip location="bottom">
-              <template v-slot:activator="{ props }">
-                <i
-                  v-if="item.product.warranty"
-                  class="fas fa-shield-alt text-success mx-2"
-                  v-bind="props"
-                ></i>
-              </template>
-              <span> {{ item.product.warranty }}</span>
-            </v-tooltip>
-          </p>
-          <small class="m-0">
-            {{ item.product.title_en?.limitWords(32) }}</small
-          >
-
-          <variant-item-view-micro
-            v-if="item.variant"
-            :product-variant="item.variant"
-          />
-
-          <s-shop-basket-item-tax-info
-            :currency="item.currency"
-            :tax="item.tax"
-            class="mt-1"
-            dense
-          />
-        </div>
-
-        <div
-          v-if="
-            item.preferences &&
-            item.preferences.valuation &&
-            item.product.price_input === 'custom'
-          "
-        >
-          <v-btn
-            class="tnt ma-1"
-            color="primary"
-            size="small"
-            @click="showCustomizeDetail(item)"
-            >Customized
-          </v-btn>
-        </div>
-      </template>
-
-      <template v-slot:item.count="{ item }">
-        <u-text-decimal
-          class="font-weight-black me-2"
-          :value="
-            item.count + (item.count_adjustment ? item.count_adjustment : 0)
-          "
-          :decimals="item.product?.unit_float ? 3 : 0"
-          compact
-        ></u-text-decimal>
-
-        <i
-          v-if="
-            !item.check &&
-            basket.delivery_state === Basket.PhysicalOrderStates.CheckQueue.code
-          "
-          class="fa fa-spinner fa-pulse fa-fw"
-          title="Waiting to confirm by seller..."
+      <template #meta>
+        <variant-item-view-micro
+          v-if="item.variant"
+          :product-variant="item.variant"
         />
-        <i v-else-if="item.check" class="fas fa-check-circle text-success" />
-        <i v-else class="fas fa-times-circle text-danger" />
+        <small v-if="item.product.original">
+          <v-icon color="primary" size="14">verified</v-icon>
+          {{ $t("order_page.basket_items.original_warranty") }}
+        </small>
+        <small v-if="item.product.warranty">
+          <v-icon color="success" size="14">shield</v-icon>
+          {{ item.product.warranty }}
+        </small>
 
-        <v-chip v-if="item.count_adjustment" size="x-small" color="#333" variant="flat" class="ma-1">
-          {{$t('global.commons.adjusted')}}:  {{item.count_adjustment}}
+        <!-- ▃▃▃▃▃▃▃▃▃ Price input mode for physical products ▃▃▃▃▃▃▃▃▃ -->
+        <small v-if="item.preferences?.dim_1 && item.preferences?.dim_2">
+          <span :title="$t('global.commons.width')">{{
+            item.preferences.dim_1
+          }}</span>
+          ×
+          <span :title="$t('global.commons.length')">{{
+            item.preferences.dim_2
+          }}</span>
+          <template
+            v-if="
+              item.preferences.dim_3 && item.product?.price_input === 'volume'
+            "
+          >
+            ×
+            <span :title="$t('global.commons.height')">{{
+              item.preferences.dim_3
+            }}</span>
+          </template>
+        </small>
 
-          <v-tooltip activator="parent" location="bottom" content-class="bg-black text-start">
-            {{$t('global.commons.original_amount')}}: <b>{{item.count}}  {{ item.product?.unit ? item.product.unit : "🞪" }}</b><br>
-            {{$t('global.commons.adjustment_amount')}}: <b>{{item.count_adjustment}}  {{ item.product?.unit ? item.product.unit : "🞪" }}</b>
+        <s-shop-basket-item-tax-info
+          :currency="item.currency"
+          :tax="item.tax"
+          class="mt-1"
+          dense
+        />
+      </template>
+
+      <template #price>
+        <u-price
+          :amount="item.count * item.price - (item.offer_amount || 0)"
+          :currency="item.currency"
+        ></u-price>
+        <div class="s-order-item__sub">
+          <template v-if="item.dis">
+            <u-price
+              :amount="item.count * (item.price + item.dis)"
+              :currency="item.currency"
+              line-through
+            ></u-price>
+            ·
+          </template>
+          <u-text-decimal
+            :decimals="item.product?.unit_float ? 3 : 0"
+            :value="item.count + (item.count_adjustment || 0)"
+            compact
+          ></u-text-decimal>
+          {{ item.product?.unit }} ×
+          <u-price :amount="item.price" :currency="item.currency"></u-price>
+
+          <!-- Seller confirmation of this line -->
+          <v-icon
+            v-if="
+              !item.check &&
+              basket.delivery_state ===
+                Basket.PhysicalOrderStates.CheckQueue.code
+            "
+            size="14"
+            :title="$t('order_page.basket_items.waiting_confirm')"
+            >hourglass_empty</v-icon
+          >
+          <v-icon v-else-if="item.check" color="success" size="14"
+            >check_circle</v-icon
+          >
+          <v-icon v-else color="error" size="14">cancel</v-icon>
+        </div>
+        <div v-if="item.offer_amount" class="s-order-item__sub">
+          {{ $t("global.commons.offer") }}
+          <u-price
+            :amount="-item.offer_amount"
+            :currency="item.currency"
+          ></u-price>
+        </div>
+        <v-chip v-if="item.count_adjustment" size="x-small" variant="tonal">
+          {{ $t("global.commons.adjusted") }}: {{ item.count_adjustment }}
+
+          <v-tooltip
+            activator="parent"
+            content-class="bg-black text-start"
+            location="bottom"
+          >
+            {{ $t("global.commons.original_amount") }}:
+            <b>{{ item.count }} {{ item.product?.unit || "🞪" }}</b
+            ><br />
+            {{ $t("global.commons.adjustment_amount") }}:
+            <b>{{ item.count_adjustment }} {{ item.product?.unit || "🞪" }}</b>
 
             <div class="border-top border-white mt-1 pt-1">
-              {{$t('global.commons.final_amount')}}: <b>{{item.count + item.count_adjustment}}  {{ item.product?.unit ? item.product.unit : "🞪" }}</b>
+              {{ $t("global.commons.final_amount") }}:
+              <b
+                >{{ item.count + item.count_adjustment }}
+                {{ item.product?.unit || "🞪" }}</b
+              >
             </div>
           </v-tooltip>
         </v-chip>
+      </template>
 
-        <div v-if="item.product.inputs && item.product.inputs.length">
+      <template v-if="hasActions(item)" #actions>
+        <v-btn
+          v-if="isFile && isPayed"
+          class="s-order-btn"
+          color="primary"
+          prepend-icon="cloud_download"
+          variant="flat"
+          @click="$emit('show-download-list', item)"
+        >
+          {{ $t("global.actions.download") }}
+        </v-btn>
+
+        <v-btn
+          v-if="
+            item.preferences?.valuation && item.product.price_input === 'custom'
+          "
+          class="s-order-btn"
+          color="primary"
+          variant="text"
+          @click="showCustomizeDetail(item)"
+          >{{ $t("order_page.basket_items.customized") }}
+        </v-btn>
+
+        <div v-if="item.product.inputs?.length">
           <v-btn
-            class="tnt my-1"
-            color="success"
-            size="small"
+            class="s-order-btn"
+            prepend-icon="add"
+            variant="outlined"
             @click.stop="
               () => {
                 selected_item = item;
@@ -185,251 +181,129 @@
               }
             "
           >
-            <v-icon start>add</v-icon>
-            User data form
+            {{ $t("global.basket_item_message.title") }}
           </v-btn>
           <v-progress-linear
             :model-value="getFilledPercent(item)"
             class="mt-1"
-            color="#AFB42B"
+            color="success"
             rounded
-            striped
-            style="max-width: 166px"
           ></v-progress-linear>
         </div>
 
-        <!-- ▃▃▃▃▃▃▃▃▃ Price input mode for physical products ▃▃▃▃▃▃▃▃▃ -->
-        <div
-          v-if="
-            item.preferences && item.preferences.dim_1 && item.preferences.dim_2
-          "
-          class="mt-2 d-flex align-stretch align-center"
-        >
-          <div
-            :title="$t('global.commons.width')"
-            class="pa-1 m-1 rounded border flex-grow-1"
-          >
-            {{ item.preferences.dim_1 }}
-          </div>
-          <v-icon size="x-small" class="my-auto">close</v-icon>
-          <div
-            :title="$t('global.commons.length')"
-            class="pa-1 m-1 rounded border flex-grow-1"
-          >
-            {{ item.preferences.dim_2 }}
-          </div>
-          <template
-            v-if="
-              item.preferences.dim_3 && item.product?.price_input === 'volume'
-            "
-          >
-            <v-icon size="x-small" class="my-auto">close</v-icon>
-            <div
-              :title="$t('global.commons.height')"
-              class="pa-1 m-1 rounded border flex-grow-1"
+        <template v-if="isPhysical">
+          <!-- A request exists: its state, and the request itself while it can still change -->
+          <div v-if="item.return_request" class="s-order-item__return">
+            <span
+              :style="{
+                '--order-status': getStateItemStateObject(
+                  item.return_request.state,
+                ).color,
+              }"
+              class="s-order-status"
             >
-              {{ item.preferences.dim_3 }}
-            </div>
-          </template>
-        </div>
+              {{ $t("order_page.basket_items.return_requested") }} ·
+              {{ $t(getStateItemStateObject(item.return_request.state).name) }}
+            </span>
+            <v-btn
+              v-if="canReturn(item)"
+              class="s-order-btn s-order-item__link"
+              color="primary"
+              variant="text"
+              @click.stop="showReturnForm(item)"
+            >
+              {{ $t("order_page.basket_items.view_request") }}
+            </v-btn>
+          </div>
+
+          <div v-else-if="canReturn(item)" class="s-order-item__return">
+            <v-btn
+              class="s-order-btn"
+              prepend-icon="undo"
+              variant="outlined"
+              @click.stop="showReturnForm(item)"
+            >
+              {{ $t("order_page.basket_items.return_item") }}
+            </v-btn>
+            <span class="s-order-muted">
+              {{
+                $t("order_page.basket_items.returnable_until", {
+                  date: returnUntil(item),
+                })
+              }}
+            </span>
+          </div>
+        </template>
       </template>
-
-      <template v-slot:item.price="{ item }">
-        <u-price
-          :amount="item.price + item.dis"
-          :currency="item.currency"
-        ></u-price>
-      </template>
-
-      <template v-slot:item.total_price="{ item }">
-        <u-price
-          :amount="item.count * (item.price + item.dis)"
-          :currency="item.currency"
-        ></u-price>
-      </template>
-
-      <template v-slot:item.dis="{ item }">
-        <u-price
-          v-if="item.dis"
-          :amount="-item.count * item.dis"
-          :currency="item.currency"
-        ></u-price>
-
-        <div v-if="item.offer_amount">
-          <v-chip color="blue" variant="flat" size="small" title="Offer">
-            <v-icon start>add</v-icon>
-            <u-price
-              :amount="-item.offer_amount"
-              :currency="item.currency"
-            ></u-price>
-          </v-chip>
-        </div>
-      </template>
-
-      <template v-slot:item.final_price="{ item }">
-        <u-price
-          :amount="
-            item.count * item.price -
-            (item.offer_amount ? item.offer_amount : 0)
-          "
-          :currency="item.currency"
-        ></u-price>
-      </template>
-
-      <template v-if="isPhysical" v-slot:item.return_request="{ item }">
-        <p v-if="item.return_request">
-          <v-icon
-            :color="getStateItemStateObject(item.return_request.state).color"
-            class="me-2"
-            size="small"
-          >
-            {{ getStateItemStateObject(item.return_request.state).icon }}
-          </v-icon>
-
-          {{ $t(getStateItemStateObject(item.return_request.state).name) }}
-        </p>
-
-        <v-btn
-          v-if="
-            item.product.return_warranty &&
-            inDayRange(basket.delivery_at, item.product.return_warranty) &&
-            (!item.return_request || item.return_request.state === 'Pending')
-          "
-          :size="
-            item.return_request && item.return_request.state === 'Pending'
-              ? 'small'
-              : undefined
-          "
-          color="red"
-          rounded
-          variant="flat"
-          @click.stop="
-            () => {
-              selected_item = item;
-              bottom_sheet = true;
-            }
-          "
-        >
-          <v-icon start>
-            {{
-              item.return_request && item.return_request.state === "Pending"
-                ? "edit"
-                : "keyboard_return"
-            }}
-          </v-icon>
-          {{ $t("order_page.basket_items.return") }}
-        </v-btn>
-      </template>
-    </v-data-table>
+    </s-shop-basket-row>
 
     <!-- -------------------------- Return request-------------------------- -->
 
-    <v-bottom-sheet
+    <s-shop-basket-item-return-form
+      v-if="selected_item"
       v-model="bottom_sheet"
-      width="98vw"
-      max-width="840"
-      persistent
-      scrollable
-      content-class="rounded-t-xl"
-    >
-      <s-shop-basket-item-return-form
-        v-if="selected_item"
-        :basket-item="selected_item"
-        @onClose="bottom_sheet = false"
-      />
-    </v-bottom-sheet>
+      :basket-item="selected_item"
+    />
 
     <!-- ██████████████████████ Dialog >  User form ██████████████████████ -->
 
-    <v-bottom-sheet
+    <s-order-dialog
       v-model="bottom_sheet_user_message"
-      fullscreen
-      scrollable
-      transition="dialog-bottom-transition"
+      :title="$t('global.basket_item_message.title')"
+      icon="edit_note"
+      max-width="640"
     >
-      <v-card v-if="selected_item" class="text-start">
-        <v-card-title class="d-flex align-center">
-          <v-avatar
-            v-if="selected_item.product.icon"
-            class="me-2"
-            rounded
-            size="42"
-          >
-            <v-img :src="getShopImagePath(selected_item.product.icon, 128)" />
-          </v-avatar>
-          <div>
-            {{ selected_item.product.title }}
-            <small class="d-block">
-              {{ selected_item.product.title_en }}
-              <variant-item-view-micro
-                v-if="selected_item.variant"
-                :product-variant="selected_item.variant"
-                class="mx-2 inline-block p-0"
-              />
-            </small>
-          </div>
-        </v-card-title>
-
-        <v-card-text>
-          <v-container>
-            <basket-item-user-message-form
-              :basket="basket"
-              :product="selected_item.product"
-              :variant-id="selected_item.variant_id"
-              :basket-item-id="selected_item.id"
-              force-show
+      <template v-if="selected_item">
+        <p class="s-order-subject">
+          <v-avatar v-if="selected_item.product.icon" rounded="lg" size="32">
+            <v-img
+              :src="getShopImagePath(selected_item.product.icon, 128)"
+              alt=""
             />
-          </v-container>
-        </v-card-text>
-
-        <v-card-actions>
-          <div class="widget-buttons">
-            <v-btn
-              size="x-large"
-              variant="text"
-              @click="bottom_sheet_user_message = false"
-            >
-              <v-icon start>close</v-icon>
-              {{ $t("global.actions.close") }}
-            </v-btn>
-          </div>
-        </v-card-actions>
-      </v-card>
-    </v-bottom-sheet>
+          </v-avatar>
+          <strong>{{ selected_item.product.title }}</strong>
+          <variant-item-view-micro
+            v-if="selected_item.variant"
+            :product-variant="selected_item.variant"
+          />
+        </p>
+        <basket-item-user-message-form
+          :basket="basket"
+          :product="selected_item.product"
+          :variant-id="selected_item.variant_id"
+          :basket-item-id="selected_item.id"
+          force-show
+        />
+      </template>
+    </s-order-dialog>
 
     <!-- ██████████████████████ Dialog > Valuation (Pricing form) ██████████████████████ -->
 
-    <v-dialog
+    <s-order-dialog
       v-model="customize_detail_dialog"
-      fullscreen
-      scrollable
-      transition="dialog-bottom-transition"
+      :title="$t('order_page.basket_items.customized')"
+      icon="tune"
+      max-width="720"
     >
-      <v-card>
-        <v-card-title></v-card-title>
-        <v-card-text v-if="selected_item">
-          <s-product-section-valuation
-            :current-variant="selected_item.variant"
-            :preferences="selected_item.preferences"
-            :product="selected_item.product"
-            readonly
-          ></s-product-section-valuation>
-        </v-card-text>
-        <v-card-actions>
-          <div class="widget-buttons">
-            <v-btn
-              size="x-large"
-              variant="text"
-              @click="customize_detail_dialog = false"
-            >
-              <v-icon start>close</v-icon>
-              {{ $t("global.actions.close") }}
-            </v-btn>
-          </div>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-  </div>
+      <template v-if="selected_item">
+        <p class="s-order-subject">
+          <v-avatar v-if="selected_item.product.icon" rounded="lg" size="32">
+            <v-img
+              :src="getShopImagePath(selected_item.product.icon, 128)"
+              alt=""
+            />
+          </v-avatar>
+          <strong>{{ selected_item.product.title }}</strong>
+        </p>
+        <s-product-section-valuation
+          :current-variant="selected_item.variant"
+          :preferences="selected_item.preferences"
+          :product="selected_item.product"
+          readonly
+        ></s-product-section-valuation>
+      </template>
+    </s-order-dialog>
+  </s-order-card>
 </template>
 
 <script lang="ts">
@@ -442,11 +316,17 @@ import { Basket, BasketItemReturn } from "@selldone/core-js";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UTextDecimal from "@selldone/components-vue/ui/text/decimal/UTextDecimal.vue";
 import SShopBasketItemTaxInfo from "../../../storefront/order/basket/SShopBasketItemTaxInfo.vue";
+import SShopBasketRow from "./SShopBasketRow.vue";
+import SOrderCard from "../card/SOrderCard.vue";
+import SOrderDialog from "../card/SOrderDialog.vue";
 
 export default {
   name: "SShopBasketItemsList",
   mixins: [DateMixin],
   components: {
+    SOrderCard,
+    SOrderDialog,
+    SShopBasketRow,
     SShopBasketItemTaxInfo,
     UTextDecimal,
     SProductSectionValuation,
@@ -459,11 +339,6 @@ export default {
       required: true,
       type: Array,
     },
-    selectable: {
-      required: false,
-      type: Boolean,
-      default: false,
-    },
     basket: {
       required: true,
       type: Object,
@@ -475,8 +350,6 @@ export default {
       bottom_sheet_user_message: false,
       bottom_sheet: false,
       selected_item: null,
-
-      selected: [],
 
       //-----------------------------------
       customize_detail_dialog: false,
@@ -499,74 +372,40 @@ export default {
     isPayed() {
       return this.basket.status === "Payed";
     },
-
-    headers() {
-      const out = [
-        {
-          title: "",
-          align: "start",
-          value: "product_id",
-        },
-        {
-          title: this.$t("order_page.basket_items.table.product"),
-          align: "start",
-          value: "product.title",
-        },
-        {
-          title: this.$t("order_page.basket_items.table.count"),
-          align: "start",
-          value: "count",
-        },
-
-        {
-          title: this.$t("order_page.basket_items.table.unit_price"),
-          align: "center",
-          value: "price",
-          sortable: true,
-        },
-        {
-          title: this.$t("order_page.basket_items.table.total_price"),
-          align: "center",
-          sortable: false,
-          value: "total_price",
-        },
-        {
-          title: this.$t("order_page.basket_items.table.discount"),
-          align: "center",
-          value: "dis",
-        },
-        {
-          title: this.$t("order_page.basket_items.table.final_price"),
-          align: "center",
-          value: "final_price",
-          sortable: false,
-        },
-      ];
-
-      if (this.isPhysical) {
-        out.push({
-          text: this.$t("order_page.basket_items.table.returned"),
-          align: "center",
-          value: "return_request",
-          sortable: true,
-        });
-      }
-
-      return out;
-    },
   },
 
-  watch: {
-    selected() {
-      if (this.selectable) this.$emit("select", this.selected);
-    },
-    selectable(val) {
-      this.selected = [];
-    },
-  },
-  created() {},
+  emits: ["show-download-list"],
 
   methods: {
+    canReturn(item) {
+      return (
+        item.product.return_warranty &&
+        this.inDayRange(
+          this.basket.delivery_at,
+          item.product.return_warranty,
+        ) &&
+        (!item.return_request || item.return_request.state === "Pending")
+      );
+    },
+    /** Last day the item can be sent back: the return period starts on the delivery day. */
+    returnUntil(item) {
+      const date = new Date(this.basket.delivery_at);
+      date.setDate(date.getDate() + item.product.return_warranty - 1);
+      return this.getLocalDateStringSmall(date);
+    },
+    showReturnForm(item) {
+      this.selected_item = item;
+      this.bottom_sheet = true;
+    },
+    hasActions(item) {
+      return (
+        (this.isFile && this.isPayed) ||
+        (item.preferences?.valuation &&
+          item.product.price_input === "custom") ||
+        item.product.inputs?.length ||
+        (this.isPhysical && (item.return_request || this.canReturn(item)))
+      );
+    },
     getStateItemStateObject(state) {
       return BasketItemReturn.States[state]
         ? BasketItemReturn.States[state]
@@ -592,15 +431,95 @@ export default {
 };
 </script>
 <style lang="scss" scoped>
-/*
-━━━━━━━━━━━━━━━━━━━━ 🎺 Variables ━━━━━━━━━━━━━━━━━━━━
- */
-.s--shop-basket-items-list {
-}
+// Rows of the shared cart item card, listed inside one order card in the order page type scale.
+.s--shop-basket-items-list .s-order-item {
+  padding: 16px 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
 
-/*
-━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
- */
-.s--shop-basket-items-list {
+  & + .s-order-item {
+    border-block-start: 1px solid var(--order-line);
+  }
+  &:last-of-type {
+    padding-block-end: 0;
+  }
+  :deep(.s-cart-row__head) {
+    grid-template-columns: 64px minmax(0, 1fr) fit-content(40%);
+    align-items: start;
+    gap: 6px 14px;
+  }
+  :deep(.s-cart-row__tile) {
+    border-radius: 14px;
+  }
+  // Every line of one order has the same type, so the kind label is left out.
+  :deep(.s-cart-row__identity .s-cart-row__kind) {
+    display: none;
+  }
+  :deep(.s-cart-row__identity h3) {
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  :deep(.s-cart-row__identity small),
+  :deep(.s--shop-basket-item-tax-info) {
+    margin-block-start: 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  :deep(.s-cart-row__price) {
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  :deep(.s-cart-row__actions) {
+    margin-block-start: 10px;
+    padding-block-start: 0;
+    padding-inline-start: 78px;
+    border: 0;
+  }
+}
+.s-order-item__sub {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--order-muted);
+
+  .u--price {
+    font-weight: inherit;
+  }
+}
+// Return action with its deadline, or the state of the request that was sent.
+.s-order-item__return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+
+  .s-order-status {
+    font-weight: 400;
+  }
+  .v-btn.s-order-btn.s-order-item__link {
+    min-height: 32px;
+    padding: 0 4px;
+    font-size: 13px;
+  }
+}
+// The shared row drops the price under the title below this width.
+@container (max-width: 360px) {
+  .s--shop-basket-items-list .s-order-item {
+    :deep(.s-cart-row__head) {
+      grid-template-columns: 48px minmax(0, 1fr);
+      gap: 6px 12px;
+    }
+    :deep(.s-cart-row__price) {
+      white-space: normal;
+    }
+    :deep(.s-cart-row__actions) {
+      padding-inline-start: 0;
+    }
+  }
 }
 </style>

@@ -22,9 +22,11 @@
         (isSubscription
           ? $t('product_flow.tax.title')
           : $t('global.commons.tax')) +
-        (current_tax_profile
-          ? ` ● ${current_tax_profile.name}`
-          : ` ● ${$t('product_flow.tax.default_shop')}`)
+        (modern
+          ? ''
+          : current_tax_profile
+            ? ` ● ${current_tax_profile.name}`
+            : ` ● ${$t('product_flow.tax.default_shop')}`)
       "
       class="flex-grow-1"
     >
@@ -39,7 +41,11 @@
           aria-hidden="true"
         />
         <v-icon v-else class="me-1" color="green">check_circle</v-icon>
-        <span v-html="tax_profile_desc"></span>
+        <template v-if="modern">
+          {{ current_tax_profile ? current_tax_profile.name : $t("product_flow.tax.default_shop") }}
+          <div class="b-product-flow__caption" v-html="tax_profile_desc.replaceAll(' | ', ' · ')"></div>
+        </template>
+        <span v-else v-html="tax_profile_desc"></span>
       </template>
     </v-list-item>
 
@@ -52,11 +58,12 @@
         color="primary"
         variant="text"
       >
-        <v-avatar class="avatar-gradient -thin -shop me-1" size="24">
+        <v-avatar v-if="!modern" class="avatar-gradient -thin -shop me-1" size="24">
           <v-img :src="getShopImagePath($shop.icon, 64)"></v-img>
         </v-avatar>
 
         {{ $t("product_flow.tax.tax_profiles") }}
+        <v-icon v-if="modern" end size="15" class="flip-image-rtl">arrow_forward</v-icon>
       </v-btn>
     </div>
   </v-row>

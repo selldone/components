@@ -4,6 +4,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import * as Vue from "vue";
 import { renderToString } from "vue/server-renderer";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { JSDOM } from "jsdom";
 import { parse, compileScript, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
 
@@ -238,6 +239,13 @@ async function childScreen(name, props, globals = {}) {
     ...attrs, "data-route": attrs.to ? JSON.stringify(attrs.to) : undefined,
   }, slots.default?.()) };
   const locals = Object.fromEntries(Object.keys(component.components ?? {}).map((key) => [key, passthrough]));
+  if (locals.BOrderStepStatus) {
+    locals.UWidgetHeader = { props: ["title"], setup: (props, { slots }) => () => Vue.h("header", [
+      Vue.h("h2", [slots.icon?.(), slots.title?.(), props.title]), slots.actions?.(), slots["append-actions"]?.(),
+    ]) };
+    locals.BOrderStepStatus = { props: ["status"], setup: (props) => () => props.status
+      ? Vue.h("span", { "data-step-status": props.status }) : null };
+  }
   locals.BBoxInput = { render: () => Vue.h("span", { "data-package-picker": "true" }) };
   locals.BOrderPaymentActionsRefundButton = { render: () => Vue.h("button", { "data-refund-action": "true" }) };
   locals.UNumberInput = { props: ["label"], setup: (props) => () => Vue.h("span", { "data-manual-input": "true" }, props.label) };
@@ -254,14 +262,25 @@ async function childScreen(name, props, globals = {}) {
       getFromNowString: () => "fixture elapsed", getLocalTimeString: () => "fixture time",
       getShopImagePath: (value) => value, getUserAvatar: (id) => `/fixture/avatar/${id}` },
   }, props);
+  const router = name === "BOrderPaymentRowGiftcard" ? createRouter({
+    history: createMemoryHistory(),
+    routes: [{
+      path: "/gift-card/:gift_card_type_id/list",
+      name: "AdminGiftCardManagementPage",
+      component: passthrough,
+    }],
+  }) : null;
+  if (router) app.use(router);
   const code = templates.get(name) + templates.get("BOrderDashboardTrackingDetails");
   for (const name of new Set(Array.from(code.matchAll(/resolveComponent\("([^"]+)"/g), (match) => match[1]))) {
+    if (router && name === "router-link") continue;
     app.component(name, name === "v-btn" ? button : name === "v-tooltip" ? {
       setup: (_, { slots }) => () => Vue.h("span", slots.activator?.({ props: {} })),
     } : passthrough);
   }
   Object.assign(app.config.globalProperties, {
-    $t: (key) => key, $tm: () => [], $route: { params: {}, matched: [] },
+    $t: (key) => key, $tm: () => [],
+    ...(router ? {} : { $route: { params: {}, matched: [] } }),
     $store: { getters: { getOrderSendingQue: [] } },
     GlobalRules: { url: () => () => true },
     ...globals,
@@ -285,6 +304,8 @@ for (const state of ["CheckQueue", "PreparingOrder", "SentOrder", "ToCustomer"])
   assert.ok(toggle, "Vendor delivery has a named disclosure");
   assert.equal(toggle.getAttribute("aria-expanded"), String(state !== "CheckQueue"));
   assert.ok(document.body.textContent.includes("vendor_fulfillment.delivery.title"));
+  const marker = document.querySelector(".b-order-delivery-vendor__heading h2 > [data-step-status]");
+  assert.equal(marker?.dataset.stepStatus, state === "ToCustomer" ? "complete" : state !== "CheckQueue" && canWrite ? "active" : undefined);
   assert.ok(document.body.textContent.includes("process_center.modern.bill_summary"), "Bill remains available while delivery details collapse");
   assert.ok(document.body.textContent.includes("Fixture receiver"), "Receiver remains available while delivery details collapse");
   assert.equal(document.querySelectorAll("[data-carrier-booking]").length, state === "PreparingOrder" && canWrite ? 1 : 0);
@@ -302,12 +323,34 @@ for (const modern of [true, false]) for (const isRolePanel of [true, false]) {
     modern, isRolePanel, shop: { transportations: [] },
     basket: { type: "PHYSICAL", status: "Payed", delivery_state: "OrderConfirm", items: [],
       delivery_info: { type: null, weight: 1, volume: { width: 10, height: 10, length: 10 } } },
-  });
+  }, { writeShopAccess: (region) => region === "ORDERS" });
   assert.equal(document.querySelectorAll("[data-package-picker]").length, isRolePanel ? 0 : 1,
     "Shop box picker must not mount in either role presentation");
   assert.equal(document.querySelectorAll("[data-manual-input]").length, 4,
     "Role packing retains manual weight and dimensions");
+  assert.equal(document.querySelector("h2 > [data-step-status]")?.dataset.stepStatus, modern ? "active" : undefined);
 }
+const preparation = components.get("BOrderDashboardPreparing");
+const merchantStatus = (state, status = "Payed", write = true, extraBasket = {}) => ({
+  basket: { delivery_state: state, status, ...extraBasket }, writeShopAccess: (region) => region === "ORDERS" && write,
+});
+const preparationStatus = (context) => preparation.computed.preparationStepStatus.call({ ...context,
+  checked: preparation.computed.checked.call(context), in_this_step: preparation.computed.in_this_step.call(context),
+  is_ready_action_disabled: false,
+});
+assert.equal(preparationStatus(merchantStatus("OrderConfirm", "COD", false)), null);
+assert.equal(preparationStatus(merchantStatus("PreparingOrder", "COD", false)), "complete");
+assert.equal(preparationStatus(merchantStatus("ToCustomer", "Canceled")), null);
+assert.equal(preparationStatus(merchantStatus("OrderConfirm", "Reserved")), null);
+const deliveryStatus = (context) => delivery.computed.deliveryStepStatus.call({ ...context,
+  isDelivered: delivery.computed.isDelivered.call(context), in_this_step: delivery.computed.in_this_step.call(context),
+  isDeliveryActionDisabled: false, is_current_receipt_step: delivery.computed.is_current_receipt_step.call(context),
+});
+assert.equal(deliveryStatus(merchantStatus("PreparingOrder", "COD", false)), null);
+assert.equal(deliveryStatus(merchantStatus("PreparingOrder", "COD")), "active");
+assert.equal(deliveryStatus(merchantStatus("SentOrder", "COD")), "active");
+assert.equal(deliveryStatus(merchantStatus("ToCustomer", "COD", false)), "complete");
+assert.equal(deliveryStatus(merchantStatus("ToCustomer", "Payed", true, { reject: "ShopOwnerFault" })), null);
 for (const readonly of [true, false]) {
   const cashback = await childScreen("BOrderPaymentRowCashback", { readonly, modern: true,
     order: { cashback_order: { amount_cashback: 3, currency: "USD", cashback: { id: 11, title: "Fixture cashback", description: "Fixture reward" } } },
@@ -318,7 +361,14 @@ for (const readonly of [true, false]) {
     giftcard: { number: "fixture-card", amount: 3, currency: "USD", type_id: 12, expire_at: "2026-01-08" },
   });
   assert.ok(giftcard.body.textContent.includes("fixture-card"));
-  assert.equal(giftcard.querySelectorAll("[data-route]").length, readonly ? 0 : 1);
+  const management = giftcard.querySelector('a[href="/gift-card/12/list"]');
+  if (readonly) {
+    assert.equal(giftcard.querySelector("a"), null);
+  } else {
+    assert.equal(management?.target, "_blank");
+    assert.equal(management?.rel, "noopener noreferrer");
+    assert.ok(management.textContent.includes("global.commons.management"));
+  }
 }
 
 for (const modern of [true, false]) for (const isRolePanel of [true, false]) {

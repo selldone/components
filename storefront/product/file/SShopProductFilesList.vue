@@ -13,93 +13,61 @@
   -->
 
 <template>
-  <v-list class="border-between-vertical bg-transparent text-start">
-    <v-list-item
+  <!-- Files of a product: type, name, access and size, with one download action per file -->
+  <ul class="s--shop-product-files-list">
+    <li
       v-for="file in files"
       :key="file.id"
-      :class="{ 'row-hover': canDownload(file), pen: !canDownload(file) }"
-      @click="
-        canDownload(file)
-          ? file.download_link
-            ? window.open(file.download_link, '_blank')
-            : getBuyerFileUrl(file)
-          : undefined
-      "
+      :class="{ '-open': canDownload(file) }"
+      class="s--shop-product-files-list__file"
+      @click="download(file)"
     >
-      <!--    v-bind="file.download_link ? { href: file.download_link } : undefined" -->
-      <template v-slot:prepend>
-        <v-avatar tile>
-          <img :src="FileHelper.GetFileExtensionImage(file.name)" :alt="`File Format`" />
-        </v-avatar>
-      </template>
+      <span class="s--shop-product-files-list__type">
+        <img
+          :src="FileHelper.GetFileExtensionImage(file.name)"
+          alt=""
+          height="24"
+          width="24"
+        />
+      </span>
+      <div class="s--shop-product-files-list__identity">
+        <strong :title="file.name">{{ file.name }}</strong>
+        <small>
+          <template v-if="file.sample">
+            {{ $t("global.commons.sample") }} ·
+          </template>
+          <bdi dir="ltr">{{ meta(file) }}</bdi>
+        </small>
+      </div>
 
-      <v-list-item-title class="text-subtitle-2 py-1 d-flex align-center">
-        <div
-          :title="file.name"
-          class="flex-grow-1 single-line inline-block font-weight-black"
-        >
-          {{ file.name }}
-        </div>
-
-        <v-chip
-          v-if="file.sample"
-          class="mx-2"
-          color="#009688"
-          variant="flat"
-          label
-          size="small"
-          style="min-width: 68px"
-          >Sample
-        </v-chip>
-        <v-chip
-          v-else
-          class="mx-2"
-          color="#673AB7"
-          variant="flat"
-          label
-          size="small"
-          style="min-width: 68px"
-        >
-          <v-icon size="small" start>diamond</v-icon>
-          Paid
-        </v-chip>
-      </v-list-item-title>
-      <v-list-item-subtitle>
-        <v-btn
-          v-if="file.download_link"
-          :color="copied_items.includes(file.id) ? 'green' : 'primary'"
-          size="small"
-          title="Copy download link."
-          variant="text"
-          @click.stop="
-            copyToClipboard(file.download_link);
-            copied_items.add(file.id);
-          "
-        >
-          <v-icon class="me-1" size="small"
-            >{{ copied_items.includes(file.id) ? "check_circle" : "file_copy" }}
-          </v-icon>
-          {{ $t("global.commons.download_link") }}
-        </v-btn>
-      </v-list-item-subtitle>
-
-      <v-list-item-action style="flex-basis: 50px">
-        <div class="text-center english-field text-subtitle-2" dir="ltr">
-          {{ file.size == null ? "—" : numeralFormat(file.size, "0.[0] ib") }}
-        </div>
-
-        <v-btn
-          v-if="canDownload(file)"
-          :loading="busy_get_file === file"
-          color="#1976D2"
-          icon
-          title="Download"
-        >
-          <v-icon>cloud_download</v-icon>
-        </v-btn>
-      </v-list-item-action>
-    </v-list-item>
-  </v-list>
+      <!-- The link of a prepared file can be copied, for another device or a download manager -->
+      <v-btn
+        v-if="file.download_link"
+        :color="copied_items.includes(file.id) ? 'green' : undefined"
+        :icon="copied_items.includes(file.id) ? 'check' : 'link'"
+        :title="$t('global.commons.download_link')"
+        size="small"
+        variant="text"
+        @click.stop="
+          copyToClipboard(file.download_link);
+          copied_items.add(file.id);
+        "
+      />
+      <v-btn
+        v-if="canDownload(file)"
+        :loading="busy_get_file === file"
+        :title="$t('global.actions.download')"
+        color="primary"
+        icon="download"
+        size="small"
+        variant="tonal"
+        @click.stop="download(file)"
+      />
+      <v-icon v-else :title="$t('global.commons.paid')" size="18">
+        lock_outline
+      </v-icon>
+    </li>
+  </ul>
 </template>
 
 <script lang="ts">
@@ -146,6 +114,24 @@ export default {
 
   created() {},
   methods: {
+    /** Open a prepared link, or ask the server for the buyer's link of this file. */
+    download(file) {
+      if (!this.canDownload(file)) return;
+      if (file.download_link) window.open(file.download_link, "_blank");
+      else this.getBuyerFileUrl(file);
+    },
+
+    /** Format and size of a file, such as "JPG · 198 KiB". */
+    meta(file) {
+      const extension = /\.([a-z0-9]{1,5})$/i.exec(file.name || "")?.[1];
+      return [
+        extension?.toUpperCase(),
+        file.size == null ? null : this.numeralFormat(file.size, "0.[0] ib"),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
+
     getBuyerFileUrl(file) {
       if (
         !this.USER() &&
@@ -215,15 +201,56 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-/*
-━━━━━━━━━━━━━━━━━━━━ 🎺 Variables ━━━━━━━━━━━━━━━━━━━━
- */
 .s--shop-product-files-list {
-}
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: start;
 
-/*
-━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
- */
-.s--shop-product-files-list {
+  &__file {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-block: 10px;
+
+    & + & {
+      border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+    }
+    &.-open {
+      cursor: pointer;
+    }
+    // A file the visitor cannot get yet stays listed, quieter.
+    &:not(.-open) {
+      opacity: 0.6;
+    }
+  }
+  &__type {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background-color: rgba(var(--v-theme-on-surface), 0.045);
+  }
+  &__identity {
+    display: grid;
+    flex: 1 1 0;
+    min-width: 0;
+
+    strong {
+      overflow: hidden;
+      font-size: 14px;
+      line-height: 22px;
+      font-weight: 600;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    small {
+      font-size: 13px;
+      line-height: 20px;
+      color: rgba(var(--v-theme-on-surface), 0.62);
+    }
+  }
 }
 </style>

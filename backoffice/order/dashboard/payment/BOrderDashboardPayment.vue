@@ -42,7 +42,10 @@
       <template #icon><b-order-processing-icon name="payment" class="--icon me-2" /></template>
       <template v-if="modern" v-slot:title>
         <span class="b-order-payment__title-stack">
-          <span class="sd-modern-title-text">{{ $t('process_center.payment_widget.title') }}</span>
+          <span class="b-order-payment__title-line">
+            <span class="sd-modern-title-text">{{ $t('process_center.payment_widget.title') }}</span>
+            <b-order-step-status :status="paymentStepStatus" />
+          </span>
           <span class="sd-modern-subtitle">{{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_payment_subtitle' : isHyper ? 'process_center.modern.hyper_payment_subtitle' : isAvocado ? 'process_center.modern.avocado_payment_subtitle' : isPOS ? 'process_center.modern.pos_payment_subtitle' : 'process_center.modern.payment_subtitle') }}</span>
         </span>
       </template>
@@ -73,8 +76,10 @@
               class="ms-2"
               height="20"
             />
-            <v-tooltip v-if="modern" activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">
-              {{ $t('process_center.modern.payment_check_help', { gateway: gateway.name }) }}
+            <v-tooltip v-if="modern" activator="parent" location="top" :open-on-focus="true" :persistent="false" content-class="sd-modern-tooltip text-start">
+              {{ payment.dir || payment.cod
+                ? $t('process_center.modern.payment_recorded_status_help')
+                : $t('process_center.modern.payment_check_help', { gateway: gateway.name }) }}
             </v-tooltip>
           </v-btn>
 
@@ -98,8 +103,10 @@
             <v-icon start>refresh</v-icon>
             {{ $t("global.actions.check") }}
             <img :src="getShopImagePath(item.logo)" class="mx-1" height="20" />
-            <v-tooltip v-if="modern" activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">
-              {{ $t('process_center.modern.payment_check_help', { gateway: item.name }) }}
+            <v-tooltip v-if="modern && item.unique_id" activator="parent" location="top" :open-on-focus="true" :persistent="false" content-class="sd-modern-tooltip text-start">
+              {{ item.dir || item.cod
+                ? $t('process_center.modern.payment_recorded_status_help')
+                : $t('process_center.modern.payment_check_help', { gateway: item.name }) }}
             </v-tooltip>
           </v-btn>
           </template>
@@ -143,11 +150,115 @@
           <span v-if="is_require_capture" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot sd-modern-status__dot--warning" />{{ $t('process_center.payment_widget.require_capture') }}</span>
           <span v-if="isCanceled" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot sd-modern-status__dot--error" />{{ $t('process_center.payment_widget.processing_cancel') }}</span>
           <span v-if="isModernFulfillment && order.status === 'Canceled'" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot sd-modern-status__dot--error" />{{ $t('global.basket_status.canceled') }}</span>
-          <span v-if="isSucceeded" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot sd-modern-status__dot--success" />{{ $t('process_center.payment_widget.paid') }}</span>
+          <span v-if="isSucceeded && !is_require_capture && !paymentProgress?.refunded && (!paymentProgress || paymentProgress.basis === paymentProgress.received)" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot sd-modern-status__dot--success" />{{ $t('process_center.payment_widget.paid') }}</span>
           <span v-if="isCOD" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot sd-modern-status__dot--warning" />{{ $t('global.commons.cod') }}</span>
           <span v-if="payment" class="sd-modern-status sd-modern-status--plain"><span class="sd-modern-status__dot" :class="payment.livemode ? 'sd-modern-status__dot--success' : 'sd-modern-status__dot--warning'" />{{ payment.livemode ? $t('shop_gateway.transactions.live_mode') : $t('shop_gateway.transactions.test_mode') }}</span>
           <span v-if="order.subscription_id" class="sd-modern-status sd-modern-status--plain"><v-icon size="16">shopping_bag</v-icon>SN-{{ order.subscription_id }}</span>
         </div>
+        <section v-if="paymentProgress" class="b-order-payment__progress" :aria-label="$t('process_center.modern.cod_progress')">
+          <div class="b-order-payment__progress-heading">
+            <div v-if="paymentProgress.currency && !paymentProgress.mixed && (paymentProgress.recorded.length || paymentProgress.basis !== null || paymentProgress.total === 0)" class="b-order-payment__progress-received">
+              {{ $t(paymentProgress.refunded && paymentProgress.net !== null ? 'process_center.modern.progress_net' : paymentProgress.hasCredit ? 'process_center.modern.progress_recorded_applied' : 'process_center.modern.cod_progress_received') }}
+              <u-price :amount="paymentProgress.refunded && paymentProgress.net !== null ? paymentProgress.net : paymentProgress.received" :currency="paymentProgress.currency" />
+            </div>
+            <span v-else>{{ $t('process_center.modern.cod_progress') }}</span>
+            <v-btn class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t('process_center.modern.cod_progress')">
+              <v-icon size="14" aria-hidden="true">info_outline</v-icon>
+              <v-tooltip activator="parent" location="top" :open-on-focus="true" :open-on-click="true" content-class="sd-modern-tooltip text-start">
+                {{ $t(paymentProgress.notice || 'process_center.modern.progress_help') }}
+              </v-tooltip>
+            </v-btn>
+          </div>
+          <div v-if="paymentProgress.total !== null" class="b-order-payment__progress-context">
+            {{ $t(paymentProgress.scope) }}
+            <u-price :amount="paymentProgress.total" :currency="paymentProgress.currency" />
+          </div>
+          <div class="b-order-payment__progress-track" :class="{ 'b-order-payment__progress-track--neutral': paymentProgress.basis === null }">
+            <v-tooltip
+              v-for="(segment, index) in paymentProgressSegments"
+              :key="`${index}-${segment.phase}`"
+              location="top"
+              content-class="sd-modern-tooltip text-start"
+              :open-delay="150"
+              open-on-hover
+              open-on-focus
+              open-on-click
+              interactive
+            >
+              <template #activator="{ props }">
+                <button
+                  v-bind="props"
+                  type="button"
+                  class="b-order-payment__progress-segment"
+                  :class="`b-order-payment__progress-segment--${segment.phase}`"
+                  :style="{ flexGrow: segment.share }"
+                  :aria-label="segment.label"
+                />
+              </template>
+              <strong>{{ segment.label }}</strong>
+              <div class="d-flex align-baseline flex-wrap ga-2">
+                <u-price v-if="segment.amount !== null" :amount="segment.amount" :currency="segment.currency" />
+                <span v-if="segment.status">{{ segment.status }}</span>
+              </div>
+            </v-tooltip>
+          </div>
+          <p v-if="paymentProgress.refunded || paymentProgress.pendingRefund" class="b-order-payment__progress-refunds">
+            <span v-if="paymentProgress.refunded">
+              {{ $t('process_center.modern.progress_before_refunds') }}
+              <u-price :amount="paymentProgress.received" :currency="paymentProgress.currency" />
+            </span>
+            <span v-if="paymentProgress.refunded" class="b-order-payment__progress-refunded">
+              <v-icon size="15" aria-hidden="true">undo</v-icon>
+              {{ $t(paymentProgress.refundIncomplete ? 'process_center.modern.progress_refunded'
+                : paymentProgress.net === 0 && (order.status === 'Canceled' || paymentProgress.basis === paymentProgress.received)
+                  ? 'process_center.modern.progress_fully_refunded'
+                  : 'process_center.modern.progress_partially_refunded') }}
+              <u-price :amount="paymentProgress.refunded" :currency="paymentProgress.currency" />
+            </span>
+            <span v-if="paymentProgress.pendingRefund">
+              {{ $t('process_center.modern.progress_refund_pending') }}
+              <u-price :amount="paymentProgress.pendingRefund" :currency="paymentProgress.currency" />
+            </span>
+          </p>
+          <p v-if="paymentProgress.difference !== null" class="b-order-payment__progress-context b-order-payment__progress-difference">
+            {{ $t('process_center.modern.progress_difference') }}
+            <u-price :amount="paymentProgress.difference" :currency="paymentProgress.currency" />
+          </p>
+          <p v-else-if="paymentProgress.basis === null || !paymentProgress.stages.length" class="b-order-payment__progress-context">
+            {{ $t(paymentProgressNote) }}
+          </p>
+          <p v-if="isSubscription && next_payment_date" class="b-order-payment__progress-context">
+            {{ $t('process_center.modern.subscription_next_estimate') }} · {{ getLocalTimeString(next_payment_date) }}
+          </p>
+          <component
+            :is="order.cod_deposit || paymentProgress.mixed || paymentProgress.stages.length === 1 ? 'div' : 'details'"
+            v-if="paymentProgress.stages.length"
+            :key="order.id"
+            class="b-order-payment__progress-details"
+          >
+            <summary v-if="!order.cod_deposit && !paymentProgress.mixed && paymentProgress.stages.length > 1">{{ $t('process_center.modern.progress_details') }}</summary>
+            <ul class="b-order-payment__progress-stages">
+              <li v-for="(stage, index) in paymentProgress.stages" :key="index">
+                <v-icon :color="stage.refunded ? 'error' : ['recorded', 'credit'].includes(stage.phase) ? 'success' : stage.phase === 'canceled' ? undefined : 'warning'" size="16" aria-hidden="true">
+                  {{ stage.refunded ? 'undo' : ['recorded', 'credit'].includes(stage.phase) ? 'check_circle' : stage.phase === 'canceled' ? 'remove_circle_outline' : 'schedule' }}
+                </v-icon>
+                <div>
+                  <span>{{ stage.name || $t(stage.label, { number: stage.number }) }}</span>
+                  <strong><u-price :amount="stage.amount" :currency="stage.currency" /><bdi v-if="paymentProgress.mixed"> {{ stage.currency }}</bdi></strong>
+                  <span class="b-order-payment__progress-status">{{ $t(`process_center.modern.progress_phase_${stage.phase}`) }}</span>
+                  <div v-if="stage.refunded" class="b-order-payment__progress-refunded">
+                    {{ $t('process_center.modern.progress_refunded') }}
+                    <u-price :amount="stage.refunded" :currency="stage.currency" />
+                  </div>
+                  <div v-if="stage.refundPending" class="b-order-payment__progress-status">
+                    {{ $t('process_center.modern.progress_refund_pending') }}
+                    <u-price :amount="stage.refundPending" :currency="stage.currency" />
+                  </div>
+                </div>
+              </li>
+            </ul>
+          </component>
+        </section>
       </div>
       <p v-else>
         <span :class="{ 'text-muted': !isPayed }" class="h3">
@@ -225,6 +336,23 @@
           By Subscription ● <b class="mx-1">SN-{{ order.subscription_id }}</b>
         </v-chip>
       </p>
+
+      <dl v-if="!modern && order.cod_deposit" class="d-flex flex-wrap ga-4 my-3">
+        <div>
+          <dt class="sd-modern-subtitle">
+            {{ $t(order.cod_deposit.paid ? 'process_center.modern.cod_advance_paid' : 'process_center.modern.cod_advance_pending') }}
+          </dt>
+          <dd class="ms-0 font-weight-bold">
+            <u-price :amount="order.cod_deposit.amount" :currency="order.cod_deposit.currency" />
+          </dd>
+        </div>
+        <div v-if="order.status !== 'Canceled' && !isPayed">
+          <dt class="sd-modern-subtitle">{{ $t('process_center.modern.cod_balance_to_collect') }}</dt>
+          <dd class="ms-0 font-weight-bold">
+            <u-price :amount="order.cod_deposit.remaining" :currency="order.cod_deposit.currency" />
+          </dd>
+        </div>
+      </dl>
 
       <!-- █████████████████████ User & Customer █████████████████████ -->
 
@@ -599,14 +727,13 @@
 
         <p class="mt-1">
           <i class="fas fa-info-circle me-1"></i>
-          {{ $t("process_center.payment_widget.cod_pay_info") }}
+          {{ $t(order.cod_deposit ? 'process_center.modern.cod_balance_confirm' : 'process_center.payment_widget.cod_pay_info') }}
         </p>
       </div>
 
       <!-- █████████████████████ Payment summery █████████████████████ -->
 
-      <!-- Every fact comes from the recorded payment; an unpaid order would leave an empty band. -->
-      <v-row v-if="payment" class="text-subtitle-2" :class="{ 'b-order-payment__facts': modern }" no-gutters>
+      <v-row v-if="payment || splitGatewayPayments.length" class="text-subtitle-2" :class="{ 'b-order-payment__facts': modern }" no-gutters>
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Summery > Date ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
         <v-col
           v-if="payment"
@@ -634,76 +761,101 @@
 
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Summery > Gateway ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-        <v-col v-if="gateway" class="p-2" :class="{ 'border-end-grater-md': !modern }" cols="6" md="2">
+        <v-col v-if="splitGatewayPayments.length" class="p-2" cols="12" md="4">
+          <small class="font-weight-bold">{{ $t('global.commons.gateways') }}</small>
+          <ul class="b-order-payment__split-gateways">
+            <li v-for="{ gateway, label, route } in splitGatewayPayments" :key="gateway.code">
+              <img v-if="gateway.icon || gateway.logo" :src="getShopImagePath(gateway.icon || gateway.logo)" width="24" height="24" alt="" />
+              <div>
+                <component
+                  :is="route ? 'router-link' : 'span'"
+                  :to="route || undefined"
+                  :target="route ? '_blank' : undefined"
+                  :rel="route ? 'noopener noreferrer' : undefined"
+                  class="b-order-payment__split-provider"
+                >
+                  <span>{{ gateway.name || gateway.code }}<v-icon v-if="route" size="12" class="ms-1" aria-hidden="true">north_east</v-icon></span>
+                </component>
+                <div class="sd-modern-subtitle">{{ $t(label) }}</div>
+              </div>
+            </li>
+          </ul>
+        </v-col>
+        <v-col v-else-if="gateway" class="p-2" :class="{ 'border-end-grater-md': !modern }" cols="6" md="2">
           <small class="font-weight-bold"
             >{{ $t("process_center.payment_widget.payment_gateway") }}
           </small>
 
-          <component
-            :is="gatewayDashboardRoute ? 'router-link' : 'div'"
-            :to="gatewayDashboardRoute || undefined"
-            :target="gatewayDashboardRoute ? '_blank' : undefined"
-            :rel="gatewayDashboardRoute ? 'noopener noreferrer' : undefined"
-            :aria-label="gatewayDashboardRoute ? $t('process_center.modern.open_gateway_dashboard', { gateway: gateway.name }) : undefined"
-            class="b-order-payment__gateway-provider text-center"
-          >
-            <img
-              :src="getShopImagePath(gateway.logo)"
-              class="mx-auto d-block"
-              height="24"
-              alt=""
-            />
-            <p class="my-1">
-              {{ gateway.name }}
-              <v-icon v-if="gatewayDashboardRoute" size="12" aria-hidden="true">north_east</v-icon>
-            </p>
-            <v-tooltip
-              v-if="gatewayDashboardRoute"
-              activator="parent"
-              location="top"
-              :open-on-focus="true"
-              content-class="sd-modern-tooltip text-start"
-            >{{ $t('process_center.modern.open_gateway_dashboard', { gateway: gateway.name }) }}</v-tooltip>
-          </component>
-          <div class="text-center">
+          <div :class="{ 'b-order-payment__gateway-line': modern }">
+            <component
+              :is="gatewayDashboardRoute ? 'router-link' : 'div'"
+              :to="gatewayDashboardRoute || undefined"
+              :target="gatewayDashboardRoute ? '_blank' : undefined"
+              :rel="gatewayDashboardRoute ? 'noopener noreferrer' : undefined"
+              :aria-label="gatewayDashboardRoute ? $t('process_center.modern.open_gateway_dashboard', { gateway: gateway.name || gateway.code }) : undefined"
+              class="b-order-payment__gateway-provider"
+              :class="{ 'text-center': !modern }"
+            >
+              <img
+                v-if="modern ? gateway.icon || gateway.logo : gateway.logo"
+                :src="getShopImagePath(modern ? gateway.icon || gateway.logo : gateway.logo)"
+                :class="{ 'mx-auto d-block': !modern }"
+                :width="modern ? 24 : undefined"
+                height="24"
+                alt=""
+              />
+              <span v-if="modern" class="b-order-payment__gateway-name">
+                <bdi>{{ gateway.name || gateway.code }}</bdi>
+                <v-icon v-if="gatewayDashboardRoute" size="12" aria-hidden="true">north_east</v-icon>
+              </span>
+              <p v-else class="my-1">
+                {{ gateway.name }}
+                <v-icon v-if="gatewayDashboardRoute" size="12" aria-hidden="true">north_east</v-icon>
+              </p>
+              <v-tooltip
+                v-if="gatewayDashboardRoute"
+                activator="parent"
+                location="top"
+                :open-on-focus="true"
+                content-class="sd-modern-tooltip text-start"
+              >{{ $t('process_center.modern.open_gateway_dashboard', { gateway: gateway.name || gateway.code }) }}</v-tooltip>
+            </component>
             <span v-if="modern" class="sd-modern-status sd-modern-status--plain b-order-payment__gateway-status" tabindex="0">
               <span class="sd-modern-status__dot" :class="gateway.enable ? 'sd-modern-status__dot--success' : 'sd-modern-status__dot--error'" aria-hidden="true" />
               {{ gateway.cod ? $t('global.commons.cod') : gateway.cash ? $t('global.commons.cash') : gateway.dir ? $t('global.commons.dir_payment') : $t('global.commons.online') }}
               <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t(gateway.enable ? 'process_center.modern.gateway_enabled' : 'process_center.modern.gateway_disabled') }}</v-tooltip>
             </span>
-            <v-chip v-else class="mx-1" color="#fafafa" size="small" variant="flat">
-              <v-icon
-                :color="gateway.enable ? 'green' : 'red'"
-                :title="
-                  gateway.enable
-                    ? 'Gateways service is active!'
-                    : 'Gateways service is inactive!'
-                "
-                size="12"
-                start
-              >
-                fa:fas fa-dot-circle
-              </v-icon>
-              {{
-                gateway.cod
-                  ? $t("global.commons.cod")
-                  : gateway.cash
-                    ? $t("global.commons.cash")
-                    : gateway.dir
-                      ? $t("global.commons.dir_payment")
-                      : $t("global.commons.online")
-              }}
-            </v-chip>
-          </div>
-          <div v-if="modern && gateway.code" class="b-order-payment__gateway-code">
-            <span class="sd-modern-eyebrow">{{ $t('process_center.modern.gateway_code') }}</span>
-            <bdi>{{ gateway.code }}</bdi>
+            <div v-else class="text-center">
+              <v-chip class="mx-1" color="#fafafa" size="small" variant="flat">
+                <v-icon
+                  :color="gateway.enable ? 'green' : 'red'"
+                  :title="
+                    gateway.enable
+                      ? 'Gateways service is active!'
+                      : 'Gateways service is inactive!'
+                  "
+                  size="12"
+                  start
+                >
+                  fa:fas fa-dot-circle
+                </v-icon>
+                {{
+                  gateway.cod
+                    ? $t("global.commons.cod")
+                    : gateway.cash
+                      ? $t("global.commons.cash")
+                      : gateway.dir
+                        ? $t("global.commons.dir_payment")
+                        : $t("global.commons.online")
+                }}
+              </v-chip>
+            </div>
           </div>
         </v-col>
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Summery > Card + Payment method ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
         <v-col
-          v-if="payment && (payment.card || modern)"
+          v-if="payment && (payment.card || (modern && !splitGatewayPayments.length))"
           class="p-2"
           :class="{ 'border-end-grater-md': !modern }"
           cols="6"
@@ -766,7 +918,7 @@
               <bdi>{{ payment.currency }}</bdi>
             </div>
           </template>
-          <div v-if="modern" class="b-order-payment__risk">
+          <div v-if="modern && !splitGatewayPayments.length" class="b-order-payment__risk">
             <u-payment-risk-indicator v-if="payment.risk !== null && payment.risk !== undefined" :risk="payment.risk" class="no-inv" small />
             <span v-else aria-hidden="true">—</span>
             <div>
@@ -783,7 +935,26 @@
         </v-col>
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Summery > Risk ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-        <v-col v-if="payment && !modern" class="border-end-grater-md p-2" cols="6" md="2">
+        <v-col v-if="splitGatewayPayments.length" class="p-2" cols="12" md="4">
+          <small class="font-weight-bold b-order-payment__risk-label">
+            {{ $t('process_center.payment_widget.risk') }}
+            <v-btn class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t('process_center.payment_widget.risk')">
+              <v-icon size="14" aria-hidden="true">info_outline</v-icon>
+              <v-tooltip activator="parent" location="top" :open-on-focus="true" :open-on-click="true" content-class="sd-modern-tooltip text-start">{{ $t('process_center.modern.payment_risk_help') }}</v-tooltip>
+            </v-btn>
+          </small>
+          <ul class="b-order-payment__split-risks">
+            <li v-for="{ gateway, risk } in splitGatewayPayments" :key="gateway.code">
+              <u-payment-risk-indicator v-if="risk !== null" :risk="risk" class="no-inv" small />
+              <span v-else class="b-order-payment__risk-empty" aria-hidden="true">—</span>
+              <div>
+                <bdi>{{ gateway.name || gateway.code }}</bdi>
+                <div v-if="risk === null" class="sd-modern-subtitle">{{ $t('process_center.modern.risk_not_recorded') }}</div>
+              </div>
+            </li>
+          </ul>
+        </v-col>
+        <v-col v-else-if="payment && !modern" class="border-end-grater-md p-2" cols="6" md="2">
           <small class="font-weight-bold"
             >{{ $t("process_center.payment_widget.risk") }}
           </small>
@@ -798,7 +969,7 @@
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Summery > Billing ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
         <v-col
-          v-if="billing_details"
+          v-if="splitPaymentBilling.length || (!splitGatewayPayments.length && billing_details)"
           class="p-2 b-order-payment__billing-fact"
           :class="{ 'border-end-grater-md': !modern }"
           cols="6"
@@ -807,13 +978,30 @@
           <small class="font-weight-bold"
             >{{ $t("process_center.payment_widget.billing_details") }}
           </small>
-          <u-payment-billing-details
-            :billing-detail="billing_details"
-          ></u-payment-billing-details>
+          <template v-if="splitPaymentBilling.length">
+            <section v-for="{ gateway, billing } in splitPaymentBilling" :key="gateway.code" class="b-order-payment__split-billing">
+              <h4>{{ gateway.name || gateway.code }}</h4>
+              <u-payment-billing-details :billing-detail="billing" :compact-country="modern" />
+            </section>
+          </template>
+          <u-payment-billing-details v-else :billing-detail="billing_details" :compact-country="modern" />
         </v-col>
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Summery > Country + Map ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-        <v-col v-if="card" class="pa-2 text-center b-order-payment__country-fact" cols="6" md="2">
+        <v-col v-if="splitPaymentCountries.length" class="p-2 b-order-payment__country-fact" cols="12" md="3">
+          <small class="font-weight-bold">{{ $t('process_center.modern.payment_countries') }}</small>
+          <u-map-countries-heatmap v-if="splitPaymentCountries.length > 1" :country-data="splitPaymentCountryMap" class="b-order-payment__split-map" aria-hidden="true" />
+          <ul class="b-order-payment__split-countries">
+            <li v-for="{ country, labels } in splitPaymentCountries" :key="country">
+              <flag :iso="country" :squared="false" aria-hidden="true" />
+              <div>
+                <bdi>{{ getCountryName(country) }}</bdi>
+                <div class="b-order-payment__country-sources">{{ labels.map(label => $t(label)).join(' · ') }}</div>
+              </div>
+            </li>
+          </ul>
+        </v-col>
+        <v-col v-else-if="!splitGatewayPayments.length && card" class="pa-2 text-center b-order-payment__country-fact" cols="6" md="2">
           <u-map-countries-single
             :country="card.country"
           ></u-map-countries-single>
@@ -831,9 +1019,9 @@
         <v-icon size="17" aria-hidden="true">pending_actions</v-icon>
         <p>{{ $t('process_center.modern.avocado_payment_empty') }}</p>
       </div>
-      <div v-else-if="modern" class="sd-modern-notice b-order-payment__review">
+      <div v-else-if="modern" class="sd-modern-notice sd-modern-notice--compact b-order-payment__review">
         <v-icon size="17" aria-hidden="true">checklist</v-icon>
-        <p>{{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_payment_help' : isHyper ? 'process_center.modern.hyper_payment_review' : isAvocado ? 'process_center.modern.avocado_payment_review' : isPOS ? 'process_center.modern.pos_payment_review' : isFile ? 'process_center.modern.file_payment_review' : isVirtual ? 'process_center.modern.virtual_payment_review' : isService ? 'process_center.modern.service_payment_review' : 'process_center.modern.payment_review') }}</p>
+        <p class="sd-modern-notice__content">{{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_payment_help' : isHyper ? 'process_center.modern.hyper_payment_review' : isAvocado ? 'process_center.modern.avocado_payment_review' : isPOS ? 'process_center.modern.pos_payment_review' : isFile ? 'process_center.modern.file_payment_review' : isVirtual ? 'process_center.modern.virtual_payment_review' : isService ? 'process_center.modern.service_payment_review' : 'process_center.modern.payment_review') }}</p>
       </div>
     </div>
 
@@ -841,18 +1029,18 @@
     <!-- The customer pays offline at delivery; the seller records it here once the order is delivered. -->
 
     <section
-      v-if="modern && !isRolePanel && isCOD && !payment"
+      v-if="show_cod_action || show_cod_guide"
       class="b-order-payment__cod"
-      :aria-labelledby="`b-order-payment-cod-${order.id}`"
+      :aria-labelledby="show_cod_action ? `b-order-payment-cod-${order.id}` : undefined"
     >
-      <h3 :id="`b-order-payment-cod-${order.id}`">
+      <h3 v-if="show_cod_action" :id="`b-order-payment-cod-${order.id}`">
         {{ $t("process_center.modern.cod_title") }}
       </h3>
-      <p class="sd-modern-subtitle">
-        {{ $t("process_center.modern.cod_subtitle") }}
+      <p v-if="show_cod_action" class="sd-modern-subtitle">
+        {{ $t(order.cod_deposit ? 'process_center.modern.cod_balance_confirm' : 'process_center.modern.cod_subtitle') }}
       </p>
 
-      <div class="b-order-payment__cod-action">
+      <div v-if="show_cod_action" class="b-order-payment__cod-action">
         <!-- A disabled button gets no pointer events, so its explanation is anchored on this wrapper. -->
         <span class="b-order-payment__cod-trigger">
           <v-btn
@@ -888,7 +1076,7 @@
             location="top"
             :open-on-click="true"
             content-class="sd-modern-tooltip text-start"
-            >{{ $t("process_center.modern.cod_locked_help") }}</v-tooltip
+            >{{ $t(order.cod_deposit ? 'process_center.modern.cod_locked' : 'process_center.modern.cod_locked_help') }}</v-tooltip
           >
         </span>
         <span
@@ -905,7 +1093,7 @@
       </div>
 
       <details
-        v-if="isPhysical"
+        v-if="show_cod_guide"
         class="b-order-payment__cod-guide"
         @toggle="cod_guide_open = $event.target.open"
       >
@@ -915,6 +1103,7 @@
           :block="cod_flow"
           :rail-columns="cod_flow.nodes.length"
           :legend-labels="cod_flow_legend"
+          compact
           class="b-order-payment__cod-flow"
         >
           <template #caption>
@@ -924,7 +1113,7 @@
           </template>
           <template #node-icon="{ node }">
             <span
-              v-if="node.id === 'confirm'"
+              v-if="node.outcome?.tone === 'warning'"
               class="b-order-payment__cod-outline no-inv"
               aria-hidden="true"
             />
@@ -973,15 +1162,28 @@
           <u-price :amount="order.price" :currency="order.currency"></u-price>
         </v-col>
 
-        <v-col v-if="tax" class="p-2" cols="12" sm="3">
+        <v-col v-if="modern || tax" class="p-2" cols="12" sm="3">
           <p class="font-weight-bold text-muted small my-1">
             {{ $t("global.commons.tax") }}
           </p>
 
-          <u-price :amount="tax" :currency="order.currency"></u-price>
+          <u-price v-if="!modern || tax != null || tax_shipping" :amount="modern ? (Number(tax || 0) + Number(tax_shipping || 0)) : tax" :currency="order.currency"></u-price>
+          <span v-else>—</span>
         </v-col>
 
-        <v-col cols="12" sm="6" :class="{ 'b-order-payment__flow': modern }">
+        <v-col v-if="modern" class="p-2" cols="12" sm="3">
+          <p class="font-weight-bold text-muted small my-1">{{ $t('process_center.modern.progress_order_total') }}</p>
+          <u-price v-if="paymentProgress?.payable != null" :amount="paymentProgress.payable" :currency="order.currency" />
+          <span v-else>—</span>
+        </v-col>
+
+        <v-col v-if="modern" class="p-2" cols="12" sm="3">
+          <p class="font-weight-bold text-muted small my-1">{{ $t('process_center.modern.progress_total_payment') }}</p>
+          <u-price v-if="paymentProgress?.ledgerReceived != null" :amount="paymentProgress.ledgerReceived" :currency="order.currency" />
+          <span v-else>—</span>
+        </v-col>
+
+        <v-col v-if="!modern || payment_sankey_chart_data.links.length" cols="12" sm="6" :class="{ 'b-order-payment__flow': modern }">
           <div v-if="modern" class="b-order-payment__flow-heading">
             <h3>{{ $t(isModernFulfillment || has_payment_currency_mismatch || isAvocadoQuote ? 'process_center.modern.order_composition' : 'process_center.modern.payment_flow') }}</h3>
             <v-btn class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t(isModernFulfillment || has_payment_currency_mismatch || isAvocadoQuote ? 'process_center.modern.order_composition' : 'process_center.modern.payment_flow')">
@@ -990,15 +1192,24 @@
             </v-btn>
             <span class="b-order-payment__currency"><u-currency-icon :currency="order.currency" flag small /><bdi>{{ order.currency }}</bdi></span>
           </div>
-          <u-chart-sankey
-            :config="configurePaymentSankey"
-            :generator="modern ? modern_sankey_generator : undefined"
-            :data="payment_sankey_chart_data"
-            :class="{ 'b-order-payment__sankey': modern }"
-            :style="modern ? { height: payment_sankey_height + 'px' } : { height: '100px', fontSize: '11px' }"
+          <div
+            :class="{
+              'b-order-payment__sankey-scroll': modern && payment_sankey_data.codPaymentCount,
+              'b-order-payment__sankey-scroll--split': modern && payment_sankey_data.codPaymentCount === 2,
+            }"
+            :tabindex="modern && payment_sankey_data.codPaymentCount && $vuetify.display.smAndDown ? 0 : undefined"
+            :role="modern && payment_sankey_data.codPaymentCount ? 'region' : undefined"
+            :aria-label="modern && payment_sankey_data.codPaymentCount ? $t('process_center.modern.payment_flow') : undefined"
           >
-          </u-chart-sankey>
-          <details v-if="modern" class="b-order-payment__flow-values">
+            <u-chart-sankey
+              :config="configurePaymentSankey"
+              :generator="modern ? modern_sankey_generator : undefined"
+              :data="payment_sankey_chart_data"
+              :class="{ 'b-order-payment__sankey': modern, 'b-order-payment__sankey--cod-advance': modern && order.cod_deposit }"
+              :style="modern ? { height: payment_sankey_chart_data.height + 'px' } : { height: '100px', fontSize: '11px' }"
+            />
+          </div>
+          <details v-if="modern" class="b-order-payment__flow-values" :class="{ 'b-order-payment__flow-values--cod-advance': payment_sankey_data.codPaymentCount }">
             <summary>{{ $t('process_center.modern.payment_flow_values') }} · <bdi>{{ order.currency }}</bdi></summary>
             <table class="sd-modern-table">
               <thead><tr><th scope="col">{{ $t('global.commons.title') }}</th><th scope="col">{{ $t('global.commons.amount') }}</th></tr></thead>
@@ -1044,44 +1255,57 @@
         </h3>
         <b-process-center-print-receipt-button v-if="showInvoice" :basket="order" :pos="isPOS">
           <template #activator="{ props }">
-            <v-btn v-bind="props" variant="outlined" min-height="44" class="sd-modern-button">
-              {{ $t('process_center.menu.receipt') }}
+            <v-btn v-bind="props" color="primary" variant="text" class="b-order-payment__invoice">
+              <span><v-icon icon="fa:fas fa-scroll" size="16" aria-hidden="true" />{{ $t('process_center.menu.receipt') }}</span>
+              <v-tooltip
+                :text="$t('process_center.modern.payment_invoice_help')"
+                activator="parent" location="top" open-on-focus :persistent="false"
+                content-class="sd-modern-tooltip text-start"
+              />
             </v-btn>
           </template>
         </b-process-center-print-receipt-button>
       </header>
 
-      <dl v-if="showRecordedItemTax || showRecordedShippingTax" class="b-order-payment__tax-amounts">
-        <div v-if="showRecordedItemTax">
-          <dt>{{ $t('process_center.modern.payment_recorded_item_tax') }}</dt>
-          <dd><u-price :amount="tax" :currency="order.currency" /></dd>
-          <dd v-if="order.tax_included" class="sd-modern-subtitle">{{ $t('global.commons.tax_included') }}</dd>
-        </div>
-        <div v-if="showRecordedShippingTax">
-          <dt>{{ $t('global.commons.tax_shipping') }}</dt>
-          <dd><u-price :amount="tax_shipping" :currency="order.currency" /></dd>
-        </div>
-      </dl>
+      <div v-if="showRecordedItemTax || showRecordedShippingTax || has_tax_detail" class="b-order-payment__tax-body">
+        <dl v-if="showRecordedItemTax || showRecordedShippingTax" class="b-order-payment__tax-amounts">
+          <div v-if="showRecordedItemTax">
+            <dt>{{ $t('process_center.modern.payment_recorded_item_tax') }}</dt>
+            <dd><u-price :amount="tax" :currency="order.currency" /></dd>
+            <dd v-if="order.tax_included" class="sd-modern-subtitle">{{ $t('global.commons.tax_included') }}</dd>
+          </div>
+          <div v-if="showRecordedShippingTax">
+            <dt>{{ $t('global.commons.tax_shipping') }}</dt>
+            <dd><u-price :amount="tax_shipping" :currency="order.currency" /></dd>
+          </div>
+        </dl>
 
-      <details
-        v-if="has_tax_detail"
-        :key="order.id"
-        class="b-order-payment__tax-details"
-        @toggle="tax_details_open = $event.currentTarget.open"
-      >
-        <summary>{{ $t('process_center.modern.payment_item_tax_details') }}</summary>
-        <div
-          v-if="tax_details_open"
-          class="b-order-payment__tax-scroll"
-          role="region"
-          tabindex="0"
-          :aria-label="$t('process_center.modern.payment_item_tax_details')"
-        >
-          <table class="b-order-payment__tax-table" role="presentation">
-            <tbody><b-order-payment-row-tax :order="order" :shop="shop" modern /></tbody>
-          </table>
-        </div>
-      </details>
+        <template v-if="has_tax_detail">
+          <details
+            :key="order.id"
+            :open="tax_details_open"
+            class="b-order-payment__tax-details"
+            @toggle="tax_details_open = $event.currentTarget.open"
+          >
+            <summary :aria-controls="`b-order-payment-tax-details-${$.uid}`">
+              <v-icon class="b-order-payment__tax-caret" size="14" aria-hidden="true">expand_more</v-icon>
+              {{ $t('process_center.modern.payment_item_tax_details') }}
+            </summary>
+          </details>
+          <div
+            :id="`b-order-payment-tax-details-${$.uid}`"
+            :hidden="!tax_details_open"
+            class="b-order-payment__tax-scroll"
+            role="region"
+            tabindex="0"
+            :aria-label="$t('process_center.modern.payment_item_tax_details')"
+          >
+            <table v-if="tax_details_open" class="b-order-payment__tax-table" role="presentation">
+              <tbody><b-order-payment-row-tax :order="order" :shop="shop" modern /></tbody>
+            </table>
+          </div>
+        </template>
+      </div>
 
       <b-order-credit-notes
         v-if="showCreditNotes"
@@ -1122,7 +1346,10 @@
 
       <v-card-text class="text-start">
         <div class="mb-5">
-          {{ $t("process_center.payment_widget.pay_cod_dialog.message") }}
+          {{ $t(order.cod_deposit ? 'process_center.modern.cod_balance_confirm' : 'process_center.payment_widget.pay_cod_dialog.message') }}
+          <p v-if="order.cod_deposit" class="font-weight-bold mt-2">
+            <u-price :amount="order.cod_deposit.remaining" :currency="order.cod_deposit.currency" />
+          </p>
         </div>
 
         <div
@@ -1173,8 +1400,8 @@
         <u-smart-verify
           v-else
           v-model="accept_action"
-          :true-title="$t('process_center.modern.cod_verify')"
-          :true-description="$t('process_center.modern.cod_verify_description')"
+          :true-title="$t(order.cod_deposit ? 'process_center.modern.cod_balance_verify' : 'process_center.modern.cod_verify')"
+          :true-description="order.cod_deposit ? undefined : $t('process_center.modern.cod_verify_description')"
         ></u-smart-verify>
       </v-card-text>
 
@@ -1234,10 +1461,12 @@
 
 <script lang="ts">
 import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
+import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import UPaymentRiskIndicator from "../../../../ui/payment/risk/indicator/UPaymentRiskIndicator.vue";
 import UPaymentCard from "../../../../ui/payment/card/UPaymentCard.vue";
 import UPaymentBillingDetails from "../../../../ui/payment/billing-details/UPaymentBillingDetails.vue";
 import UMapCountriesSingle from "../../../../ui/map/countries/single/UMapCountriesSingle.vue";
+import UMapCountriesHeatmap from "../../../../ui/map/countries/heatmap/UMapCountriesHeatmap.vue";
 import ProductsDenseImagesCircles from "../../../../storefront/product/products-dense-images-circles/ProductsDenseImagesCircles.vue";
 import VariantItemViewMicro from "../../../../storefront/product/variant/VariantItemViewMicro.vue";
 import BCampaignSourceIcon from "../../../campaign/source/icon/BCampaignSourceIcon.vue";
@@ -1261,6 +1490,7 @@ import BOrderCreditNotes from "../../../order/payment/credit-notes/BOrderCreditN
 import BProcessCenterPrintReceiptButton from "../../../process-center/print/receipt/BProcessCenterPrintReceiptButton.vue";
 import UChartSankey from "../../../../ui/chart/sankey/UChartSankey.vue";
 import chartSankey from "../../../../ui/chart/sankey/core/sankey.js";
+import { orderPaymentProgress } from "./orderPaymentProgress";
 import { CurrencyHelper } from "@selldone/core-js/helper/currency/CurrencyHelper";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
 import { Basket, Bill, ShopOptionsHelper } from "@selldone/core-js";
@@ -1281,7 +1511,9 @@ export default {
   inject: { $shop: { default: null } },
 
   components: {
+    UMapCountriesHeatmap,
     BOrderProcessingIcon,
+    BOrderStepStatus,
     UWidgetHeader,
     SArticleFlow,
     UChartSankey,
@@ -1556,6 +1788,84 @@ export default {
       return this.isPayed;
     },
 
+    paymentStepStatus(): 'complete' | 'active' | null {
+      if (!this.modern || !this.order.status || this.order.reject || this.order.status === Basket.Status.Canceled.code) return null;
+
+      if (!this.isRolePanel && !this.IS_VENDOR_PANEL && !this.isFulfillment) {
+        const canUpdateOrder = this.writeShopAccess?.("ORDERS");
+        const billPayments = (this.order.bills ?? [])
+          .filter(bill => bill.status !== 'CANCELED')
+          .map(bill => bill.payment);
+        const canCapture = this.writeShopAccess?.("ACCOUNTING") && [this.payment, ...billPayments].some(payment =>
+          payment?.status === TransactionStatus.RequireCapture.code &&
+          payment.id && payment.shop_id && payment.gateway?.code
+        );
+        const canReviewTransfer = canUpdateOrder && this.order.status === Basket.Status.Reserved.code &&
+          this.transactions_pending?.some(attempt => attempt.dir && attempt.gateway_code &&
+            attempt.status === TransactionStatus.Processing.code && attempt.billing_details?.receipt);
+        const split = this.order.cod_deposit;
+        const canRecordCOD = canUpdateOrder && this.show_cod_action && !this.cod_locked &&
+          this.shop.shop_gateways?.length && this.codGateways.length &&
+          (!split || (split.paid && split.remaining > 0));
+        if (canCapture || canReviewTransfer || canRecordCOD) return 'active';
+      }
+
+      const progress = this.paymentProgress;
+      return this.isSucceeded && !this.is_require_capture &&
+        progress?.basis != null && progress.basis === progress.received &&
+        !progress.refunded && !progress.pendingRefund && !progress.refundIncomplete
+        ? 'complete' : null;
+    },
+
+    paymentProgress() {
+      if (!this.modern) return null;
+      const mode = this.isModernFulfillment ? 'fulfillment'
+        : this.isAvocadoQuote ? 'quote'
+        : this.isSubscription ? 'subscription'
+        : this.isService ? 'service'
+        : 'order';
+      return orderPaymentProgress(this.order, mode, this.cod_cash_recorded);
+    },
+    paymentProgressNote() {
+      const progress = this.paymentProgress;
+      if (progress?.mixed) return 'process_center.modern.progress_currency_note';
+      if (progress?.refundIncomplete) return 'process_center.modern.progress_refund_unknown';
+      if (progress?.unavailable) return 'process_center.modern.progress_unknown';
+      return progress?.notice || (progress?.total === 0
+        ? 'process_center.modern.progress_none_due'
+        : 'process_center.modern.progress_unknown');
+    },
+    paymentProgressSegments() {
+      const progress = this.paymentProgress;
+      if (!progress) return [];
+      const difference = this.$t('process_center.modern.progress_difference');
+      const { basis } = progress;
+      if (basis === null) {
+        return [{
+          phase: 'neutral',
+          label: progress.difference === null ? this.$t('process_center.modern.cod_progress') : difference,
+          amount: progress.difference,
+          currency: progress.currency,
+          status: progress.difference === null ? this.$t(this.paymentProgressNote) : null,
+          share: 1,
+        }];
+      }
+      return progress.segments.map(({ phase, amount, stage }) => {
+        let status = null;
+        if (phase === 'refund') status = this.$t('process_center.modern.progress_refunded');
+        else if (phase === 'recorded' && stage?.refunded) status = this.$t('process_center.modern.progress_net');
+        else if (stage) status = this.$t(`process_center.modern.progress_phase_${phase}`);
+        return {
+          phase,
+          amount,
+          label: stage ? stage.name || this.$t(stage.label, { number: stage.number }) : difference,
+          currency: stage?.currency ?? progress.currency,
+          status,
+          share: amount / basis,
+        };
+      });
+    },
+
     isTestPayment() {
       return this.payment && !this.payment.livemode;
     },
@@ -1574,22 +1884,59 @@ export default {
     },
 
     gatewayDashboardRoute() {
-      const code = this.gateway?.code;
-      if (!this.modern || !code || !this.isMerchantOrderContext) return null;
+      return this.getGatewayDashboardRoute(this.gateway?.code);
+    },
 
-      // 🔏 The Backoffice permission must apply to the shop that owns this order.
-      if (
-        String(this.getShop?.()?.id) !== String(this.shop.id) ||
-        !this.readShopAccess?.("ACCOUNTING")
-      ) return null;
+    splitGatewayPayments() {
+      if (!this.order.cod_deposit) return [];
 
-      // A recorded payment may outlive its shop gateway configuration.
-      if (!this.shop.shop_gateways?.some(({ gateway }) => gateway?.code === code)) return null;
+      const advance = this.order.cod_advance_payment;
+      const balance = this.order.cod_balance_payment;
+      return [
+        {
+          gateway: advance?.gateway,
+          label: "global.payment_form.cod_advance.advance",
+          risk: advance?.risk,
+          billing: advance?.billing_details,
+          country: advance?.card?.country,
+          countryLabel: "process_center.bills.card_country",
+        },
+        {
+          gateway: balance?.gateway || this.gateway,
+          label: "global.payment_form.cod_advance.at_delivery",
+          risk: balance?.risk,
+          billing: balance?.billing_details,
+          country: balance?.handover_country,
+          countryLabel: "process_center.modern.cod_handover_country",
+        },
+      ].filter(({ gateway }) => gateway?.code).map(({ gateway, label, risk, billing, country, countryLabel }) => ({
+        gateway,
+        label,
+        risk: Number.isFinite(risk) && risk >= 0 ? risk : null,
+        billing,
+        country,
+        countryLabel,
+        route: this.getGatewayDashboardRoute(gateway.code),
+      }));
+    },
 
-      return {
-        name: "BPageGatewayDashboard",
-        params: { shop_id: this.shop.id, gateway_code: code },
-      };
+    splitPaymentBilling() {
+      return this.splitGatewayPayments.filter(({ billing }) => billing);
+    },
+
+    splitPaymentCountries() {
+      const labelsByCountry = new Map<string, string[]>();
+      for (const { country, countryLabel } of this.splitGatewayPayments) {
+        if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) continue;
+        const labels = labelsByCountry.get(country) ?? [];
+        labels.push(countryLabel);
+        labelsByCountry.set(country, labels);
+      }
+      return Array.from(labelsByCountry, ([country, labels]) => ({ country, labels }));
+    },
+
+    splitPaymentCountryMap() {
+      return Object.fromEntries(this.splitPaymentCountries.map(({ country }) => [country, 100]));
     },
 
     transactions_pending() {
@@ -1605,6 +1952,26 @@ export default {
       return this.codEnable && this.order.status === Basket.Status.COD.code;
     },
 
+    show_cod_action() {
+      return this.modern && !this.isRolePanel && this.isCOD && !this.payment;
+    },
+
+    show_cod_guide() {
+      return this.modern && !this.isRolePanel && this.isPhysical &&
+        !!(this.order.cod_deposit || this.isCOD || this.cod_cash_recorded);
+    },
+
+    cod_cash_recorded() {
+      const deposit = this.order.cod_deposit;
+      if (deposit) {
+        const balance = this.order.cod_balance_payment;
+        return balance?.status === TransactionStatus.Succeeded.code && !!balance.payment_at &&
+          balance.currency === deposit.currency && balance.amount === deposit.remaining;
+      }
+      return !!this.payment?.gateway?.code?.startsWith("cod_") &&
+        this.payment.status === TransactionStatus.Succeeded.code && Boolean(this.payment.payment_at);
+    },
+
     /** Online COD payments are confirmed after delivery; POS orders can be confirmed at any time. */
     cod_locked() {
       return (
@@ -1617,47 +1984,64 @@ export default {
     cod_flow(): ApiDocFlowBlock {
       const t = (key: string) =>
         this.$t(`process_center.modern.cod_flow_${key}`);
+      const advance = this.order.cod_deposit;
+      const canceled = this.order.status === Basket.Status.Canceled.code;
+      const canDispatch = !advance || !!advance.paid;
+      const awaitingCash = this.order.status === Basket.Status.COD.code;
       const states = Basket.PhysicalOrderStates;
       const delivered = this.order.delivery_state === states.ToCustomer.code;
       const sent =
         delivered || this.order.delivery_state === states.SentOrder.code;
-      const status = (done: boolean, now: boolean): ApiDocFlowOutcome =>
-        done
-          ? { label: t("done"), tone: "success" }
-          : now
-            ? { label: t("now"), tone: "warning" }
-            : { label: t("next"), tone: "neutral" };
-      const step = (id: string, icon: string, outcome: ApiDocFlowOutcome) => ({
+      const status = (done: boolean, now: boolean, label?: string): ApiDocFlowOutcome => {
+        if (done) return { label: label || t("done"), tone: "success" };
+        if (canceled) return { label: this.$t("global.basket_status.canceled"), tone: "error" };
+        return now ? { label: label || t("now"), tone: "warning" } : { label: t("next"), tone: "neutral" };
+      };
+      const step = (id: string, icon: string, outcome: ApiDocFlowOutcome,
+          copy: { label?: string; caption?: string; description?: string } = {}) => ({
         id,
         icon,
-        label: t(id),
-        caption: t(`${id}_caption`),
-        description: t(`${id}_help`),
+        label: copy.label ?? t(id),
+        caption: copy.caption ?? t(`${id}_caption`),
+        description: copy.description ?? t(`${id}_help`),
         outcome,
       });
+      const nodes = [step("placed", "shopping_basket", status(true, false),
+        advance ? { description: "" } : undefined)];
+      if (advance) {
+        nodes.push(step("advance", "credit_card", status(advance.paid, true,
+          advance.paid ? t("advance_confirmed") : this.$t("global.payment_form.cod_advance.pending")), {
+          label: this.$t("global.payment_form.cod_advance.advance"),
+          caption: t("advance_caption"),
+          description: advance.paid ? t("placed_advance_help") : t("advance_help"),
+        }));
+      }
+      nodes.push(
+        step("ship", "local_shipping", status(sent, canDispatch && !sent)),
+        step("delivered", "done_all", status(delivered, sent), advance ? {
+          label: t("delivery"),
+          description: t("delivered_advance_help"),
+        } : undefined),
+        step("confirm", "paid", status(this.cod_cash_recorded, canDispatch && delivered && awaitingCash,
+          this.cod_cash_recorded ? t("cash_recorded") : undefined), advance ? {
+          label: t("record_cash"),
+          description: this.$t("process_center.modern.cod_balance_confirm"),
+        } : undefined),
+      );
       return {
         type: "flow",
         title: this.$t("process_center.modern.cod_guide"),
         description: this.$t("process_center.modern.cod_guide_hint"),
         animated: true,
-        nodes: [
-          step("placed", "shopping_basket", status(true, false)),
-          step("ship", "local_shipping", status(sent, true)),
-          step("delivered", "done_all", status(delivered, sent)),
-          step("confirm", "paid", status(false, delivered)),
-        ],
-        edges: [
-          { from: "placed", to: "ship", label: "" },
-          { from: "ship", to: "delivered", label: "" },
-          { from: "delivered", to: "confirm", label: "" },
-        ],
+        nodes,
+        edges: nodes.slice(1).map((node, index) => ({ from: nodes[index].id, to: node.id, label: "" })),
       };
     },
 
     cod_flow_legend() {
       const t = (key: string) =>
         this.$t(`process_center.modern.cod_flow_${key}`);
-      return { data: t("moving"), success: t("done"), warning: t("now") };
+      return { data: t("moving"), success: t("done"), warning: t("now"), error: this.$t("global.basket_status.canceled") };
     },
 
     codGateways() {
@@ -1696,6 +2080,7 @@ export default {
     has_payment_currency_mismatch() {
       const payments = [
         this.payment,
+        this.order.cod_deposit?.paid ? this.order.cod_deposit : null,
         ...(this.bills || []).flatMap((bill) => [bill.payment, ...(bill.gift_cards || [])]),
       ];
       return [...payments, ...(this.gift_cards || [])].some(
@@ -1707,16 +2092,19 @@ export default {
       // A native-currency sum cannot combine records from different currencies.
       if (this.has_payment_currency_mismatch) return null;
       let out = 0;
+      const recorded = (payment) => payment && (!this.modern || !payment.status ||
+        (payment.status === TransactionStatus.Succeeded.code && payment.payment_at));
 
       // 🟡 💶 Payment of bills:
       if (this.bills?.length) {
         this.bills.forEach((bill) => {
-          if (bill.payment) out += bill.payment.amount;
+          if (recorded(bill.payment)) out += bill.payment.amount;
         });
       }
       // 🟠 💴 Normal payment:
       else {
-        if (this.payment) out += this.payment.amount;
+        if (recorded(this.payment)) out += this.payment.amount;
+        if (this.order.cod_deposit?.paid) out += this.order.cod_deposit.amount;
       }
 
       if (this.gift_cards)
@@ -1727,42 +2115,35 @@ export default {
       return out;
     },
 
-    payment_sankey_height() {
-      const { nodes } = this.payment_sankey_data;
-      const links = this.payment_sankey_data.links.filter((link) => !!link.value);
-      const sources = new Set(links.map((link) => link.source));
-      const targets = new Set(links.map((link) => link.target));
-      // Unpaid orders fan in; paid orders fan out. Count the busier outer column.
-      const branches = Math.max(
-        1,
-        nodes.filter((node) => sources.has(node.name) && !targets.has(node.name))
-          .length,
-        nodes.filter((node) => targets.has(node.name) && !sources.has(node.name))
-          .length,
-      );
-      return (
-        Math.min(420, 120 + (branches - 1) * 32) +
-        (this.$vuetify.display.xs ? 24 : 0)
-      );
-    },
-
     payment_sankey_chart_data() {
       const data = this.payment_sankey_data;
       if (!this.modern) return data;
 
+      const currencyCode = this.order.currency;
+      const currency = this.GetCurrency(currencyCode);
+      const zero = this.FormatNumberCurrency(0, currencyCode);
+      const hasVisibleAmount = (value) => {
+        const magnitude = Math.abs(value);
+        return Number.isFinite(magnitude) && magnitude > 0 &&
+          (!currency || this.FormatNumberCurrency(magnitude, currencyCode) !== zero);
+      };
+      // A sub-cent arithmetic residual can be truthy but display as zero.
+      const visibleLinks = data.links.filter((link) => hasVisibleAmount(link.value));
+      const connected = new Set(visibleLinks.flatMap(({ source, target }) => [source, target]));
       const label = (key) => this.$t(`global.commons.${key}`);
       const colors = {
         [label("order")]: "#85828b",
         [label("items")]: this.isAvocadoQuote ? "#268754" : "#85828b",
         [label("delivery")]: this.isAvocadoQuote ? "#ba8b3f" : undefined,
-        [label("payment")]: "#6b62bb",
+        [label("payment")]: "#3565a4",
         [label("you")]: "#268754",
         [label("tax")]: "#ba8b3f",
         [label("shipping_tax")]: "#ba8b3f",
-        [label("incentives")]: "#7953b5",
-        [label("discount")]: "#13a4be",
+        [label("incentives")]: "#a16420",
+        [label("discount")]: "#147e85",
+        [label("discount_code")]: "#9d3e48",
         [label("coupon")]: "#c2185b",
-        [label("club")]: "#651fff",
+        [label("club")]: "#7548aa",
       };
       // Display recorded amounts, not D3's max(inflow,outflow) or layout epsilon.
       const amounts = {
@@ -1795,33 +2176,41 @@ export default {
           .filter(link => link.source === order || link.target === order)
           .reduce((sum, link) => sum + amounts[link.source === order ? link.target : link.source], 0);
       }
-      const nodes = data.nodes.map((node) => ({
-        ...node,
-        color: colors[node.name] || node.color,
-        amount: node.amount ?? amounts[node.name],
-      }));
-      const links = data.links.map((link) => {
-        const color = nodes.find((node) => node.name === link.target)?.color;
+      const valueNodes = data.nodes.filter((node) => connected.has(node.name)).map((node) => {
+        const amount = node.amount ?? amounts[node.name];
+        return {
+          ...node,
+          color: colors[node.name] || node.color,
+          amount: hasVisibleAmount(amount) ? amount : undefined,
+        };
+      });
+      const coloredLinks = visibleLinks.map((link) => {
+        const color = valueNodes.find((node) => node.name === link.target)?.color;
         return { ...link, sourceColor: color, targetColor: color };
       });
       const incentives = label("incentives");
-      const incentiveSource = this.has_payment_currency_mismatch && this.$vuetify.display.xs
-        ? links.find((link) => link.target === incentives)?.source
+      const incentiveSource = this.has_payment_currency_mismatch && this.$vuetify.display.xs &&
+        coloredLinks.some((link) => link.source === incentives)
+        ? coloredLinks.find((link) => link.target === incentives)?.source
         : null;
+      // Two columns keep the narrow composition legible; exact values retain the subtotal.
+      const nodes = incentiveSource ? valueNodes.filter((node) => node.name !== incentives) : valueNodes;
+      const links = incentiveSource
+        ? coloredLinks.filter((link) => link.target !== incentives).map((link) =>
+            link.source === incentives ? { ...link, source: incentiveSource } : link,
+          )
+        : coloredLinks;
+      const sources = new Set(links.map((link) => link.source));
+      const targets = new Set(links.map((link) => link.target));
+      // Unpaid orders fan in; paid orders fan out. Count the busier outer column.
+      const branches = Math.max(
+        data.codPaymentCount === 2 ? 3 : 1,
+        nodes.filter(({ name }) => sources.has(name) && !targets.has(name)).length,
+        nodes.filter(({ name }) => targets.has(name) && !sources.has(name)).length,
+      );
+      const height = Math.min(420, 112 + (branches - 1) * 32) + (this.$vuetify.display.xs ? 24 : 0);
       // Give D3 the target size before its data watcher reads the old DOM height.
-      return {
-        ...data,
-        padding: 0,
-        size: { height: this.payment_sankey_height - 44 },
-        valueNodes: nodes,
-        // Two columns keep the narrow composition legible; exact values retain the subtotal.
-        nodes: incentiveSource ? nodes.filter((node) => node.name !== incentives) : nodes,
-        links: incentiveSource
-          ? links.filter((link) => link.target !== incentives).map((link) =>
-              link.source === incentives ? { ...link, source: incentiveSource } : link,
-            )
-          : links,
-      };
+      return { ...data, padding: 0, height, size: { height: height - 44 }, valueNodes, nodes, links };
     },
 
     payment_sankey_data() {
@@ -1831,7 +2220,7 @@ export default {
         const fulfillment = this.$t('process_center.modern.fulfillment_flow');
         return {
           nodes: [{ name: items, amount: this.order.price, color: '#85828b' }, { name: fulfillment, amount: this.order.price, color: '#85828b' }],
-          links: [{ source: items, target: fulfillment, value: this.order.price || 0.001 }],
+          links: [{ source: items, target: fulfillment, value: this.order.price }],
         };
       }
       const total_incentives =
@@ -1879,7 +2268,7 @@ export default {
         ];
         return {
           nodes: [{ name: _ORDER, amount: this.final_price, color: "#85828b" }, ...amounts],
-          links: amounts.map(node => ({ source: _ORDER, target: node.name, value: node.amount || 0.001 })),
+          links: amounts.map(node => ({ source: _ORDER, target: node.name, value: node.amount })),
         };
       }
 
@@ -1940,7 +2329,7 @@ export default {
             {
               source: _ITEMS,
               target: _ORDER,
-              value: items_total_price + 0.001,
+              value: this.modern ? items_total_price : items_total_price + 0.001,
             },
           ],
         };
@@ -2037,28 +2426,47 @@ export default {
         return out;
       }
       // Has payment:
+      const advance = this.order.cod_deposit;
+      const codParts = [];
+      if (advance?.paid && advance.amount > 0 && !this.bills?.length && !this.gift_cards?.length) {
+        codParts.push({
+          name: this.$t("global.payment_form.cod_advance.advance"),
+          amount: advance.amount,
+          color: "#6b62bb",
+        });
+        if (this.payment?.amount > 0) {
+          codParts.push({
+            name: this.$t("global.commons.cod"),
+            amount: this.payment.amount,
+            color: "#6b62bb",
+          });
+        }
+      }
+      // The advance alone has no recorded allocation for the rest of the order.
+      const paidAdvanceOnly = codParts.length === 1;
 
       const out = {
+        codPaymentCount: codParts.length,
         nodes: [
           {
             name: _ORDER,
             color: "#689F38",
           },
+          ...codParts,
           { name: _PAYMENT, color: "#689F38" },
 
-          { name: _YOU, color: "#689F38" },
+          ...(paidAdvanceOnly ? [] : [{ name: _YOU, color: "#689F38" }]),
         ],
         links: [
-          { source: _ORDER, target: _PAYMENT, value: this.total_payed },
-          {
-            source: _PAYMENT,
-            target: _YOU,
-            value: payment_to_you,
-          },
+          ...(codParts.length ? codParts.flatMap(({ name, amount }) => [
+            { source: _ORDER, target: name, value: amount },
+            { source: name, target: _PAYMENT, value: amount },
+          ]) : [{ source: _ORDER, target: _PAYMENT, value: this.total_payed }]),
+          ...(paidAdvanceOnly ? [] : [{ source: _PAYMENT, target: _YOU, value: payment_to_you }]),
         ],
       };
 
-      if (this.total_payed) {
+      if (!paidAdvanceOnly) {
         if (this.tax) {
           out.nodes.push({ name: _TAX, color: "#000000" });
           out.links.push({
@@ -2322,12 +2730,31 @@ export default {
     },
   },
   methods: {
+    getGatewayDashboardRoute(code) {
+      if (!this.modern || !code || !this.isMerchantOrderContext) return null;
+
+      // 🔏 The Backoffice permission must apply to the shop that owns this order.
+      if (
+        String(this.getShop?.()?.id) !== String(this.shop.id) ||
+        !this.readShopAccess?.("ACCOUNTING")
+      ) return null;
+
+      // A recorded payment may outlive its shop gateway configuration.
+      if (!this.shop.shop_gateways?.some(({ gateway }) => gateway?.code === code)) return null;
+
+      return {
+        name: "BPageGatewayDashboard",
+        params: { shop_id: this.shop.id, gateway_code: code },
+      };
+    },
     configurePaymentSankey(config) {
       const sankey = config.sankey();
       sankey.sankey().nodePadding(this.modern ? 32 : 7);
       sankey.nodeDraggableY(true);
       if (!this.modern) return;
       sankey.sankey().nodeWidth(7).nodeSort(null);
+      // Signed tax adjustments still need a positive band width in the layout.
+      sankey.linkValue((link) => Math.abs(link.value));
       sankey.nodeValueLabel((node) =>
         node.amount == null ? null : this.formatSankeyAmount(node.amount),
       );
@@ -2447,6 +2874,19 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-order-payment__split-billing + .b-order-payment__split-billing { margin-block-start: 10px; }
+.b-order-payment__split-billing h4 { margin-block: 0 3px; font-size: inherit; font-weight: 600; }
+.b-order-payment__split-map { height: 62px; margin-block-end: 4px; }
+.b-order-payment__split-countries { display: grid; gap: 5px; padding: 0; margin: 0; list-style: none; }
+.b-order-payment__split-countries > li { display: flex; align-items: flex-start; gap: 6px; }
+.b-order-payment__split-countries > li > :first-child { flex: none; }
+.b-order-payment__country-sources { color: var(--sd-modern-muted); font-size: 11px; line-height: 16px; }
+
+.b-order-payment__split-risks { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+.b-order-payment__split-risks > li { display: flex; align-items: flex-start; gap: 8px; min-block-size: 28px; }
+.b-order-payment__split-risks > li > :deep(.v-avatar) { flex: none; }
+.b-order-payment__risk-empty { flex: 0 0 28px; opacity: .65; text-align: center; }
+
 .b-order-payment--modern {
   margin: 0 0 18px;
   padding: 20px 20px 0;
@@ -2466,6 +2906,7 @@ export default {
   }
 
   .b-order-payment__title-stack { display: flex; flex-direction: column; gap: 4px; }
+  .b-order-payment__title-line { display: flex; align-items: baseline; min-inline-size: 0; }
   .b-order-payment__title-stack .sd-modern-title-text { font-size: 18px; font-weight: 500; line-height: 24px; letter-spacing: 0; }
   .b-order-payment__title-stack .sd-modern-subtitle { margin: 0; font-size: 12px; font-weight: 400; line-height: 18px; }
   .b-order-payment__header-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: transparent; }
@@ -2485,6 +2926,75 @@ export default {
   .b-order-payment__quote-status > p { margin: 0; }
   .b-order-payment__statuses { display: flex; flex-direction: column; gap: 4px; }
   .b-order-payment__statuses .sd-modern-status { font-size: 12px; line-height: 18px; }
+  .b-order-payment__progress { flex: 0 1 360px; max-inline-size: 100%; min-inline-size: 0; margin-inline-start: auto; }
+  .b-order-payment__progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .b-order-payment__progress-received { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 5px; color: var(--sd-modern-muted); }
+  .b-order-payment__progress-received :deep(.u--price) { color: rgb(var(--v-theme-on-surface)); font-weight: 600; }
+  .b-order-payment__progress-context { margin: 0 0 4px; color: var(--sd-modern-muted); font-size: 11px; }
+  .b-order-payment__progress-context :deep(.u--price) { margin-inline-start: 4px; font-weight: 600; }
+  .b-order-payment__progress-track { display: flex; gap: 3px; }
+  .b-order-payment__progress-segment {
+    display: flex;
+    align-items: center;
+    flex-basis: 0;
+    min-inline-size: 0;
+    min-block-size: 14px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+  }
+  .b-order-payment__progress-segment::before {
+    content: "";
+    inline-size: 100%;
+    block-size: 6px;
+    border-radius: 4px;
+    background-color: rgba(var(--v-theme-primary), .2);
+  }
+  .b-order-payment__progress-segment:focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: 1px;
+  }
+  .b-order-payment__progress-track > :is(.b-order-payment__progress-segment--difference, .b-order-payment__progress-segment--neutral)::before {
+    background-color: rgba(var(--v-theme-on-surface), .18);
+  }
+  .b-order-payment__progress-track > :is(.b-order-payment__progress-segment--recorded, .b-order-payment__progress-segment--credit)::before { background-color: rgb(var(--v-theme-success)); }
+  .b-order-payment__progress-track > .b-order-payment__progress-segment--credit::before {
+    background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(var(--v-theme-on-success), .55) 3px 4px);
+  }
+  .b-order-payment__progress-difference { margin-block-start: 4px; }
+  .b-order-payment__progress-track > :is(.b-order-payment__progress-segment--authorized, .b-order-payment__progress-segment--processing)::before { background-color: rgba(var(--v-theme-warning), .55); }
+  .b-order-payment__progress-track > .b-order-payment__progress-segment--refund::before {
+    background-color: rgb(var(--v-theme-error));
+    background-image: linear-gradient(90deg, transparent, rgba(var(--v-theme-on-error), .5), transparent);
+    background-size: 28px 100%;
+    background-repeat: no-repeat;
+    background-position: -28px 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .b-order-payment__progress-segment--refund::before { animation: b-order-payment-refund-return .55s ease-out both; }
+    .b-order-payment__progress-segment--refund:dir(rtl)::before { animation-direction: reverse; }
+  }
+  @keyframes b-order-payment-refund-return {
+    from { background-position: calc(100% + 28px) 0; }
+    to { background-position: -28px 0; }
+  }
+  .b-order-payment__progress-refunds { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; font-size: 11px; }
+  .b-order-payment__progress-refunded { color: rgb(var(--v-theme-error)); }
+  .b-order-payment__progress-refunded :deep(.u--price) { font-weight: 600; }
+  .b-order-payment__progress-details > summary { width: fit-content; margin-block-start: 4px; color: rgb(var(--v-theme-primary)); cursor: pointer; }
+  @media (pointer: coarse) {
+    .b-order-payment__progress-details > summary { min-height: 44px; padding-block: 12px; }
+    .b-order-payment__progress-segment { min-block-size: 44px; }
+  }
+  .b-order-payment__progress-stages { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0; margin: 7px 0 0; list-style: none; }
+  .b-order-payment__progress-stages > li { display: flex; align-items: flex-start; gap: 5px; line-height: 16px; overflow-wrap: anywhere; }
+  .b-order-payment__progress-stages strong { display: block; font-weight: 600; }
+  .b-order-payment__progress-status { color: var(--sd-modern-muted); font-size: 11px; }
+  @container payment-context (width < 620px) {
+    .b-order-payment__summary:has(> .b-order-payment__progress) { gap: 8px 14px; }
+    .b-order-payment__progress { flex-basis: 100%; margin-inline-start: 0; }
+  }
   .b-order-payment__identities { margin: 0; padding-block: 5px; border-block: 1px solid var(--sd-modern-border); }
   .b-order-payment__identities > div { padding: 0; min-width: 0; }
   .b-order-payment__identity { display: grid !important; grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding-inline-end: 16px; }
@@ -2502,27 +3012,28 @@ export default {
   .b-order-payment__identities :deep(.font-weight-bold) { font-size: 12px; line-height: 18px; font-weight: 500 !important; }
   .b-order-payment__identities :deep(.text-subtitle-2) { font-family: inherit !important; font-size: 11px !important; line-height: 17px; font-weight: 400; }
   .b-order-payment__identities :deep(small) { font-size: 10px; line-height: 15px; font-weight: 400; letter-spacing: .65px; text-transform: uppercase; color: var(--sd-modern-muted); }
-  .b-order-payment__review { margin-block: 16px; padding: 11px 12px; gap: 9px; align-items: flex-start; font-size: 11px; line-height: 17px; }
-  .b-order-payment__review p { margin: 0; }
-  .b-order-payment__cod { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-block: 2px 16px; }
+  .b-order-payment__review { margin-block: 6px 9px; padding: 8px 12px; font-size: 11px; line-height: 17px; }
+  .b-order-payment__cod { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-block: 2px 6px; }
   .b-order-payment__cod > h3 { margin: 0; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 20px; }
   .b-order-payment__cod > .sd-modern-subtitle { margin: 0; font-size: 12px; font-weight: 400; line-height: 18px; }
   .b-order-payment__cod-action { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-block-start: 10px; }
   .b-order-payment__cod-trigger { display: inline-flex; max-width: 100%; }
   .b-order-payment__cod-action > .sd-modern-status { gap: 6px; font-size: 12px; line-height: 18px; }
-  .b-order-payment__cod-guide { margin-block-start: 4px; }
-  .b-order-payment__cod-guide > summary { display: list-item; width: fit-content; min-height: 44px; padding-block: 12px; color: rgb(var(--v-theme-primary)); font-size: 12px; line-height: 20px; cursor: pointer; }
+  .b-order-payment__cod-guide > summary { display: list-item; width: fit-content; padding-block: 3px; color: rgb(var(--v-theme-primary)); font-size: 12px; line-height: 20px; cursor: pointer; }
+  @media (pointer: coarse) {
+    .b-order-payment__cod-guide > summary { min-block-size: 44px; padding-block: 12px; }
+  }
   .b-order-payment__cod-guide > summary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; border-radius: 4px; }
   // Keep the link hue in the inverted dashboard window, with the lighter ink of modern text buttons.
   .smart-invert .s--card-window-content & .b-order-payment__cod-guide > summary { filter: invert(1); color: color-mix(in srgb, rgb(var(--v-theme-primary)) 70%, rgb(var(--v-theme-surface))); }
   .b-order-payment__cod-flow figcaption { margin: 0; font-size: 12px; line-height: 18px; }
-  // Four tiles share one row, so labels wrap instead of truncating.
+  // Keep the full label and caption readable as the delivery steps wrap.
   .b-order-payment__cod-flow :deep(.api-doc-content__tile-head) { border-radius: inherit; }
   .b-order-payment__cod-flow :deep(.api-doc-content__tile-head strong),
   .b-order-payment__cod-flow :deep(.api-doc-content__tile-caption) { white-space: normal; overflow-wrap: anywhere; }
   // Same icon treatment as the flowchart's default tile icon (its size comes from the v-icon prop).
   .b-order-payment__cod-icon { flex: none; border-radius: 8px; color: rgb(var(--doc-flow-accent-rgb)); background: rgba(var(--doc-flow-accent-rgb), .08); }
-  // The blue outline marks the step this card performs (process-action border rule).
+  // Identify the current stage without changing the action control state.
   .b-order-payment__cod-outline { position: absolute; inset: -1px; border: 1px solid rgb(var(--v-theme-primary)); border-radius: inherit; pointer-events: none; }
   .b-order-payment__facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(20%, 1fr)); padding-block: 17px; row-gap: 18px; }
   .b-order-payment__facts > div { min-width: 0; max-width: none; padding: 0 12px !important; font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
@@ -2531,22 +3042,31 @@ export default {
   .b-order-payment__facts > div > small { display: block; margin-block-end: 7px; font-size: 10px; line-height: 15px; font-weight: 400 !important; letter-spacing: .65px; text-transform: uppercase; color: var(--sd-modern-muted); }
   .b-order-payment__facts > div > small .sd-modern-info-button { margin-block: -8px; }
   .b-order-payment__facts > div > p { margin-block: 0 7px !important; font-size: 11px; line-height: 17px; text-wrap: balance; }
-  .b-order-payment__facts > div > img,
-  .b-order-payment__gateway-provider > img { margin-inline: 0 !important; }
-  .b-order-payment__gateway-provider { max-width: 100%; }
-  .b-order-payment__gateway-provider > img { max-width: 100%; object-fit: contain; }
-  .b-order-payment__gateway-provider > p { margin-block: 0 7px !important; font-size: 11px; line-height: 17px; }
-  a.b-order-payment__gateway-provider { display: flow-root; width: fit-content; color: inherit; text-decoration: none; border-radius: 4px; }
-  a.b-order-payment__gateway-provider:hover > p { text-decoration: underline; }
+  .b-order-payment__facts > div > img { margin-inline: 0 !important; }
+  .b-order-payment__gateway-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .b-order-payment__gateway-provider { display: inline-flex; align-items: center; gap: 6px; min-inline-size: 0; max-inline-size: 100%; }
+  .b-order-payment__gateway-provider > img { flex: none; object-fit: contain; }
+  .b-order-payment__gateway-name { display: inline-flex; align-items: center; gap: 4px; min-inline-size: 0; font-weight: 500; }
+  .b-order-payment__gateway-name > bdi { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .b-order-payment__gateway-name > .v-icon { flex: none; }
+  .b-order-payment__split-gateways { display: grid; gap: 10px; padding: 0; margin: 0; list-style: none; }
+  .b-order-payment__split-gateways > li { display: flex; align-items: flex-start; gap: 8px; }
+  .b-order-payment__split-gateways img { flex: none; object-fit: contain; }
+  .b-order-payment__split-provider { color: inherit; font-weight: 500; text-decoration: none; }
+  a.b-order-payment__split-provider > span { border-block-end: 1px solid currentColor; }
+  a.b-order-payment__split-provider:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+  a.b-order-payment__gateway-provider { color: inherit; text-decoration: none; border-radius: 4px; }
+  a.b-order-payment__gateway-provider > .b-order-payment__gateway-name { border-block-end: 1px solid currentColor; }
   a.b-order-payment__gateway-provider:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+  @media (pointer: coarse) {
+    a.b-order-payment__gateway-provider { min-block-size: 44px; }
+  }
   .b-order-payment__facts :deep(.v-chip) { height: auto; background: transparent !important; padding: 0; font-size: 11px; line-height: 17px; }
   .b-order-payment__facts :deep(.v-chip__underlay) { display: none; }
   .b-order-payment__facts :deep(.text-center) { text-align: start !important; }
   .b-order-payment__facts :deep(.b-order-payment__facts > div > br) { display: none; }
   .b-order-payment__gateway-status { gap: 6px; font-size: 11px; line-height: 17px; }
   .b-order-payment__gateway-status .sd-modern-status__dot { flex-shrink: 0; margin: 0; }
-  .b-order-payment__gateway-code { display: flex; flex-direction: column; gap: 3px; margin-block-start: 12px; overflow-wrap: anywhere; font-size: 11px; }
-  .b-order-payment__gateway-code .sd-modern-eyebrow,
   .b-order-payment__risk-label { font-size: 10px; font-weight: 400; line-height: 15px; letter-spacing: .65px; }
   .b-order-payment__risk { display: flex; align-items: center; gap: 8px; margin-block-start: 14px; }
   .b-order-payment__risk > :deep(.v-avatar) { flex: none; }
@@ -2563,8 +3083,8 @@ export default {
   .b-order-payment__footer { margin: 0; border-block-start: 1px solid var(--sd-modern-border); display: flex; flex-wrap: wrap; }
   .b-order-payment__footer > div:not(.b-order-payment__flow) { flex: 0 1 25%; padding: 17px 9px !important; font-size: 13px; font-weight: 400; }
   .b-order-payment__footer > div > .font-weight-bold { margin-block: 0 5px !important; font-size: 10px; line-height: 15px; font-weight: 400 !important; text-transform: uppercase; letter-spacing: .65px; color: var(--sd-modern-muted) !important; }
-  .b-order-payment__footer :deep(.u--price) { font-size: 13px; font-weight: 400; }
-  .b-order-payment__footer :deep(.u--price .small) { font-size: inherit !important; font-weight: 400; }
+  .b-order-payment__footer > div:not(.b-order-payment__flow) :deep(.u--price) { font-size: 13px; font-weight: 700; }
+  .b-order-payment__footer > div:not(.b-order-payment__flow) :deep(.u--price .small) { font-size: inherit !important; font-weight: inherit; }
   .b-order-payment__flow { flex: 0 0 100%; max-width: 100%; padding: 17px 0 16px; border-block-start: 1px solid var(--sd-modern-border); container-type: inline-size; }
   .b-order-payment__flow-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-block-end: 12px; }
   .b-order-payment__flow-heading h3 { margin: 0; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 20px; }
@@ -2576,24 +3096,46 @@ export default {
   .b-order-payment__recurring-heading h3 > .v-icon { color: var(--sd-modern-muted); }
   .b-order-payment__tax-documents {
     display: grid;
-    gap: 14px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
     min-width: 0;
-    padding-block: 16px 20px;
+    padding-block: 6px 10px;
     border-block-start: 1px solid var(--sd-modern-border);
   }
-  .b-order-payment__tax-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
-  .b-order-payment__tax-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; font: inherit; font-size: 15px; line-height: 22px; font-weight: 600; }
-  .b-order-payment__tax-amounts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 0; }
-  .b-order-payment__tax-amounts dt { font-size: 13px; line-height: 19px; color: var(--sd-modern-muted); }
-  .b-order-payment__tax-amounts dd { margin: 3px 0 0; font-variant-numeric: tabular-nums; }
-  .b-order-payment__tax-details { min-width: 0; }
-  .b-order-payment__tax-details summary { width: fit-content; min-height: 44px; padding-block: 11px; cursor: pointer; color: rgb(var(--v-theme-primary)); }
+  .b-order-payment__tax-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+  .b-order-payment__tax-heading h3 { display: flex; align-items: center; gap: 7px; margin: 0; font: inherit; font-size: 14px; line-height: 20px; font-weight: 600; }
+  .b-order-payment__invoice { padding-inline: 8px; }
+  .b-order-payment__invoice > :deep(.v-btn__content > span) { display: inline-flex; align-items: center; gap: 5px; }
+  .b-order-payment__tax-body, .b-order-payment__tax-amounts, .b-order-payment__tax-amounts > div { display: flex; align-items: baseline; flex-wrap: wrap; }
+  .b-order-payment__tax-body { gap: 0 16px; }
+  .b-order-payment__tax-amounts { gap: 2px 16px; margin: 0; }
+  .b-order-payment__tax-amounts > div { gap: 0 6px; }
+  .b-order-payment__tax-amounts dt { color: var(--sd-modern-muted); }
+  .b-order-payment__tax-amounts dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .b-order-payment__tax-details { min-width: 0; max-width: 100%; }
+  .b-order-payment__tax-details summary { display: flex; align-items: baseline; gap: 4px; width: fit-content; padding-block: 3px; cursor: pointer; color: rgb(var(--v-theme-primary)); list-style: none; }
+  .b-order-payment__tax-details summary::-webkit-details-marker { display: none; }
+  .b-order-payment__tax-details:not([open]) .b-order-payment__tax-caret { rotate: -90deg; }
+  .v-locale--is-rtl & .b-order-payment__tax-details:not([open]) .b-order-payment__tax-caret,
+  .b-order-payment__tax-details:not([open]) .b-order-payment__tax-caret:dir(rtl) { rotate: 90deg; }
+  @media (prefers-reduced-motion: no-preference) {
+    .b-order-payment__tax-caret { transition: rotate 150ms ease; }
+  }
+  @media (pointer: coarse) {
+    .b-order-payment__invoice, .b-order-payment__tax-details summary { min-block-size: 44px; }
+    .b-order-payment__tax-details summary { padding-block: 12px; }
+  }
   .b-order-payment__tax-details summary:focus-visible,
   .b-order-payment__tax-scroll:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
-  .b-order-payment__tax-scroll { overflow-x: auto; }
+  .b-order-payment__tax-scroll { flex-basis: 100%; min-width: 0; overflow-x: auto; }
   .b-order-payment__tax-table { width: 100%; min-width: 540px; table-layout: fixed; border-collapse: collapse; }
+  .b-order-payment__sankey-scroll { overflow-x: auto; direction: ltr; }
+  .b-order-payment__sankey-scroll > .b-order-payment__sankey { min-width: 360px; }
+  .b-order-payment__sankey-scroll--split > .b-order-payment__sankey { min-width: 520px; }
+  .b-order-payment__sankey-scroll:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
   .b-order-payment__sankey :deep(svg.d2b-chart) { overflow: visible; }
   .b-order-payment__sankey :deep(text) { fill: rgb(var(--v-theme-on-surface)); font-family: inherit; font-size: 11px; font-weight: 400; }
+  .b-order-payment__sankey--cod-advance :deep(text) { direction: ltr; }
   .b-order-payment__sankey :deep(.d2b-sankey-node-value) { opacity: .7; direction: ltr; unicode-bidi: isolate; }
   .b-order-payment__sankey :deep(.d2b-sankey-nodes rect) { stroke: none; opacity: 1; }
   .b-order-payment__sankey :deep(.d2b-sankey-link path),
@@ -2612,7 +3154,12 @@ export default {
 
   @container (max-width: 295px) {
     .b-order-payment__sankey :deep(.d2b-sankey-node-value) { display: none; }
+    .b-order-payment__sankey-scroll .b-order-payment__sankey :deep(.d2b-sankey-node-value) { display: inline; }
     .b-order-payment__flow-values { display: block; }
+  }
+
+  @container (max-width: 520px) {
+    .b-order-payment__flow-values--cod-advance { display: block; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -2655,7 +3202,7 @@ export default {
       // Keep the original table, footer and chart mounted while changing their placement.
       .b-order-payment__ledger { display: contents; }
       .b-order-payment__ledger > :deep(.b-order-payment-table--modern) { grid-column: 1; grid-row: 2; min-width: 0; align-self: start; }
-      .b-order-payment__cod { grid-column: 1 / -1; grid-row: 3; margin-block-start: 16px; }
+      .b-order-payment__cod { grid-column: 1 / -1; grid-row: 3; margin-block-start: 8px; }
       .b-order-payment__footer { grid-column: 1 / -1; grid-row: 4; margin-block-start: 16px; }
       .b-order-payment__recurring { grid-column: 1 / -1; grid-row: 5; }
       .b-order-payment__tax-documents { grid-column: 1 / -1; grid-row: 6; }

@@ -29,7 +29,6 @@
         :currency="walletTransaction.currency"
       ></u-price>
     </td>
-    <td>Paid using my wallet.</td>
   </tr>
 </template>
 

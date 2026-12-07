@@ -15,10 +15,10 @@
 <template>
   <v-list-item
     :prepend-avatar="
-      $product.icon ? getShopImagePath($product.icon, 64) : undefined
+      !modern && $product.icon ? getShopImagePath($product.icon, 64) : undefined
     "
-    :prepend-icon="$product.icon ? undefined : 'add_photo_alternate'"
-    :title="`${$t('product_flow.health.title')} ● ${$product.title}`"
+    :prepend-icon="modern ? 'inventory_2' : $product.icon ? undefined : 'add_photo_alternate'"
+    :title="modern ? $t('b_product_dashboard.overview.availability') : `${$t('product_flow.health.title')} ● ${$product.title}`"
   >
     <template v-slot:subtitle>
       <div v-if="$product.quantity > 0 && !isFile">
@@ -53,7 +53,8 @@
       </div>
 
       <div v-if="!$product.icon">
-        <span v-if="modern" class="sd-modern-status__dot sd-modern-status__dot--error" aria-hidden="true" />
+        <!-- A missing image is a warning in Ready to sell: listings still sell, but look weaker. -->
+        <span v-if="modern" class="sd-modern-status__dot sd-modern-status__dot--warning" aria-hidden="true" />
         <v-icon v-else class="me-1" color="red">cancel</v-icon>
         {{ $t("product_flow.health.no_image_uploaded_msg") }}
       </div>

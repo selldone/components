@@ -13,9 +13,16 @@
   -->
 
 <template>
-  <div class="b-email-editor text-start" v-bind="$attrs">
+  <div
+    class="b-email-editor text-start"
+    :class="{
+      'b-email-editor--tab': !!section,
+      'b-email-editor--wide': section === 'design',
+    }"
+    v-bind="$attrs"
+  >
     <div class="sd-modern-content b-email-editor__content">
-      <header class="b-email-editor__page-header">
+      <header v-if="!section" class="b-email-editor__page-header">
         <div class="sd-modern-title">
           <v-icon size="18" aria-hidden="true">outgoing_mail</v-icon>
           <div>
@@ -49,6 +56,7 @@
       </header>
       <div class="b-email-editor__layout">
         <nav
+          v-if="!section"
           class="sd-modern-section-nav b-email-editor__nav"
           :aria-label="$t('email_builder.workspace.title')"
         >
@@ -86,6 +94,24 @@
                 )
               }}
             </p>
+          </div>
+          <div
+            v-else-if="email?.in_que"
+            class="sd-modern-notice b-email-editor__readonly"
+            role="status"
+          >
+            <v-icon size="17" aria-hidden="true">{{
+              is_rejected ? "feedback" : "lock_outline"
+            }}</v-icon>
+            <!-- A rejected request stays queued until it is cancelled. -->
+            <div v-if="is_rejected">
+              <p>{{ $t("email_builder.workspace.rejected_locked") }}</p>
+              <p v-if="reviewNote" class="b-email-editor__review-note">
+                {{ $t("email_builder.workspace.review_note") }}:
+                <bdi>{{ reviewNote }}</bdi>
+              </p>
+            </div>
+            <p v-else>{{ $t("email_builder.workspace.queued_locked") }}</p>
           </div>
 
           <!-- ██████████████████████████ Config ██████████████████████████ -->
@@ -204,885 +230,218 @@
             </footer>
           </section>
 
-          <!-- ██████████████████████████ User ██████████████████████████ -->
-          <section
-            v-show="active_section === 'audience'"
-            class="sd-modern-widget b-email-editor__panel b-email-editor__audience"
-          >
-            <header class="sd-modern-header">
-              <div>
-                <h2 class="sd-modern-title-text">
-                  {{ $t("email_builder.workspace.audience_title") }}
-                </h2>
-                <p class="sd-modern-subtitle">
-                  {{ $t("email_builder.workspace.audience_subtitle") }}
-                </p>
-              </div>
-              <v-btn
-                class="sd-modern-icon-button sd-modern-info-button"
-                icon
-                variant="text"
-                :aria-label="$t('email_builder.workspace.audience_title')"
-                ><v-icon size="15" aria-hidden="true">info_outline</v-icon
-                ><v-tooltip
-                  activator="parent"
-                  location="top"
-                  open-on-click
-                  content-class="sd-modern-tooltip text-start"
-                  >{{ $t("email_builder.workspace.audience_help") }}</v-tooltip
-                ></v-btn
-              >
-            </header>
-            <div class="b-email-editor__audience-summary">
-              <span class="sd-modern-eyebrow">{{
-                $t("email_builder.workspace.matching_customers")
-              }}</span
-              ><strong>{{
-                users_count === null ? "—" : $n(users_count)
-              }}</strong>
-            </div>
-            <b-customers-funnel
-              v-model="filter"
-              :read-only="!can_edit"
-              :permanent-filters="[{ type: 'SUBSCRIBED', subscribed: true }]"
-              :shop="shop"
-              modern
-              @update:count="(val) => (users_count = val)"
-            />
-            <footer class="b-email-editor__actions">
-              <span>{{ $t("email_builder.workspace.changes_apply") }}</span
-              ><v-btn
-                class="sd-modern-button sd-modern-button--primary"
-                variant="flat"
-                color="primary"
-                :prepend-icon="email ? 'save' : 'add'"
-                :disabled="!can_edit || busy_send"
-                :loading="busy_save"
-                @click="saveEmail()"
-                >{{
-                  $t(
-                    email
-                      ? "email_builder.workspace.save"
-                      : "email_builder.workspace.create",
-                  )
-                }}</v-btn
-              >
-            </footer>
-          </section>
-
           <!-- ██████████████████████████ Design ██████████████████████████ -->
           <section
             v-show="active_section === 'design'"
-            class="sd-modern-widget b-email-editor__panel b-email-editor__design"
+            class="b-email-editor__design"
+            :aria-label="$t('email_builder.workspace.design_title')"
           >
-            <header class="sd-modern-header">
-              <div>
-                <h2 class="sd-modern-title-text">
-                  {{ $t("email_builder.workspace.design_title") }}
-                </h2>
-                <p class="sd-modern-subtitle">
-                  {{ $t("email_builder.workspace.design_subtitle") }}
-                </p>
-              </div>
-              <div class="sd-modern-actions">
-                <v-btn
-                  class="sd-modern-button sd-modern-button--inline"
-                  variant="text"
-                  color="primary"
-                  :prepend-icon="track_mode ? 'architecture' : 'ads_click'"
-                  @click="track_mode = !track_mode"
-                  >{{
-                    $t(
-                      track_mode
-                        ? "email_builder.workspace.edit_mode"
-                        : "email_builder.workspace.show_trackers",
-                    )
-                  }}</v-btn
-                ><u-smart-menu
-                  :items="menu_items"
-                  modern
-                  :title="$t('email_builder.workspace.options_title')"
-                />
-              </div>
-            </header>
-            <div class="b-email-editor__design-toolbar">
-              <div class="sd-modern-actions">
-                <v-btn
-                  class="sd-modern-button sd-modern-button--inline"
-                  variant="text"
-                  color="primary"
-                  prepend-icon="tune"
-                  :disabled="!editMode"
-                  @click="
-                    showEdit(EmailOptionsHelper.GeneratePageOptions(structure))
-                  "
-                  >{{ $t("email_builder.workspace.page_settings") }}</v-btn
-                ><v-menu v-if="editMode" content-class="text-start"
-                  ><template #activator="{ props }"
-                    ><v-btn
-                      v-bind="props"
-                      class="sd-modern-button sd-modern-button--inline"
-                      variant="text"
-                      color="primary"
-                      prepend-icon="add"
-                      >{{ $t("email_builder.workspace.add_section") }}</v-btn
-                    ></template
-                  ><v-list density="compact" class="text-start"
-                    ><v-list-item
-                      v-for="(definition, key) in EmailSectionStructures"
-                      :key="key"
-                      :title="sectionTitle(key)"
-                      :prepend-icon="sectionIcon(key)"
-                      @click="
-                        addSection(key, structure.sections.length - 1)
-                      " /></v-list
-                ></v-menu>
-              </div>
-              <span>{{ structure.max_width || "600px" }}</span>
-            </div>
-            <p class="b-email-editor__design-tip">
-              <v-icon size="14" aria-hidden="true">touch_app</v-icon
-              >{{ $t("email_builder.workspace.design_tip") }}
-            </p>
-            <!-- ██████████████████████████ Email Editor ██████████████████████████ -->
-            <div
-              :class="{ 'on-drop': draged }"
-              :style="{
-                '--color-1': structure.color_1,
-                '--color-2': structure.color_2,
-                '--font-title': structure.font_title
-                  ? structure.font_title
-                  : 'Roboto',
-                '--font-text': structure.font_text
-                  ? structure.font_text
-                  : 'Roboto',
-                backgroundColor: structure.page_color
-                  ? structure.page_color
-                  : '#FAFAFA',
-              }"
-              class="s-drop-zone mx-auto d-flex flex-column rounded-lg"
-              @dragenter="draged = true"
-              @dragexit="draged = false"
-              @dragover="dragOverHandler"
-              @drop="dropHandler"
+            <!-- Campaign tab page head: name, save state, next step and Save. -->
+            <b-email-campaign-head
+              v-if="section"
+              :name="mail_name"
+              :color="structure.color_1"
             >
-              <div
-                ref="scale_container"
-                :style="{
-                  maxWidth: structure.max_width ? structure.max_width : '600px',
-                  backgroundColor: structure.sections_color
-                    ? structure.sections_color
-                    : '#FFF',
-                }"
-                class="scale-container mx-auto"
-              >
-                <b-email-marketing-track-spot
-                  v-if="track_mode"
-                  bg-color1="#1976D2"
-                  bg-color2="#0097A7"
-                  class="zoomIn"
-                  color="#0288D1"
-                  label="view"
-                  top="5%"
-                ></b-email-marketing-track-spot>
+              <template #meta>
+                <span v-if="email?.updated_at">{{
+                  t("saved_ago", { time: getFromNowString(email.updated_at) })
+                }}</span>
+                <span
+                  v-if="email && can_edit"
+                  class="sd-modern-status sd-modern-status--plain"
+                  role="status"
+                  ><span
+                    class="sd-modern-status__dot"
+                    :class="{ 'sd-modern-status__dot--warning': isDirty }"
+                    aria-hidden="true"
+                  />{{
+                    $t(
+                      isDirty
+                        ? "email_builder.workspace.unsaved_changes"
+                        : "email_builder.workspace.all_saved",
+                    )
+                  }}</span
+                >
+              </template>
+              <template #actions>
+                <v-btn
+                  v-if="hasRoute('BPageEmailMarketingReview')"
+                  class="sd-modern-button sd-modern-button--inline"
+                  variant="text"
+                  color="primary"
+                  :append-icon="$t('icons.arrow_next')"
+                  :to="{ name: 'BPageEmailMarketingReview' }"
+                  >{{ t("next_review") }}</v-btn
+                >
+                <v-btn
+                  class="sd-modern-button sd-modern-button--primary"
+                  variant="flat"
+                  color="primary"
+                  prepend-icon="check"
+                  :disabled="!can_edit || busy_send"
+                  :loading="busy_save"
+                  @click="saveEmail()"
+                  >{{ $t("email_builder.workspace.save")
+                  }}<span class="b-email-editor__kbd" aria-hidden="true"
+                    >Ctrl S</span
+                  ></v-btn
+                >
+              </template>
+            </b-email-campaign-head>
 
-                <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ HEADER ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-                <v-expand-transition>
-                  <div
-                    v-if="structure.header"
-                    :style="{
-                      'background-color': structure.color_1,
-                      'background-image': structure.header.bg_image
-                        ? `url('${structure.header.bg_image}')`
-                        : `linear-gradient(160deg, ${structure.color_1} 0%, ${structure.color_2} 100%)`,
-                    }"
-                    class="py-5 position-relative"
-                  >
-                    <!--  ---------------------- Header ---------------------- -->
-
-                    <v-btn
-                      v-if="editMode"
-                      class="option-btn sd-modern-icon-button"
-                      icon
-                      :aria-label="$t('email_builder.workspace.edit_section')"
-                      variant="flat"
-                      @click="
-                        showEdit(
-                          EmailOptionsHelper.GenerateHeaderOptions(structure),
-                        )
-                      "
-                    >
-                      <v-icon size="16" aria-hidden="true">edit</v-icon
-                      ><v-tooltip
-                        activator="parent"
-                        location="top"
-                        content-class="sd-modern-tooltip text-start"
-                        >{{
-                          $t("email_builder.workspace.edit_section")
-                        }}</v-tooltip
-                      >
-                    </v-btn>
-
-                    <div
-                      :style="{ textAlign: structure.header.align }"
-                      class="mx-auto p-5 mx-auto"
-                      style="max-width: 960px"
-                    >
-                      <v-img
-                        v-if="structure.header.image"
-                        :max-width="structure.header.image_max_width"
-                        :src="structure.header.image"
-                        :width="
-                          structure.header.image_width
-                            ? structure.header.image_width
-                            : '50%'
-                        "
-                        class="mx-auto my-2 zoomIn"
-                        height="auto"
-                        min-height="200px"
-                      />
-
-                      <h1
-                        :class="{ editable: editMode }"
-                        :contenteditable="editMode"
-                        class="font-weight-black text-white mt-10"
-                        @blur="(e) => innerUpdate(e, 'title', structure.header)"
-                        v-html="structure.header.title"
-                      ></h1>
-
-                      <p
-                        :class="{ editable: editMode }"
-                        :contenteditable="editMode"
-                        class="text-white"
-                        @blur="
-                          (e) => innerUpdate(e, 'sub_title', structure.header)
-                        "
-                        v-html="structure.header.sub_title"
-                      ></p>
-                      <b-email-marketing-editor-button
-                        v-model:action="structure.header.action"
-                        :edit-mode="editMode"
-                        :structure="structure"
-                        :tracking-mode="track_mode"
-                        @show-edit="showEdit"
-                      ></b-email-marketing-editor-button>
-                    </div>
-                  </div>
-                </v-expand-transition>
-
-                <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ SECTIONS ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-
-                <div class="text-center" style="min-height: 80px">
-                  <div
-                    v-for="(section, index) in structure.sections"
-                    :key="index"
-                    :class="{ 'section-container-editable': editMode }"
-                    :style="{
-                      'background-image': section.bg_image
-                        ? `url('${section.bg_image}')`
-                        : null,
-                    }"
-                    class="position-relative"
-                    style="background-size: cover; background-position: center"
-                  >
-                    <div v-if="editMode" class="b-email-editor__block-toolbar">
-                      <span>{{ sectionTitle(section.type) }}</span>
-                      <div>
-                        <v-btn
-                          class="sd-modern-icon-button"
-                          icon
-                          variant="text"
-                          :disabled="index === 0"
-                          :aria-label="$t('email_builder.workspace.move_up')"
-                          @click="moveUp(section)"
-                          ><v-icon size="16" aria-hidden="true"
-                            >arrow_upward</v-icon
-                          ><v-tooltip
-                            activator="parent"
-                            location="top"
-                            content-class="sd-modern-tooltip text-start"
-                            >{{
-                              $t("email_builder.workspace.move_up")
-                            }}</v-tooltip
-                          ></v-btn
-                        >
-                        <v-btn
-                          class="sd-modern-icon-button"
-                          icon
-                          variant="text"
-                          :disabled="index === structure.sections.length - 1"
-                          :aria-label="$t('email_builder.workspace.move_down')"
-                          @click="moveDown(section)"
-                          ><v-icon size="16" aria-hidden="true"
-                            >arrow_downward</v-icon
-                          ><v-tooltip
-                            activator="parent"
-                            location="top"
-                            content-class="sd-modern-tooltip text-start"
-                            >{{
-                              $t("email_builder.workspace.move_down")
-                            }}</v-tooltip
-                          ></v-btn
-                        >
-                        <v-btn
-                          class="sd-modern-icon-button"
-                          icon
-                          variant="text"
-                          :aria-label="
-                            $t('email_builder.workspace.edit_section')
-                          "
-                          @click="editSection(section)"
-                          ><v-icon size="16" aria-hidden="true">edit</v-icon
-                          ><v-tooltip
-                            activator="parent"
-                            location="top"
-                            content-class="sd-modern-tooltip text-start"
-                            >{{
-                              $t("email_builder.workspace.edit_section")
-                            }}</v-tooltip
-                          ></v-btn
-                        >
-                        <v-btn
-                          class="sd-modern-icon-button"
-                          icon
-                          variant="text"
-                          :aria-label="
-                            $t('email_builder.workspace.delete_section')
-                          "
-                          @click="deleteSection(index)"
-                          ><v-icon size="16" aria-hidden="true"
-                            >delete_outline</v-icon
-                          ><v-tooltip
-                            activator="parent"
-                            location="top"
-                            content-class="sd-modern-tooltip text-start"
-                            >{{
-                              $t("email_builder.workspace.delete_section")
-                            }}</v-tooltip
-                          ></v-btn
-                        >
-                      </div>
-                    </div>
-                    <div
-                      :style="{
-                        'background-color': section.bg_color,
-                        color: section.dark ? '#fff' : 'unset',
-                      }"
-                      class="section-content"
-                    >
-                      <!--  ---------------------- Section > Product ---------------------- -->
-
-                      <v-container
-                        v-if="section.type === 'product'"
-                        :style="{ textAlign: section.align }"
-                        class=""
-                      >
-                        <v-row align="center" justify="center">
-                          <v-col
-                            :order="section.reverse ? 1 : 2"
-                            cols="12"
-                            sm="6"
-                          >
-                            <v-img
-                              :src="
-                                section.product
-                                  ? getProductImage(section.product, 256)
-                                  : image_placeholder
-                              "
-                              class="mx-auto my-3 pointer-pointer"
-                              height="100%"
-                              min-height="84"
-                              min-width="84"
-                              width="100%"
-                              @click="
-                                showEdit([
-                                  {
-                                    type: 'product',
-                                    object: section,
-                                    key: 'product',
-                                  },
-                                ])
-                              "
-                            />
-                          </v-col>
-
-                          <v-col
-                            :order="section.reverse ? 2 : 1"
-                            cols="12"
-                            sm="6"
-                          >
-                            <span
-                              v-if="section.span || editMode"
-                              :class="{ editable: editMode }"
-                              :contenteditable="editMode"
-                              class="subheading"
-                              @blur="(e) => innerUpdate(e, 'span', section)"
-                              v-html="section.span"
-                            ></span>
-
-                            <h2
-                              :class="editMode ? ' editable' : ''"
-                              :contenteditable="editMode"
-                              class="my-5"
-                              @blur="(e) => innerUpdate(e, 'title', section)"
-                              v-html="section.title"
-                            ></h2>
-
-                            <p
-                              :class="editMode ? ' editable' : ''"
-                              :contenteditable="editMode"
-                              @blur="(e) => innerUpdate(e, 'message', section)"
-                              v-html="section.message"
-                            ></p>
-
-                            <b-email-marketing-editor-button
-                              v-model:action="section.action"
-                              :edit-mode="editMode"
-                              :structure="structure"
-                              :tracking-mode="track_mode"
-                              @show-edit="showEdit"
-                            ></b-email-marketing-editor-button>
-                          </v-col>
-                        </v-row>
-                      </v-container>
-
-                      <!--  ---------------------- Section > Image ---------------------- -->
-
-                      <div
-                        v-if="section.type === 'image'"
-                        :style="{ textAlign: section.align }"
-                        class="pt-5"
-                      >
-                        <span
-                          v-if="section.span || editMode"
-                          :class="{ editable: editMode }"
-                          :contenteditable="editMode"
-                          class="text-center subheading"
-                          @blur="(e) => innerUpdate(e, 'span', section)"
-                          v-html="section.span"
-                        ></span>
-
-                        <v-img
-                          :class="section.class"
-                          :max-height="section.image_max_height"
-                          :max-width="section.image_max_width"
-                          :src="
-                            section.image ? section.image : image_placeholder
-                          "
-                          class="mx-auto my-3 pointer-pointer"
-                          min-height="64"
-                          min-width="64"
-                          width="100%"
-                          @click="
-                            showEdit([
-                              {
-                                type: 'section',
-                                key: 'section1',
-                                title: 'Image',
-                                icon: 'image',
-                                description:
-                                  'You can upload an image in this location.',
-                              },
-
-                              {
-                                type: 'image',
-                                object: section,
-                                key: 'image',
-                                label: 'Select image',
-                              },
-                            ])
-                          "
-                        />
-
-                        <h3
-                          v-if="section.title || editMode"
-                          :class="{ editable: editMode }"
-                          :contenteditable="editMode"
-                          class="my-5"
-                          @blur="(e) => innerUpdate(e, 'title', section)"
-                          v-html="section.title"
-                        ></h3>
-
-                        <b-email-marketing-editor-button
-                          v-model:action="section.action"
-                          :edit-mode="editMode"
-                          :structure="structure"
-                          :tracking-mode="track_mode"
-                          @show-edit="showEdit"
-                        ></b-email-marketing-editor-button>
-
-                        <p
-                          v-if="section.message || editMode"
-                          :class="
-                            (section.message_class
-                              ? section.message_class
-                              : '') + (editMode ? ' editable' : '')
-                          "
-                          :contenteditable="editMode"
-                          @blur="(e) => innerUpdate(e, 'message', section)"
-                          v-html="section.message"
-                        ></p>
-                      </div>
-
-                      <!--  ---------------------- Section > Two Columns ---------------------- -->
-
-                      <v-container v-if="section.type === 'two-columns'">
-                        <v-row align="center" justify="center">
-                          <v-col
-                            :style="{ textAlign: section.s1.align }"
-                            cols="12"
-                            sm="6"
-                          >
-                            <v-img
-                              :src="
-                                section.s1.image
-                                  ? section.s1.image
-                                  : image_placeholder
-                              "
-                              class="mx-auto my-3 pointer-pointer"
-                              height="84"
-                              width="84"
-                              @click="
-                                showEdit([
-                                  {
-                                    type: 'section',
-                                    key: 'section1',
-                                    title: 'Image',
-                                    icon: 'image',
-                                    description:
-                                      'You can upload an image in this location.',
-                                  },
-
-                                  {
-                                    type: 'image',
-                                    object: section.s1,
-                                    key: 'image',
-                                    label: 'Select image',
-                                  },
-                                ])
-                              "
-                            />
-
-                            <h2
-                              :class="editMode ? ' editable' : ''"
-                              :contenteditable="editMode"
-                              class="my-5"
-                              @blur="(e) => innerUpdate(e, 'title', section.s1)"
-                              v-html="section.s1.title"
-                            ></h2>
-
-                            <p
-                              :class="
-                                section.s1.class + (editMode ? ' editable' : '')
-                              "
-                              :contenteditable="editMode"
-                              @blur="(e) => innerUpdate(e, 'html', section.s1)"
-                              v-html="section.s1.html"
-                            ></p>
-
-                            <b-email-marketing-editor-button
-                              v-model:action="section.s1.action"
-                              :edit-mode="editMode"
-                              :structure="structure"
-                              :tracking-mode="track_mode"
-                              @show-edit="showEdit"
-                            ></b-email-marketing-editor-button>
-                          </v-col>
-
-                          <v-col
-                            :style="{ textAlign: section.s2.align }"
-                            cols="12"
-                            sm="6"
-                          >
-                            <v-img
-                              :src="
-                                section.s2.image
-                                  ? section.s2.image
-                                  : image_placeholder
-                              "
-                              class="mx-auto my-3 pointer-pointer"
-                              height="84"
-                              width="84"
-                              @click="
-                                showEdit([
-                                  {
-                                    type: 'section',
-                                    key: 'section1',
-                                    title: 'Image',
-                                    icon: 'image',
-                                    description:
-                                      'You can upload an image in this location.',
-                                  },
-
-                                  {
-                                    type: 'image',
-                                    object: section.s2,
-                                    key: 'image',
-                                    label: 'Select image',
-                                  },
-                                ])
-                              "
-                            />
-
-                            <h2
-                              :class="editMode ? ' editable' : ''"
-                              :contenteditable="editMode"
-                              class="my-5"
-                              @blur="(e) => innerUpdate(e, 'title', section.s2)"
-                              v-html="section.s2.title"
-                            ></h2>
-
-                            <p
-                              :class="
-                                section.s2.class + (editMode ? ' editable' : '')
-                              "
-                              :contenteditable="editMode"
-                              @blur="(e) => innerUpdate(e, 'html', section.s2)"
-                              v-html="section.s2.html"
-                            ></p>
-
-                            <b-email-marketing-editor-button
-                              v-model:action="section.s2.action"
-                              :edit-mode="editMode"
-                              :structure="structure"
-                              :tracking-mode="track_mode"
-                              @show-edit="showEdit"
-                            ></b-email-marketing-editor-button>
-                          </v-col>
-                        </v-row>
-                      </v-container>
-
-                      <!--  ---------------------- Section > Text ---------------------- -->
-
-                      <div
-                        v-if="section.type === 'text'"
-                        :style="{ textAlign: section.align }"
-                        class="pt-5"
-                      >
-                        <span
-                          :class="section.class + (editMode ? ' editable' : '')"
-                          :contenteditable="editMode"
-                          class="mx-auto subheading"
-                          @blur="(e) => innerUpdate(e, 'span', section)"
-                          v-html="section.span"
-                        ></span>
-
-                        <h2
-                          :class="section.class + (editMode ? ' editable' : '')"
-                          :contenteditable="editMode"
-                          class="mt-5 mb-5 mx-auto"
-                          @blur="(e) => innerUpdate(e, 'title', section)"
-                          v-html="section.title"
-                        ></h2>
-
-                        <b-email-marketing-editor-button
-                          v-model:action="section.action"
-                          :edit-mode="editMode"
-                          :structure="structure"
-                          :tracking-mode="track_mode"
-                          @show-edit="showEdit"
-                        ></b-email-marketing-editor-button>
-
-                        <p
-                          :class="section.class + (editMode ? ' editable' : '')"
-                          :contenteditable="editMode"
-                          class="max-width-container-1280px mx-auto mb-5 mt-3"
-                          @blur="(e) => innerUpdate(e, 'text', section)"
-                          v-html="section.text"
-                        ></p>
-                      </div>
-
-                      <!--  ---------------------- Add > Actions ---------------------- -->
-
-                      <v-row class="pb-5" justify="center">
-                        <div
-                          v-for="(action, index) in section.actions"
-                          :key="index"
-                        >
-                          <b-email-marketing-editor-button
-                            :action="action"
-                            :edit-mode="editMode"
-                            :in-array="section.actions"
-                            :structure="structure"
-                            :tracking-mode="track_mode"
-                            @update:action="(v) => (action = v)"
-                            @show-edit="showEdit"
-                          ></b-email-marketing-editor-button>
-                        </div>
-                      </v-row>
-                    </div>
-
-                    <!--  ---------------------- Add > Buttons ---------------------- -->
-
-                    <div v-if="editMode" class="b-email-editor__extra-actions">
-                      <v-btn
-                        class="sd-modern-button sd-modern-button--inline"
-                        color="primary"
-                        prepend-icon="add"
-                        variant="text"
-                        @click="addAction(section)"
-                        >{{
-                          $t("email_builder.workspace.add_extra_action")
-                        }}</v-btn
-                      >
-                    </div>
-
-                    <!--  ---------------------- Add > Inline Sections ---------------------- -->
-
-                    <div v-if="editMode" class="b-email-editor__insert">
-                      <v-menu content-class="text-start"
-                        ><template #activator="{ props }"
-                          ><v-btn
-                            v-bind="props"
-                            class="sd-modern-button sd-modern-button--inline"
-                            variant="text"
-                            color="primary"
-                            prepend-icon="add"
-                            >{{
-                              $t("email_builder.workspace.insert_section")
-                            }}</v-btn
-                          ></template
-                        ><v-list density="compact" class="text-start"
-                          ><v-list-item
-                            v-for="(definition, key) in EmailSectionStructures"
-                            :key="key"
-                            :title="sectionTitle(key)"
-                            :prepend-icon="sectionIcon(key)"
-                            @click="addSection(key, index)" /></v-list
-                      ></v-menu>
-                    </div>
-                  </div>
-
-                  <!--  ============== END SECTIONS ================ -->
-
-                  <!--  ---------------------- Add > Inline Sections (No section exist!) ---------------------- -->
-
-                  <div
-                    v-if="editMode && !structure.sections.length"
-                    class="b-email-editor__empty"
-                  >
-                    <v-icon size="24" aria-hidden="true">view_quilt</v-icon>
-                    <p>{{ $t("email_builder.workspace.empty") }}</p>
-                    <span>{{ $t("email_builder.workspace.empty_help") }}</span>
-                    <div>
-                      <v-btn
-                        v-for="(definition, key) in EmailSectionStructures"
-                        :key="key"
-                        class="sd-modern-button"
-                        variant="outlined"
-                        :prepend-icon="sectionIcon(key)"
-                        @click="addSection(key, -1)"
-                        >{{ sectionTitle(key) }}</v-btn
-                      >
-                    </div>
-                  </div>
-
-                  <div style="min-height: 5vh" />
-
-                  <!-- =================================== FOOTER ================================== -->
-                  <v-expand-transition>
-                    <v-sheet
-                      v-if="structure.footer"
-                      class="position-relative"
-                      dark
-                    >
-                      <v-container
-                        v-if="structure.footer"
-                        class="position-relative text-start"
-                      >
-                        <v-row>
-                          <v-col cols="12">
-                            <h2>
-                              <img
-                                :src="getShopIcon(shop.id, 64)"
-                                height="32"
-                                style="
-                                  border-radius: 50%;
-                                  vertical-align: bottom;
-                                "
-                                width="32"
-                              />
-                              {{ shop.title }}
-                            </h2>
-
-                            <p
-                              v-if="!edit_description || !editMode"
-                              class="mt-2 animate-underline-editable"
-                              @click="editMode && (edit_description = true)"
-                            >
-                              {{
-                                structure.footer.description
-                                  ? structure.footer.description.substring(
-                                      0,
-                                      128,
-                                    )
-                                  : (shop.description || "").substring(0, 128)
-                              }}
-                            </p>
-                            <v-text-field
-                              v-else
-                              v-model="structure.footer.description"
-                              :counter="128"
-                              class="mt-2"
-                              density="compact"
-                              flat
-                              variant="solo"
-                              @blur="
-                                (e) => {
-                                  edit_description = false;
-                                }
-                              "
-                            ></v-text-field>
-                          </v-col>
-                          <v-col cols="8">
-                            <h2>Contact Info</h2>
-                            <p class="text-muted">
-                              {{ info.address }}
-                              <br />
-                              {{ info.phone }}
-                              <br />
-                              {{ info.email }}
-                            </p>
-                          </v-col>
-                          <v-col cols="4">
-                            <h2>Menu</h2>
-                            <p class="text-muted">
-                              Visit Store
-                              <br />
-                              About Us
-                              <br />
-                              FAQ
-                              <br />
-                              Privacy
-                            </p>
-                          </v-col>
-                        </v-row>
-                      </v-container>
-                    </v-sheet>
-                  </v-expand-transition>
-                </div>
+            <!-- What recipients see before opening: From, Subject and Preview text. -->
+            <section
+              v-if="email"
+              class="sd-modern-widget b-email-editor__inbox-strip sd-modern-underlined-field"
+              :aria-label="t('inbox_strip')"
+            >
+              <div class="b-email-editor__from">
+                <span>{{ t("from") }}</span>
+                <bdi dir="ltr">{{ senderName }} · {{ fromAddress || "—" }}</bdi>
+                <router-link
+                  v-if="section && hasRoute('BPageEmailMarketingReview')"
+                  :to="{ name: 'BPageEmailMarketingReview' }"
+                  >{{ t("change_in_review") }}</router-link
+                >
               </div>
-            </div>
-
-            <div v-if="editMode" class="b-email-editor__toggles">
-              <u-smart-toggle
-                v-model="has_header"
-                false-gray
-                false-icon="browser_not_supported"
-                true-icon="drag_handle"
-                :true-title="$t('email_builder.workspace.header')"
-                :true-description="$t('email_builder.workspace.header_help')"
-              /><u-smart-toggle
-                v-model="has_footer"
-                false-gray
-                false-icon="browser_not_supported"
-                true-icon="call_to_action"
-                :true-title="$t('email_builder.workspace.footer')"
-                :true-description="$t('email_builder.workspace.footer_help')"
+              <div class="b-email-editor__strip-subject">
+                <v-text-field
+                  v-model="mail_subject"
+                  :disabled="!can_edit || busy_save || busy_send"
+                  :label="$t('email_builder.workspace.subject')"
+                  :rules="[GlobalRules.counter(120)]"
+                  counter="120"
+                  variant="underlined"
+                >
+                  <template v-if="can_edit" #append-inner>
+                    <v-menu content-class="text-start" max-width="360">
+                      <template #activator="{ props }">
+                        <v-btn
+                          v-bind="props"
+                          class="sd-modern-button sd-modern-button--inline"
+                          variant="text"
+                          size="small"
+                          append-icon="expand_more"
+                          >{{ t("suggestions") }}</v-btn
+                        >
+                      </template>
+                      <v-list density="compact" class="text-start">
+                        <v-list-item
+                          v-for="(sample, i) in subjectSamples"
+                          :key="i"
+                          :title="sample"
+                          @click="mail_subject = sample"
+                        />
+                      </v-list>
+                    </v-menu>
+                  </template>
+                </v-text-field>
+              </div>
+              <v-text-field
+                v-model="structure.preheader"
+                class="b-email-editor__strip-preheader"
+                :disabled="!can_edit || busy_save || busy_send"
+                :label="$t('email_builder.workspace.preview_text')"
+                :messages="$t('email_builder.workspace.preview_text_help')"
+                :rules="[GlobalRules.counter(140)]"
+                counter="140"
+                maxlength="140"
+                variant="underlined"
               />
-            </div>
-            <footer class="b-email-editor__actions">
-              <span>{{ $t("email_builder.workspace.changes_apply") }}</span
+            </section>
+
+            <b-email-designer
+              :structure="structure"
+              :shop="shop"
+              :email="email"
+              :editable="editMode && canWriteCurrent()"
+              :sender-name="senderName"
+              :subject="mail_subject"
+              @drop-file="loadFileTemplate"
+              @apply-template="applyTemplate"
+              @use-design="useDesign"
+              @insert-tag="insertTag"
+            >
+              <template #toolbar>
+                <v-menu content-class="text-start" location="bottom end">
+                  <template #activator="{ props }">
+                    <v-btn
+                      v-bind="props"
+                      class="sd-modern-button"
+                      variant="outlined"
+                      prepend-icon="description"
+                      append-icon="expand_more"
+                      >{{ t("file") }}</v-btn
+                    >
+                  </template>
+                  <v-list
+                    class="text-start b-email-editor__file-menu"
+                    :aria-label="t('file')"
+                  >
+                    <v-list-item
+                      v-if="editMode"
+                      prepend-icon="upload"
+                      :title="t('file_import')"
+                      :subtitle="t('file_import_help')"
+                      @click="showLoadFile"
+                    />
+                    <v-list-item
+                      v-if="email"
+                      prepend-icon="download"
+                      :title="t('file_export')"
+                      :subtitle="t('file_export_help')"
+                      @click="downloadJson"
+                    />
+                    <v-list-item
+                      v-if="email"
+                      prepend-icon="code"
+                      :title="t('file_html')"
+                      :subtitle="t('file_html_help')"
+                      :disabled="busy_html"
+                      @click="downloadHtml"
+                    />
+                    <v-list-item
+                      v-if="email"
+                      prepend-icon="open_in_new"
+                      :title="t('file_open')"
+                      :subtitle="t('file_open_help')"
+                      :href="renderUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    />
+                    <p class="b-email-editor__file-tip">
+                      {{ t("file_tip") }}
+                    </p>
+                  </v-list>
+                </v-menu>
+              </template>
+            </b-email-designer>
+
+            <p class="b-email-editor__design-note">
+              <v-icon size="15" aria-hidden="true">info_outline</v-icon
+              >{{ t("design_note") }}
+            </p>
+
+            <footer v-if="!section" class="b-email-editor__actions">
+              <span
+                v-if="email && can_edit"
+                class="sd-modern-status sd-modern-status--plain"
+                role="status"
+                ><span
+                  class="sd-modern-status__dot"
+                  :class="{ 'sd-modern-status__dot--warning': isDirty }"
+                  aria-hidden="true"
+                />{{
+                  $t(
+                    isDirty
+                      ? "email_builder.workspace.unsaved_changes"
+                      : "email_builder.workspace.all_saved",
+                  )
+                }}</span
+              >
+              <span v-else>{{
+                $t("email_builder.workspace.changes_apply")
+              }}</span
               ><v-btn
                 class="sd-modern-button sd-modern-button--primary"
                 variant="flat"
@@ -1102,11 +461,46 @@
             </footer>
           </section>
 
+          <!-- ██████████████████████████ Review & send ██████████████████████████ -->
           <section
             v-show="active_section === 'send'"
-            class="sd-modern-widget b-email-editor__panel"
+            class="b-email-editor__review"
+            :aria-label="$t('email_builder.workspace.send_title')"
           >
-            <header class="sd-modern-header">
+            <b-email-campaign-head
+              v-if="section"
+              :name="mail_name"
+              :color="structure.color_1"
+            >
+              <template #meta>
+                <span v-if="email?.updated_at">{{
+                  t("saved_ago", { time: getFromNowString(email.updated_at) })
+                }}</span>
+                <span
+                  v-if="email && can_edit && isDirty"
+                  class="sd-modern-status sd-modern-status--plain"
+                  role="status"
+                  ><span
+                    class="sd-modern-status__dot sd-modern-status__dot--warning"
+                    aria-hidden="true"
+                  />{{ $t("email_builder.workspace.unsaved_changes") }}</span
+                >
+              </template>
+              <template #actions>
+                <v-btn
+                  v-if="email"
+                  class="sd-modern-button sd-modern-button--inline"
+                  variant="text"
+                  color="primary"
+                  append-icon="open_in_new"
+                  :href="renderUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  >{{ t("file_open") }}</v-btn
+                >
+              </template>
+            </b-email-campaign-head>
+            <header v-else class="sd-modern-header">
               <div>
                 <h2 class="sd-modern-title-text">
                   {{ $t("email_builder.workspace.send_title") }}
@@ -1115,395 +509,310 @@
                   {{ $t("email_builder.workspace.send_subtitle") }}
                 </p>
               </div>
-              <span class="sd-modern-status sd-modern-status--plain">
-                <span
-                  class="sd-modern-status__dot"
-                  :class="emailStateTone"
-                  aria-hidden="true"
-                />
-                {{ emailStateLabel }}
-              </span>
             </header>
 
             <div v-if="!email" class="sd-modern-notice" role="status">
               <v-icon size="18" aria-hidden="true">info_outline</v-icon>
               <span>{{ $t("email_builder.workspace.create_first") }}</span>
             </div>
-            <div v-else-if="email.sent" class="sd-modern-notice" role="status">
-              <v-icon size="18" aria-hidden="true">info_outline</v-icon>
-              <span>{{ $t("email_builder.workspace.sent_readonly") }}</span>
-            </div>
 
-            <div class="b-email-editor__provider">
-              <v-avatar v-if="service_provider" size="32" rounded="lg">
-                <v-img
-                  :src="service_provider.icon"
-                  :alt="service_provider.title"
-                />
-              </v-avatar>
-              <v-icon v-else size="24" aria-hidden="true">mail_outline</v-icon>
-              <div class="b-email-editor__provider-copy">
-                <strong>{{
-                  service_provider?.title ||
-                  $t("email_builder.workspace.provider_title")
-                }}</strong>
-                <p class="sd-modern-muted">
-                  {{ $t("email_builder.workspace.provider_help") }}
-                </p>
-              </div>
-              <span
-                v-if="mailService"
-                class="sd-modern-status sd-modern-status--plain"
-              >
-                <span
-                  class="sd-modern-status__dot"
-                  :class="
-                    mailService.enable
-                      ? 'sd-modern-status__dot--success'
-                      : 'sd-modern-status__dot--error'
-                  "
-                  aria-hidden="true"
-                />
-                {{
-                  $t(
-                    mailService.enable
-                      ? "global.commons.enable"
-                      : "global.commons.disable",
-                  )
-                }}
-              </span>
-              <v-btn
-                :to="{ name: 'BPageShopSettingEmail' }"
-                class="sd-modern-button sd-modern-button--inline"
-                color="primary"
-                variant="text"
-                prepend-icon="settings"
-              >
-                {{ $t("email_builder.workspace.provider_settings") }}
-                <v-tooltip
-                  activator="parent"
-                  location="top"
-                  :open-on-focus="true"
-                  :persistent="false"
-                  content-class="sd-modern-tooltip text-start"
-                  >{{
-                    $t("email_builder.workspace.provider_settings_help")
-                  }}</v-tooltip
-                >
-              </v-btn>
-            </div>
-            <p class="sd-modern-subtitle">
-              {{ $t("email_builder.workspace.provider_domain_help") }}
-            </p>
-            <div
-              v-if="mailService?.error"
-              class="sd-modern-notice"
-              role="alert"
-            >
-              <v-icon size="18" color="error" aria-hidden="true">report</v-icon>
-              <span>{{ $t("email_builder.workspace.provider_issue") }}</span>
-            </div>
-            <div
-              v-if="email && (!service || !service.enable)"
-              class="sd-modern-notice"
-              role="status"
-            >
-              <v-icon size="18" aria-hidden="true">info_outline</v-icon>
-              <span>{{ $t("email_builder.workspace.no_service") }}</span>
-            </div>
+            <!-- Once requested, this panel replaces the Request review bar. -->
+            <b-email-review-state
+              v-if="email && (email.in_que || email.sent)"
+              :email="email"
+              :reviewer="email_settings?.reviewer || null"
+              :can-review="canReview"
+              :blocks-own-approval="blocksOwnApproval"
+              :can-write="hasWriteAccess"
+              :queue="queueEntry"
+              :price="billing?.price || null"
+              :wallet="billing?.wallet || null"
+              :recipients="users_count"
+              :batch-size="billing?.limits?.batch_size || 0"
+              :run-minutes="billing?.limits?.run_minutes || 0"
+              :wait-days="billing?.limits?.wait_funds_days || 0"
+              :provider="providerTitle"
+              :busy="busy_send || busy_review || busy_save"
+              @cancel="sendMail(false)"
+              @approve="(note) => reviewAction('ACCEPT', note)"
+              @reject="(note) => reviewAction('REJECT', note)"
+              @edit-design="editAfterReject()"
+              @request-again="requestAgain()"
+            />
 
             <v-form
+              v-if="email"
               ref="send_form"
-              class="b-email-editor__send-form"
-              @submit.prevent="
-                !sendDisabled && email && SaveAndSendMail(!email.in_que)
-              "
+              class="b-email-editor__review-grid"
+              @submit.prevent="requestReview()"
             >
-              <div
-                class="b-email-editor__fields b-email-editor__send-fields sd-modern-underlined-field"
-              >
-                <v-text-field
-                  v-model="mail_from"
-                  class="b-email-editor__sender"
-                  dir="ltr"
-                  :disabled="
-                    !email ||
-                    !can_edit ||
-                    !hasWriteAccess ||
-                    busy_save ||
-                    busy_send
-                  "
-                  :label="$t('email_builder.workspace.sender')"
-                  :messages="
-                    $t('email_builder.workspace.sender_help', {
-                      domain: `@${mail_host}`,
-                    })
-                  "
-                  :rules="[GlobalRules.counter(24), GlobalRules.required()]"
-                  :suffix="'@' + mail_host"
-                  counter="24"
-                  placeholder="no-reply"
-                  variant="underlined"
+              <div class="b-email-editor__review-col">
+                <b-email-review-checks
+                  v-if="!email.sent"
+                  :checks="reviewChecks"
                 />
-                <div>
-                  <v-text-field
-                    v-model="mail_subject"
-                    :disabled="
-                      !email ||
-                      !can_edit ||
-                      !hasWriteAccess ||
-                      busy_save ||
-                      busy_send
-                    "
-                    :label="$t('email_builder.workspace.subject')"
-                    :messages="$t('email_builder.workspace.subject_help')"
-                    :rules="[GlobalRules.counter(120), GlobalRules.required()]"
-                    counter="120"
-                    variant="underlined"
-                  />
-                  <u-smart-suggestion
-                    v-if="
-                      email &&
-                      can_edit &&
-                      hasWriteAccess &&
-                      !busy_save &&
-                      !busy_send
-                    "
-                    :samples="$tm('suggestions.shop_email.subject')"
-                    @select="(value) => (mail_subject = value)"
-                  />
-                </div>
-              </div>
 
-              <div class="b-email-editor__group">
-                <h3>{{ $t("email_builder.workspace.delivery_timing") }}</h3>
-                <p class="sd-modern-subtitle">
-                  {{ $t("email_builder.workspace.schedule_help") }}
-                </p>
-                <u-smart-select
-                  v-model="schedule_enable"
-                  :items="deliveryChoices"
-                  item-value="id"
-                  item-text="title"
-                  item-description="description"
-                  item-icon="icon"
-                  accessible
-                  force-show-all
-                  :aria-label="$t('email_builder.workspace.delivery_timing')"
-                  :disabled="
-                    !email ||
-                    !can_edit ||
-                    !hasWriteAccess ||
-                    busy_save ||
-                    busy_send
-                  "
-                  class="sd-modern-smart-select sd-modern-smart-select--columns b-email-editor__timing"
-                  border
-                />
-                <div
-                  v-show="schedule_enable"
-                  class="sd-modern-underlined-field b-email-editor__schedule-field"
+                <b-email-review-card
+                  icon="mail_outline"
+                  :title="tr('sender_title')"
+                  :subtitle="tr('sender_help')"
                 >
-                  <u-date-input
-                    v-model="mail_schedule"
-                    :disabled="
-                      !email ||
-                      !can_edit ||
-                      !hasWriteAccess ||
-                      !schedule_enable ||
-                      busy_save ||
-                      busy_send
-                    "
-                    :label="$t('email_builder.workspace.schedule_at')"
-                    :messages="$t('email_builder.workspace.schedule_time_help')"
-                    :min="new Date().toISOString()"
-                    :placeholder="$t('email_builder.schedule_placeholder')"
-                    clearable
-                    return-utc
-                    variant="underlined"
-                  />
                   <div
-                    v-if="invalid_schedule"
-                    class="sd-modern-notice"
-                    role="alert"
+                    class="b-email-editor__review-row sd-modern-underlined-field"
                   >
-                    <v-icon size="18" color="error" aria-hidden="true"
-                      >error_outline</v-icon
+                    <v-text-field
+                      v-model="mail_sender_name"
+                      class="b-email-editor__review-name"
+                      :disabled="!can_edit || busy_save || busy_send"
+                      :label="tr('from_name')"
+                      :placeholder="defaultSenderName"
+                      persistent-placeholder
+                      :messages="tr('from_name_help')"
+                      :rules="[GlobalRules.counter(64)]"
+                      counter="64"
+                      maxlength="64"
+                      variant="underlined"
+                    />
+                    <v-text-field
+                      :model-value="fromAddress || '—'"
+                      class="b-email-editor__sender b-email-editor__review-address"
+                      dir="ltr"
+                      readonly
+                      :label="tr('from_address')"
+                      :messages="tr('from_address_help', { provider: providerTitle })"
+                      variant="underlined"
+                    />
+                  </div>
+                  <div class="sd-modern-underlined-field b-email-editor__review-field">
+                    <v-text-field
+                      v-model="mail_subject"
+                      :disabled="!can_edit || busy_save || busy_send"
+                      :label="$t('email_builder.workspace.subject')"
+                      :rules="[GlobalRules.counter(120), GlobalRules.required()]"
+                      counter="120"
+                      variant="underlined"
+                    />
+                    <div
+                      v-if="can_edit && subjectSamples.length"
+                      class="b-email-editor__chips"
                     >
-                    <span>{{
-                      $t("email_builder.workspace.invalid_schedule")
-                    }}</span>
+                      <button
+                        v-for="(sample, i) in subjectSamples.slice(0, 3)"
+                        :key="i"
+                        type="button"
+                        @click="mail_subject = sample"
+                      >
+                        {{ sample }}
+                      </button>
+                      <v-menu content-class="text-start" max-width="360">
+                        <template #activator="{ props }">
+                          <v-btn
+                            v-bind="props"
+                            class="sd-modern-icon-button"
+                            icon
+                            variant="text"
+                            size="small"
+                            :aria-label="tr('more_suggestions')"
+                            ><v-icon size="16" aria-hidden="true"
+                              >more_horiz</v-icon
+                            ></v-btn
+                          >
+                        </template>
+                        <v-list density="compact" class="text-start">
+                          <v-list-item
+                            v-for="(sample, i) in subjectSamples"
+                            :key="i"
+                            :title="sample"
+                            @click="mail_subject = sample"
+                          />
+                        </v-list>
+                      </v-menu>
+                    </div>
+                  </div>
+                  <div class="sd-modern-underlined-field b-email-editor__review-field">
+                    <v-text-field
+                      v-model="structure.preheader"
+                      :disabled="!can_edit || busy_save || busy_send"
+                      :label="$t('email_builder.workspace.preview_text')"
+                      :messages="tr('preview_text_help')"
+                      :rules="[GlobalRules.counter(140)]"
+                      counter="140"
+                      maxlength="140"
+                      variant="underlined"
+                    />
+                  </div>
+                  <b-email-inbox-preview
+                    :sender="senderName"
+                    :subject="mail_subject"
+                    :preheader="structure.preheader"
+                    :color="structure.color_1"
+                    :time="sendClock"
+                  />
+                </b-email-review-card>
+
+                <b-email-review-card
+                  v-if="!email.sent"
+                  icon="science"
+                  :title="tr('test_title')"
+                  :subtitle="tr('test_help')"
+                >
+                  <div class="b-email-editor__review-test sd-modern-underlined-field">
+                    <v-text-field
+                      :model-value="USER()?.email"
+                      dir="ltr"
+                      readonly
+                      :label="tr('test_to')"
+                      :messages="tr('test_to_help')"
+                      variant="underlined"
+                    />
                     <v-btn
-                      class="sd-modern-button sd-modern-button--inline"
-                      variant="text"
-                      :disabled="
-                        !email ||
-                        !can_edit ||
-                        !hasWriteAccess ||
-                        busy_save ||
-                        busy_send
-                      "
-                      prepend-icon="close"
-                      @click="
-                        mail_schedule = null;
-                        schedule_enable = false;
-                      "
-                      >{{
-                        $t("email_builder.workspace.remove_schedule")
-                      }}</v-btn
+                      class="sd-modern-button"
+                      variant="outlined"
+                      prepend-icon="send"
+                      :disabled="!canSendTest"
+                      :loading="busy_test"
+                      @click="sendTest()"
+                      >{{ tr("test_send") }}</v-btn
                     >
                   </div>
-                </div>
+                  <p class="b-email-editor__review-small">
+                    {{
+                      tr("test_note", {
+                        provider: providerTitle,
+                        from: fromAddress || "—",
+                      })
+                    }}
+                  </p>
+                  <p
+                    v-if="test_sent_at"
+                    class="b-email-editor__review-done"
+                    role="status"
+                  >
+                    <v-icon size="16" color="success" aria-hidden="true"
+                      >check</v-icon
+                    >{{
+                      tr("test_done", {
+                        provider: providerTitle,
+                        time: getLocalTimeString(test_sent_at),
+                      })
+                    }}
+                  </p>
+                </b-email-review-card>
               </div>
 
-              <div class="b-email-editor__cost">
-                <u-text-value-dashed>
-                  <template #label>{{
-                    $t("email_builder.workspace.cost_title")
-                  }}</template>
-                  <u-price
-                    v-if="email && service && cost !== null"
-                    :amount="cost"
-                    :currency="email.currency"
+              <div
+                v-if="!email.sent"
+                class="b-email-editor__review-col b-email-editor__review-col--side"
+              >
+                <b-email-review-card
+                  icon="schedule"
+                  :title="tr('delivery_title')"
+                  :subtitle="tr('delivery_help')"
+                >
+                  <u-smart-select
+                    v-model="schedule_enable"
+                    :items="deliveryChoices"
+                    item-value="id"
+                    item-text="title"
+                    item-description="description"
+                    item-icon="icon"
+                    accessible
+                    force-show-all
+                    :aria-label="tr('delivery_title')"
+                    :disabled="!can_edit || busy_save || busy_send"
+                    class="sd-modern-smart-select b-email-editor__timing"
+                    border
                   />
-                  <span v-else>—</span>
-                </u-text-value-dashed>
-                <p class="sd-modern-subtitle">
-                  {{
-                    email && service && cost !== null
-                      ? $t("email_builder.workspace.cost_help", {
-                          count: $n(users_count),
-                          currency: email.currency,
-                        })
-                      : $t("email_builder.workspace.cost_unavailable")
-                  }}
-                </p>
+                  <div
+                    v-show="schedule_enable"
+                    class="sd-modern-underlined-field b-email-editor__schedule-field"
+                  >
+                    <u-date-input
+                      v-model="mail_schedule"
+                      :disabled="
+                        !can_edit || !schedule_enable || busy_save || busy_send
+                      "
+                      :label="$t('email_builder.workspace.schedule_at')"
+                      :min="new Date().toISOString()"
+                      :placeholder="$t('email_builder.schedule_placeholder')"
+                      clearable
+                      return-utc
+                      variant="underlined"
+                    />
+                    <div
+                      v-if="invalid_schedule"
+                      class="sd-modern-notice"
+                      role="alert"
+                    >
+                      <v-icon size="18" color="error" aria-hidden="true"
+                        >error_outline</v-icon
+                      >
+                      <span>{{
+                        $t("email_builder.workspace.invalid_schedule")
+                      }}</span>
+                    </div>
+                  </div>
+                  <p class="b-email-editor__review-small">
+                    {{ tr("time_zone", { zone: browserTimeZone })
+                    }}<template v-if="schedule_enable && utcClock">
+                      {{ tr("saved_utc", { time: utcClock }) }}</template
+                    >
+                  </p>
+                  <b-email-batch-plan
+                    :recipients="users_count || 0"
+                    :batch-size="billing?.limits?.batch_size || 0"
+                    :run-minutes="billing?.limits?.run_minutes || 0"
+                    :start="schedule_enable ? mail_schedule : null"
+                    :provider="providerTitle"
+                  />
+                </b-email-review-card>
+
+                <b-email-fee-card
+                  :price="billing?.price || null"
+                  :wallet="billing?.wallet || null"
+                  :recipients="users_count"
+                  :batch-size="billing?.limits?.batch_size || 0"
+                  :provider="providerTitle"
+                />
+
+                <b-email-approval-card
+                  v-if="!email.in_que"
+                  :reviewer="email_settings?.reviewer || null"
+                  :steps="approvalSteps"
+                  :current="0"
+                />
               </div>
             </v-form>
 
-            <div class="b-email-editor__group">
-              <h3>{{ $t("email_builder.workspace.approval_title") }}</h3>
-              <p class="sd-modern-subtitle">
-                {{ $t("email_builder.workspace.approval_help") }}
-              </p>
-              <div class="b-email-editor__reviewer">
-                <v-avatar size="32"
-                  ><v-img :src="getUserAvatar(review_user_id)" alt=""
-                /></v-avatar>
-                <div class="b-email-editor__reviewer-copy">
-                  <span class="sd-modern-muted">{{
-                    $t("email_builder.workspace.reviewer")
-                  }}</span>
-                  <strong v-if="review_user?.name">{{
-                    review_user.name
-                  }}</strong>
-                  <small v-if="review_user?.email">{{
-                    review_user.email
-                  }}</small>
-                  <small v-else>{{
-                    $t("email_builder.workspace.reviewer_help")
-                  }}</small>
-                </div>
-                <v-btn
-                  :to="{ name: 'BPageShopSettingEmail' }"
-                  class="sd-modern-button sd-modern-button--inline"
-                  color="primary"
-                  variant="text"
-                  prepend-icon="settings"
-                >
-                  {{ $t("email_builder.workspace.reviewer_settings") }}
-                  <v-tooltip
-                    activator="parent"
-                    location="top"
-                    :open-on-focus="true"
-                    :persistent="false"
-                    content-class="sd-modern-tooltip text-start"
-                    >{{
-                      $t("email_builder.workspace.reviewer_settings_help")
-                    }}</v-tooltip
-                  >
-                </v-btn>
-              </div>
-
-              <b-email-marketing-send-flow
-                :email="email"
-                :schedule-at="mail_schedule"
-                :schedule-enabled="schedule_enable"
-                :provider="service_provider"
-                :active="active_section === 'send'"
-              />
-              <p
-                v-if="schedule_enable && mail_schedule"
-                class="sd-modern-subtitle"
-              >
-                {{
-                  $t("email_builder.workspace.scheduled_for", {
-                    date: getLocalTimeString(mail_schedule),
-                  })
-                }}
-              </p>
-            </div>
-
-            <footer class="b-email-editor__actions">
+            <!-- Request bar: the one action of this tab, with what it will do. -->
+            <section
+              v-if="email && !email.in_que && !email.sent"
+              class="sd-modern-widget b-email-editor__request"
+              :aria-label="tr('request_review')"
+            >
               <div>
-                <p class="sd-modern-subtitle">
-                  {{
-                    $t(
-                      !email
-                        ? "email_builder.workspace.create_first"
-                        : email.sent
-                          ? "email_builder.workspace.sent_readonly"
-                          : email.in_que
-                            ? "email_builder.workspace.cancel_help"
-                            : "email_builder.workspace.send_request_help",
-                    )
-                  }}
-                </p>
-                <v-btn
-                  class="sd-modern-button sd-modern-button--inline"
-                  variant="text"
-                  color="primary"
-                  prepend-icon="account_tree"
-                  @click="show_guide = true"
-                  >{{ $t("email_builder.workspace.guide_title") }}</v-btn
-                >
+                <strong>{{
+                  requestReady ? tr("request_ready") : tr("request_blocked")
+                }}</strong>
+                <span>{{
+                  requestReady ? requestSummary : tr("request_blocked_help")
+                }}</span>
               </div>
               <v-btn
-                v-if="email"
-                :class="{
-                  'sd-modern-button--primary': !email.in_que && !email.sent,
-                }"
-                class="sd-modern-button"
-                :color="!email.in_que && !email.sent ? 'primary' : undefined"
-                :variant="email.in_que ? 'outlined' : 'elevated'"
-                :prepend-icon="
-                  email.sent
-                    ? 'done'
-                    : email.in_que
-                      ? 'cancel_schedule_send'
-                      : schedule_enable
-                        ? 'schedule_send'
-                        : 'send'
-                "
-                :disabled="sendDisabled"
+                class="sd-modern-button sd-modern-button--primary"
+                variant="flat"
+                color="primary"
+                size="large"
+                :prepend-icon="schedule_enable ? 'schedule_send' : 'send'"
+                :disabled="sendDisabled || !requestReady"
                 :loading="busy_save || busy_send"
-                @click="SaveAndSendMail(!email.in_que)"
-                >{{
-                  $t(
-                    email.sent
-                      ? "global.commons.done"
-                      : email.in_que
-                        ? "email_builder.workspace.cancel_request"
-                        : schedule_enable
-                          ? "email_builder.workspace.schedule_request"
-                          : "email_builder.workspace.send_request",
-                  )
-                }}</v-btn
+                @click="requestReview()"
+                >{{ tr("request_review") }}</v-btn
               >
-            </footer>
+            </section>
           </section>
 
-          <footer class="b-email-editor__section-footer">
+          <footer v-if="!section" class="b-email-editor__section-footer">
             <v-btn
               class="sd-modern-button sd-modern-button--inline"
               variant="text"
@@ -1529,16 +838,6 @@
       </div>
     </div>
     <slot />
-
-    <!-- ██████████████████████████ DIALOG : Edit ██████████████████████████ -->
-    <b-email-marketing-editor-section
-      v-if="editMode"
-      ref="section_editor"
-      :email="email"
-      :loaded-fonts="loaded_fonts"
-      :shop="shop"
-      modern
-    />
 
     <v-dialog v-model="load_file" max-width="570" scrollable
       ><v-card class="sd-modern-widget b-email-editor-dialog text-start"
@@ -1653,12 +952,19 @@
 <script lang="ts">
 import UCurrencyIcon from "../../../ui/currency/icon/UCurrencyIcon.vue";
 import { ShopPermissionRegions } from "@selldone/core-js/enums/permission/ShopPermissions.ts";
-import EmailSectionStructures from "./section/structure/EmailSectionStructures";
-import BCustomersFunnel from "../../customer/funnel/BCustomersFunnel.vue";
-import BEmailMarketingTrackSpot from "../../email-marketing/track-spot/BEmailMarketingTrackSpot.vue";
+import BEmailCampaignHead from "./head/BEmailCampaignHead.vue";
+import { buildEmailTemplate } from "./design/EmailTemplates.ts";
+import BEmailDesigner from "./design/BEmailDesigner.vue";
+import { emailIsValidDesign } from "./design/EmailBlocks.ts";
+import BEmailReviewCard from "./send/BEmailReviewCard.vue";
+import BEmailReviewChecks from "./send/BEmailReviewChecks.vue";
+import BEmailInboxPreview from "./send/BEmailInboxPreview.vue";
+import BEmailBatchPlan from "./send/BEmailBatchPlan.vue";
+import BEmailFeeCard from "./send/BEmailFeeCard.vue";
+import BEmailApprovalCard from "./send/BEmailApprovalCard.vue";
+import BEmailReviewState from "./send/BEmailReviewState.vue";
 import UDateInput from "../../../ui/date/input/UDateInput.vue";
 import UCurrencyInput from "../../../ui/currency/input/UCurrencyInput.vue";
-import BEmailMarketingEditorButton from "./button/BEmailMarketingEditorButton.vue";
 import { SetupService } from "@selldone/core-js/server/SetupService";
 import SDropZone from "../../../ui/uploader/SDropZone.vue";
 import UTextValueDashed from "../../../ui/text/value-dashed/UTextValueDashed.vue";
@@ -1670,10 +976,7 @@ import BEmailMarketingSendFlow from "./flow/BEmailMarketingSendFlow.vue";
 
 import BClusterInput from "../../cluster/input/BClusterInput.vue";
 import USmartMenu from "../../../ui/smart/menu/USmartMenu.vue";
-import { InlineEditorMixin } from "../../../mixin/InlineEditorMixin";
 import ScrollHelper from "@selldone/core-js/utils/scroll/ScrollHelper";
-import BEmailMarketingEditorSection from "../../email-marketing/editor/section/BEmailMarketingEditorSection.vue";
-import { EmailOptionsHelper } from "./section/options/EmailOptionsHelper.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import { FileHelper } from "@selldone/core-js";
 
@@ -1682,11 +985,10 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 var WebFont = require("webfontloader");
 export default {
   name: "BEmailMarketingEditor",
-  mixins: [InlineEditorMixin, DateMixin],
+  mixins: [DateMixin],
 
   components: {
     UCurrencyIcon,
-    BEmailMarketingEditorSection,
     USmartMenu,
     BClusterInput,
 
@@ -1696,11 +998,17 @@ export default {
     USmartSelect,
     UTextValueDashed,
     SDropZone,
-    BEmailMarketingEditorButton,
     UCurrencyInput,
     UDateInput,
-    BEmailMarketingTrackSpot,
-    BCustomersFunnel,
+    BEmailCampaignHead,
+    BEmailDesigner,
+    BEmailReviewCard,
+    BEmailReviewChecks,
+    BEmailInboxPreview,
+    BEmailBatchPlan,
+    BEmailFeeCard,
+    BEmailApprovalCard,
+    BEmailReviewState,
   },
 
   props: {
@@ -1723,6 +1031,11 @@ export default {
       type: Boolean,
       default: false,
     },
+    // One campaign tab (general | design | send): hides the section rail.
+    section: {
+      type: String,
+      default: null,
+    },
 
     mailService: {
       // Custom mail service info (Mailgun, ...)
@@ -1733,16 +1046,6 @@ export default {
 
   data() {
     return {
-      image_placeholder: require("@selldone/core-js/helper/image/assets/image-placeholder.svg"),
-
-      dialog_options: null,
-      dialog_show: false,
-
-      EmailSectionStructures: EmailSectionStructures,
-
-      dialog_file_select: false,
-      current_image_option: null,
-
       current_dir: null, //Global kepp current dir
 
       //-----------------------
@@ -1767,23 +1070,14 @@ export default {
 
       //-----------------------
 
-      has_header: !!this.$props.structure.header,
-      has_footer: !!this.$props.structure.footer,
-
-      //-----------------------
       active_section: "general",
       request_epoch: 0,
 
       busy_save: false,
 
-      max_h: "unset",
-
-      edit_description: false,
-
       loaded_fonts: [],
 
       load_file: false, // Dialog load file
-      draged: false,
 
       //-----------------------
       busy_send: false,
@@ -1793,13 +1087,204 @@ export default {
       //-----------------------
       users_count: null,
 
-      track_mode: false,
-
       //-----------------------
       show_guide: false,
+
+      busy_test: false,
+      test_sent_to: null,
+      saved_snapshot: null, // Draft as last loaded or saved, for unsaved-change tracking.
+
+      // Review & send: per-campaign From name, shop email settings and billing context.
+      mail_sender_name: "",
+      email_settings: null,
+      billing: null,
+      review_context_for: null,
+      busy_review: false,
+      test_sent_at: null,
+      audience_error: false,
+      audience_request: 0,
+
+      CHECK_ICONS: {
+        ok: "check_circle",
+        warning: "error_outline",
+        error: "cancel",
+        pending: "hourglass_empty",
+      },
+      CHECK_COLORS: { ok: "success", warning: "warning", error: "error" },
     };
   },
   computed: {
+    // Display name recipients see: Settings sender name, then the provider, then the shop.
+    senderName() {
+      return this.mail_sender_name?.trim() || this.defaultSenderName;
+    },
+    // Without a campaign override: Email marketing settings, then the provider, then the shop.
+    defaultSenderName() {
+      return (
+        this.email_settings?.settings?.sender_name ||
+        this.email_settings?.defaults?.sender_name ||
+        this.mailService?.from_name ||
+        this.shop?.title ||
+        ""
+      );
+    },
+    providerTitle() {
+      return (
+        this.service_provider?.title ||
+        this.mailService?.driver ||
+        this.$t("email_builder.review.your_provider")
+      );
+    },
+    // Mirrors EmailMarketingSettings::CanReview; the server decides.
+    canReview() {
+      const info = this.email_settings;
+      const me = this.USER?.()?.id;
+      if (!info || !me) return false;
+      return (
+        !!info.is_owner ||
+        info.settings?.approval === "marketing" ||
+        info.reviewer?.id === me
+      );
+    },
+    blocksOwnApproval() {
+      return (
+        !!this.email_settings?.settings?.block_own_approval &&
+        this.email?.meta?.lifecycle?.requested_by?.id === this.USER?.()?.id
+      );
+    },
+    queueEntry() {
+      return (
+        this.billing?.queue?.find(
+          (item) => String(item.id) === String(this.email?.id),
+        ) || null
+      );
+    },
+    reviewChecks() {
+      const t = (key, params) => this.$t("email_builder.review." + key, params);
+      const route = (name, label) =>
+        this.hasRoute(name) ? { label, to: { name } } : null;
+      const checks = this.preflightChecks.map((check) => {
+        const out = { ...check };
+        if (check.key === "provider") {
+          out.detail =
+            check.state === "ok"
+              ? t("check_provider_ok", { provider: this.providerTitle })
+              : check.detail;
+          out.action = route("BPageShopSettingEmail", t("action_email_settings"));
+        } else if (check.key === "sender" && check.state === "ok") {
+          out.detail = `${this.senderName} <${this.fromAddress}>`;
+        } else if (check.key === "audience") {
+          if (this.audience_error) {
+            out.state = "error";
+            out.detail = t("check_audience_failed");
+          }
+          out.action = route("BPageEmailMarketingAudience", t("action_audience"));
+        } else if (
+          (check.key === "links" || check.key === "images") &&
+          check.state !== "ok"
+        ) {
+          out.action = route("BPageEmailMarketingDesign", t("action_fix_design"));
+        }
+        return out;
+      });
+      // Wallet: a short wallet never blocks the request; sending waits for funds.
+      const price = this.billing?.price;
+      const wallet = this.billing?.wallet;
+      if (this.billing) {
+        const fee = price && this.users_count !== null ? this.users_count * price.per_email : null;
+        const money = (amount) => this.formatFee(amount, price?.currency || wallet?.currency);
+        let state = "ok",
+          detail;
+        if (!price || !wallet) {
+          state = "warning";
+          detail = t("check_wallet_missing");
+        } else if (!wallet.access || wallet.free == null || fee === null) {
+          detail = t("check_wallet_hidden", { currency: price.currency });
+        } else if (wallet.free < fee) {
+          state = "warning";
+          detail = t("check_wallet_short", { free: money(wallet.free), fee: money(fee) });
+        } else {
+          detail = t("check_wallet_ok", { free: money(wallet.free), fee: money(fee) });
+        }
+        checks.push({
+          key: "wallet",
+          state,
+          title: t("check_wallet"),
+          detail,
+          action:
+            state === "ok"
+              ? null
+              : route("BPageShopMarketingEmailBilling", t("action_billing")),
+        });
+      }
+      return checks;
+    },
+    // Warnings never block the request; errors and unfinished checks do.
+    requestReady() {
+      return !this.reviewChecks.some(
+        (check) => check.state === "error" || check.state === "pending",
+      );
+    },
+    requestSummary() {
+      const price = this.billing?.price;
+      const fee =
+        price && this.users_count !== null
+          ? this.formatFee(this.users_count * price.per_email, price.currency)
+          : "—";
+      return this.$t("email_builder.review.request_summary", {
+        count: this.users_count === null ? "—" : this.$n(this.users_count),
+        fee,
+        when:
+          this.schedule_enable && this.mail_schedule
+            ? this.getLocalTimeString(this.mail_schedule)
+            : this.$t("email_builder.review.when_approved"),
+      });
+    },
+    approvalSteps() {
+      const t = (key, params) =>
+        this.$t("email_builder.review.state." + key, params);
+      const name = this.email_settings?.reviewer?.name || t("the_reviewer");
+      return [
+        this.$t("email_builder.review.step_you_request"),
+        t("step_review", { name }),
+        this.schedule_enable && this.mail_schedule
+          ? t("step_sends_at", { date: this.getLocalTimeString(this.mail_schedule) })
+          : t("step_sends_soon", { minutes: this.billing?.limits?.run_minutes || 0 }),
+        this.$t("email_builder.review.step_report"),
+      ];
+    },
+    // Clock time shown in the inbox preview: the scheduled time, else now.
+    sendClock() {
+      const date =
+        this.schedule_enable && this.mail_schedule
+          ? new Date(this.mail_schedule)
+          : new Date();
+      return isNaN(date) ? "" : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    },
+    utcClock() {
+      if (!this.mail_schedule) return null;
+      const date = new Date(this.mail_schedule);
+      return isNaN(date)
+        ? null
+        : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+    },
+    // The saved audience rules of this campaign (Audience tab owns them).
+    audienceKey() {
+      return this.email ? JSON.stringify(this.email.filter ?? null) : null;
+    },
+    subjectSamples() {
+      const samples = this.$tm("suggestions.shop_email.subject");
+      return Array.isArray(samples)
+        ? samples
+            .map((sample) => (typeof sample === "string" ? sample : this.$rt(sample)))
+            .slice(0, 8)
+        : [];
+    },
+    renderUrl() {
+      return this.email
+        ? window.API.GET_EMAIL_RENDER(this.shop.id, this.email.id)
+        : null;
+    },
     deliveryChoices() {
       return [
         {
@@ -1830,11 +1315,6 @@ export default {
           title: this.$t("email_builder.workspace.general_title"),
         },
         {
-          key: "audience",
-          icon: "groups",
-          title: this.$t("email_builder.workspace.audience_title"),
-        },
-        {
           key: "design",
           icon: "view_quilt",
           title: this.$t("email_builder.workspace.design_title"),
@@ -1853,7 +1333,7 @@ export default {
     },
     emailStateLabel() {
       if (!this.email) return this.$t("email_builder.workspace.status_new");
-      if (this.email.sent) return this.$t("global.commons.sent");
+      if (this.email.sent) return this.$t("email_builder.workspace.sent");
       if (this.email.approve === "REJECT")
         return this.$t("email_builder.workspace.rejected");
       if (this.email.in_que)
@@ -1880,18 +1360,22 @@ export default {
       return "";
     },
     sendDisabled() {
-      if (!this.email || !this.can_edit || this.busy_save || this.busy_send)
+      if (
+        !this.email ||
+        !this.hasWriteAccess ||
+        this.email.sent ||
+        this.busy_save ||
+        this.busy_send
+      )
         return true;
       if (this.email.in_que) return false; // Cancellation is independent of provider and audience availability.
       return (
+        !this.can_edit ||
         !this.service?.enable ||
         !(this.users_count > 0) ||
         this.invalid_schedule ||
         (this.schedule_enable && !this.mail_schedule)
       );
-    },
-    EmailOptionsHelper() {
-      return EmailOptionsHelper;
     },
     invalid_schedule() {
       return (
@@ -1908,59 +1392,9 @@ export default {
       );
     },
 
-    mail_host() {
-      return this.mailService && this.mailService.enable
-        ? this.mailService.host
-        : `${this.shop.name}.${SetupService.ShopsDomain()}`;
-    },
-
-    info() {
-      return this.shop.info ? this.shop.info : {};
-    },
-
-    menu_items() {
-      const out = [];
-      if (this.editMode) {
-        out.push({
-          title: this.$t("email_builder.workspace.import_template"),
-          subtitle: this.$t("email_builder.workspace.import_template_help"),
-
-          click: this.showLoadFile,
-          icon: "folder_open",
-        });
-      }
-
-      if (this.email) {
-        out.push(
-          ...[
-            {
-              title: this.$t("email_builder.workspace.export_template"),
-              subtitle: this.$t("email_builder.workspace.export_template_help"),
-              click: this.downloadJson,
-              icon: "download",
-            },
-            {
-              title: this.$t("email_builder.workspace.export_html"),
-
-              subtitle: this.$t("email_builder.workspace.export_html_help"),
-              click: this.downloadHtml,
-              icon: "html",
-            },
-
-            {
-              title: this.$t("email_builder.workspace.render_output"),
-
-              subtitle: this.$t("email_builder.workspace.render_output_help"),
-              href: window.API.GET_EMAIL_RENDER(this.shop.id, this.email.id),
-              target: "_blank",
-              rel: "noopener noreferrer",
-              icon: "pageview",
-            },
-          ],
-        );
-      }
-
-      return out;
+    // Campaigns go out from the provider's From address (BaseShopMailable::getFromEmail), never a per-campaign one.
+    fromAddress() {
+      return this.mailService?.from || null;
     },
 
     editMode() {
@@ -1968,12 +1402,150 @@ export default {
     },
 
     can_edit() {
-      return this.hasWriteAccess && (!this.email || !this.email.sent);
+      // The server refuses edits while a review request is open, scheduled or sending.
+      return (
+        this.hasWriteAccess &&
+        (!this.email || (!this.email.sent && !this.email.in_que))
+      );
     },
 
-    cost() {
-      if (!this.service || this.users_count === null) return null;
-      return this.users_count * this.service.cost;
+    draftSnapshot() {
+      return JSON.stringify([
+        this.mail_name,
+        this.mail_subject,
+        this.mail_from,
+        this.mail_schedule,
+        this.mail_sender_name,
+        this.cluster_id,
+        this.structure,
+      ]);
+    },
+    isDirty() {
+      return (
+        !!this.email &&
+        this.saved_snapshot !== null &&
+        this.saved_snapshot !== this.draftSnapshot
+      );
+    },
+    browserTimeZone() {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    },
+    canSendTest() {
+      return (
+        !!this.email &&
+        !this.email.sent &&
+        this.hasWriteAccess &&
+        !!this.mailService?.enable &&
+        typeof window.API?.POST_TEST_EMAIL === "function" &&
+        !this.busy_test &&
+        !this.busy_save &&
+        !this.busy_send
+      );
+    },
+    preflightChecks() {
+      const t = (key, params) =>
+        this.$t("email_builder.workspace." + key, params);
+      const structure = this.structure || {};
+      const sections = structure.sections || [];
+      const actions = [
+        structure.header?.action,
+        ...sections.flatMap((section) => section.actions || []),
+      ].filter(Boolean);
+      const untracked = actions.filter((action) => !action.tracking).length;
+      const emptyImages = sections.filter(
+        (section) => section.type === "image" && !section.image,
+      ).length;
+      const providerReady = !!this.mailService?.enable && !!this.service?.enable;
+      const subjectReady =
+        !!this.mail_subject?.trim() && this.mail_subject.length <= 120;
+      const senderReady = !!this.fromAddress;
+
+      const checks = [
+        {
+          key: "provider",
+          state: providerReady ? "ok" : "error",
+          title: t("check_provider"),
+          detail: providerReady
+            ? this.service_provider?.title || t("provider_title")
+            : t("check_provider_off"),
+        },
+        {
+          key: "sender",
+          // Without a From address the provider's default sender is used, so this only advises.
+          state: senderReady ? "ok" : "warning",
+          title: t("sender"),
+          detail: senderReady ? this.fromAddress : t("check_sender_missing"),
+        },
+        {
+          key: "subject",
+          state: !subjectReady
+            ? "error"
+            : structure.preheader
+              ? "ok"
+              : "warning",
+          title: t("check_subject"),
+          detail: !subjectReady
+            ? t("check_subject_missing")
+            : structure.preheader
+              ? t("check_subject_ok")
+              : t("check_preheader_missing"),
+        },
+        {
+          key: "audience",
+          state:
+            this.users_count === null
+              ? "pending"
+              : this.users_count > 0
+                ? "ok"
+                : "error",
+          title: t("check_audience"),
+          detail:
+            this.users_count === null
+              ? t("check_audience_counting")
+              : this.users_count > 0
+                ? t("check_audience_ok", { count: this.$n(this.users_count) })
+                : t("check_audience_empty"),
+        },
+        {
+          key: "unsubscribe",
+          state: "ok",
+          title: t("check_unsubscribe"),
+          detail: t("check_unsubscribe_ok"),
+        },
+        {
+          key: "links",
+          state: untracked ? "warning" : "ok",
+          title: t("check_links"),
+          detail: untracked
+            ? t("check_links_untracked", { count: this.$n(untracked) })
+            : actions.length
+              ? t("check_links_ok")
+              : t("check_links_none"),
+        },
+        {
+          key: "images",
+          state: emptyImages ? "warning" : "ok",
+          title: t("check_images"),
+          detail: emptyImages
+            ? t("check_images_empty", { count: this.$n(emptyImages) })
+            : t("check_images_ok"),
+        },
+      ];
+      if (this.schedule_enable)
+        checks.push({
+          key: "schedule",
+          state:
+            !this.mail_schedule || this.invalid_schedule ? "error" : "ok",
+          title: t("check_schedule"),
+          detail: !this.mail_schedule
+            ? t("check_schedule_missing")
+            : this.invalid_schedule
+              ? t("invalid_schedule")
+              : t("scheduled_for", {
+                  date: this.getLocalTimeString(this.mail_schedule),
+                }),
+        });
+      return checks;
     },
 
     preferences() {
@@ -1994,6 +1566,11 @@ export default {
     is_rejected() {
       return this.email?.approve === "REJECT";
     },
+    // Optional reviewer note from the campaign lifecycle (`meta.lifecycle.review_note`).
+    reviewNote() {
+      const note = this.email?.meta?.lifecycle?.review_note;
+      return typeof note === "string" && note.trim() ? note.trim() : null;
+    },
     is_pending() {
       return this.email?.approve === "PENDING";
     },
@@ -2012,23 +1589,37 @@ export default {
       this.busy_save = false;
       this.busy_send = false;
       this.busy_html = false;
+      this.busy_test = false;
+      this.test_sent_to = null;
       this.load_file = false;
       this.show_guide = false;
+      this.billing = null;
+      this.email_settings = null;
+      this.review_context_for = null;
+      this.users_count = null;
+      this.audience_error = false;
+      this.test_sent_at = null;
+      if (this.active_section === "send") this.loadReviewContext();
     },
-    has_footer(has_footer) {
-      if (has_footer) this.addFooter();
-      else this.removeFooter();
+    // Campaign tab routes share one component, so Vue reuses this editor and only
+    // `section` changes. The route-leave guard has already settled unsaved edits.
+    section(section) {
+      if (section) this.active_section = section;
+    },
+    active_section(section) {
+      if (section === "send") this.loadReviewContext();
+    },
+    // Only Review & send shows the count; Design and Settings never request it.
+    audienceKey() {
+      if (this.review_context_for === this.resourceKey) this.countAudience();
     },
 
-    has_header(has_header) {
-      if (has_header) this.addHeader();
-      else this.removeHeader();
-    },
     schedule_enable(schedule_enable) {
       if (!schedule_enable) this.mail_schedule = null;
     },
   },
   created() {
+    if (this.section) this.active_section = this.section;
     if (this.shop.currencies && this.shop.currencies.length)
       this.mail_currency = this.shop.currencies[0];
 
@@ -2041,6 +1632,7 @@ export default {
       this.mail_subject = this.email.subject;
       this.mail_from = this.email.from;
       this.cluster_id = this.email.cluster_id;
+      this.mail_sender_name = this.email.meta?.sender_name || "";
 
       this.$emit("update:structure", this.structure);
     } else if (this.initialConfig) {
@@ -2064,15 +1656,214 @@ export default {
           },
         });
     }
+    this.saved_snapshot = this.draftSnapshot;
+    if (this.active_section === "send") this.loadReviewContext();
   },
   mounted() {
     ScrollHelper.scrollToTop(0, "smooth");
+    window.addEventListener("keydown", this.onSaveShortcut);
   },
 
   beforeUnmount() {
     this.request_epoch++;
+    window.removeEventListener("keydown", this.onSaveShortcut);
   },
   methods: {
+    t(key, params = {}) {
+      return this.$t(`email_builder.design.${key}`, params);
+    },
+    tr(key, params = {}) {
+      return this.$t(`email_builder.review.${key}`, params);
+    },
+    hasRoute(name) {
+      return !!this.$router?.hasRoute?.(name);
+    },
+    // Ctrl/Cmd+S saves the draft from any campaign tab that edits it.
+    onSaveShortcut(event) {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.key?.toLowerCase() !== "s" ||
+        !this.email ||
+        !this.$el?.isConnected
+      )
+        return;
+      event.preventDefault();
+      if (this.can_edit && !this.busy_save && !this.busy_send) this.saveEmail();
+    },
+    // Replaces the email design with a template; subject, audience and settings stay.
+    applyTemplate(id) {
+      if (!this.editMode || !this.canWriteCurrent()) return;
+      const apply = () => {
+        const next = buildEmailTemplate(id, (key, params) => this.$t(key, params));
+        if (!next || !this.editMode) return;
+        if (this.structure.preheader) next.preheader = this.structure.preheader;
+        this.replaceDesign(next);
+      };
+      if (this.structure.sections?.length || this.structure.header)
+        NotificationService.openDangerAlert(
+          this.t("replace_title"),
+          this.t("replace_message"),
+          this.t("replace_accept"),
+          apply,
+          "primary",
+        );
+      else apply();
+    },
+    // Copies the design of another campaign of this shop into this draft.
+    async useDesign(emailId) {
+      if (!this.editMode || !this.canWriteCurrent()) return;
+      const key = this.resourceKey,
+        epoch = this.request_epoch,
+        shopId = this.shop.id;
+      try {
+        const { data } = await axios.get(window.API.GET_EMAIL_INFO(shopId, emailId), {
+          params: { offset: 0, days: 1 },
+        });
+        if (!this.isCurrentRequest(key, epoch) || !this.editMode) return;
+        if (data.error) return NotificationService.showErrorAlert(null, data.error_msg);
+        const structure = data.email?.structure;
+        if (String(data.email?.id) !== String(emailId) || !emailIsValidDesign(structure))
+          return NotificationService.showErrorAlert(
+            null,
+            this.$t("email_builder.workspace.template_invalid"),
+          );
+        NotificationService.openDangerAlert(
+          this.t("replace_title"),
+          this.t("reuse_message", { name: data.email.name || "E-" + emailId }),
+          this.t("replace_accept"),
+          () => this.isCurrentRequest(key, epoch) && this.replaceDesign(JSON.parse(JSON.stringify(structure))),
+          "primary",
+        );
+      } catch (error) {
+        if (this.isCurrentRequest(key, epoch)) NotificationService.showLaravelError(error);
+      }
+    },
+    replaceDesign(next) {
+      const fonts = [next.font_title, next.font_text].filter(Boolean);
+      if (fonts.length && typeof WebFont !== "undefined")
+        WebFont.load({ google: { families: fonts } });
+      this.loaded_fonts = [...new Set([...this.loaded_fonts, ...fonts])];
+      this.$emit("update:structure", next);
+    },
+    formatFee(amount, currency) {
+      // A few emails cost under a cent ($0.004): show it instead of "$0.00".
+      const tiny = amount > 0 && amount < 0.01;
+      try {
+        return new Intl.NumberFormat(undefined, {
+          style: "currency",
+          currency,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: tiny ? 4 : 2,
+        }).format(amount);
+      } catch {
+        return `${Number(amount).toFixed(2)} ${currency || ""}`.trim();
+      }
+    },
+    // Recipients of the saved audience rules: the same count the send job uses.
+    async countAudience() {
+      if (!this.email || !this.shop?.id) return;
+      const request = ++this.audience_request,
+        key = this.resourceKey;
+      this.audience_error = false;
+      try {
+        const { data } = await axios.post(
+          window.API.POST_SHOP_AUDIENCE_PREVIEW(this.shop.id),
+          { filters: this.email.filter ?? [] },
+        );
+        if (request !== this.audience_request || key !== this.resourceKey) return;
+        if (data.error) throw data.error_msg;
+        this.users_count = Number(data.total) || 0;
+      } catch (e) {
+        if (request !== this.audience_request || key !== this.resourceKey) return;
+        this.users_count = null;
+        this.audience_error = true;
+      }
+    },
+    // Audience count, reviewer, sender defaults, price, wallet and queue for Review & send; read once per campaign.
+    async loadReviewContext() {
+      if (!this.email) return;
+      if (this.review_context_for === this.resourceKey) {
+        // A failed count retries each time Review & send opens again.
+        if (this.audience_error) this.countAudience();
+        return;
+      }
+      const key = (this.review_context_for = this.resourceKey),
+        shopId = this.shop.id;
+      this.countAudience();
+      const [settings, billing] = await Promise.allSettled([
+        axios.get(window.API.GET_SHOP_EMAIL_MARKETING_SETTINGS(shopId)),
+        axios.get(window.API.GET_SHOP_EMAIL_MARKETING_BILLING(shopId)),
+      ]);
+      if (key !== this.resourceKey) return;
+      if (settings.status === "fulfilled" && !settings.value.data?.error)
+        this.email_settings = settings.value.data;
+      if (billing.status === "fulfilled" && !billing.value.data?.error)
+        this.billing = billing.value.data;
+    },
+    requestReview() {
+      if (!this.requestReady) return;
+      return this.SaveAndSendMail(true);
+    },
+    // Approve or reject (the reviewer); the server checks who may decide.
+    async reviewAction(action, note) {
+      if (!this.email?.in_que || this.busy_review) return;
+      const key = this.resourceKey,
+        epoch = this.request_epoch,
+        shopId = this.shop.id,
+        emailId = this.email.id;
+      this.busy_review = true;
+      try {
+        const { data } = await axios.post(
+          window.API.POST_EMAIL_REVIEW_ACTION(shopId, emailId),
+          { action, note: note?.trim() || null },
+        );
+        if (!this.isCurrentRequest(key, epoch)) return;
+        if (data.error) return NotificationService.showErrorAlert(null, data.error_msg);
+        const lifecycle = {
+          ...(this.email.meta?.lifecycle || {}),
+          reviewed_at: new Date().toISOString(),
+          review_note: note?.trim() || null,
+        };
+        this.$emit("update:email", {
+          ...this.email,
+          approve: data.approve,
+          user_id: data.user?.id ?? this.email.user_id,
+          meta: { ...(this.email.meta || {}), lifecycle },
+        });
+        NotificationService.showSuccessAlert(null, this.$t("email_builder.workspace.updated"));
+      } catch (error) {
+        if (this.isCurrentRequest(key, epoch)) NotificationService.showLaravelError(error);
+      } finally {
+        if (this.isCurrentRequest(key, epoch)) this.busy_review = false;
+      }
+    },
+    // Rejected: cancel the request so the draft unlocks, then open Design.
+    async editAfterReject() {
+      await this.sendMail(false);
+      await this.$nextTick();
+      if (!this.email?.in_que && this.hasRoute("BPageEmailMarketingDesign"))
+        this.$router.push({ name: "BPageEmailMarketingDesign" });
+    },
+    async requestAgain() {
+      await this.sendMail(false);
+      await this.$nextTick();
+      if (!this.email?.in_que) return this.SaveAndSendMail(true);
+    },
+    // Personalize: types a merge tag where the cursor is, in the email or the subject.
+    insertTag(tag) {
+      const el = document.activeElement;
+      const editable =
+        el &&
+        this.$el?.contains(el) &&
+        (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+      if (
+        !this.editMode ||
+        !editable ||
+        !document.execCommand("insertText", false, `{{${tag}}}`)
+      )
+        NotificationService.showWarningAlert(null, this.t("tag_cursor"));
+    },
     canWriteCurrent() {
       return (
         !!this.shop?.id &&
@@ -2084,35 +1875,6 @@ export default {
     },
     isCurrentRequest(key, epoch) {
       return this.resourceKey === key && this.request_epoch === epoch;
-    },
-    sectionTitle(type) {
-      return this.$t(
-        "email_builder.workspace.section_" + type.replace("-", "_"),
-      );
-    },
-    sectionIcon(type) {
-      return (
-        {
-          product: "inventory_2",
-          image: "image",
-          "two-columns": "view_column",
-          text: "text_fields",
-        }[type] || "view_quilt"
-      );
-    },
-    editSection(section) {
-      const generators = {
-        product: "GenerateProductOptions",
-        image: "GenerateImageOptions",
-        "two-columns": "GenerateTwoColumnsOptions",
-        text: "GenerateTextOptions",
-      };
-      if (generators[section.type])
-        this.showEdit(EmailOptionsHelper[generators[section.type]](section));
-    },
-    innerUpdate(event, key, object) {
-      if (this.editMode && this.canWriteCurrent())
-        InlineEditorMixin.methods.innerUpdate.call(this, event, key, object);
     },
     downloadHtml() {
       if (
@@ -2168,14 +1930,7 @@ export default {
             !this.canWriteCurrent()
           )
             return;
-          if (
-            !json ||
-            typeof json !== "object" ||
-            !Array.isArray(json.sections) ||
-            json.sections.some(
-              (section) => !section || !EmailSectionStructures[section.type],
-            )
-          ) {
+          if (!emailIsValidDesign(json)) {
             NotificationService.showErrorAlert(
               null,
               this.$t("email_builder.workspace.template_invalid"),
@@ -2194,41 +1949,6 @@ export default {
         });
     },
 
-    dropHandler(ev) {
-      //console.log("File(s) dropped");
-      this.draged = false;
-
-      // Prevent default behavior (Prevent file from being opened)
-      ev.preventDefault();
-
-      if (ev.dataTransfer.items) {
-        // Use DataTransferItemList interface to access the file(s)
-        for (let i = 0; i < ev.dataTransfer.items.length; i++) {
-          // If dropped items aren't files, reject them
-          if (ev.dataTransfer.items[i].kind === "file") {
-            const file = ev.dataTransfer.items[i].getAsFile();
-            //console.log("1 - ... file[" + i + "].name = " + file.name);
-            this.loadFileTemplate(file);
-            break;
-          }
-        }
-      } else {
-        // Use DataTransfer interface to access the file(s)
-        for (let i = 0; i < ev.dataTransfer.files.length; i++) {
-          const file = ev.dataTransfer.files[i];
-          //console.log("2 - ... file[" + i + "].name = " + file.name);
-          this.loadFileTemplate(file);
-          break;
-        }
-      }
-    },
-    dragOverHandler(ev) {
-      //console.log("File(s) in drop zone");
-
-      // Prevent default behavior (Prevent file from being opened)
-      ev.preventDefault();
-    },
-
     async validate() {
       const result = await this.$refs.form?.validate();
       if (
@@ -2236,7 +1956,13 @@ export default {
         !this.mail_name?.trim() ||
         (!this.email && !this.shop.currencies?.includes(this.mail_currency))
       ) {
-        this.active_section = "general";
+        // A single-tab editor cannot switch sections; the name lives on Settings.
+        if (this.section)
+          NotificationService.showErrorAlert(
+            null,
+            this.$t("email_builder.workspace.name_required"),
+          );
+        else this.active_section = "general";
         return false;
       }
       return true;
@@ -2268,11 +1994,14 @@ export default {
           name: this.mail_name,
           schedule_at: this.mail_schedule,
           structure: this.structure,
-          filter: this.filter,
+          // The Audience tab saves the rules of an existing campaign.
+          ...(emailId ? {} : { filter: this.filter }),
+          sender_name: this.mail_sender_name?.trim() || null,
           subject: this.mail_subject,
           from: this.mail_from,
           cluster_id: this.cluster_id,
         };
+        const snapshot = this.draftSnapshot;
         const { data } = emailId
           ? await axios.put(window.API.PUT_UPDATE_EMAIL(shopId, emailId), pack)
           : await axios.post(window.API.POST_CREATE_EMAIL(shopId), pack);
@@ -2293,6 +2022,7 @@ export default {
           null,
           this.$t("email_builder.workspace.saved"),
         );
+        this.saved_snapshot = snapshot;
         if (!emailId) {
           this.$router.push({
             name: "BPageEmailMarketingEdit",
@@ -2399,142 +2129,59 @@ export default {
       }
     },
 
-    hasTracker(actions) {
-      return actions && actions.some((item) => item.tracking);
+    // Sends the saved campaign to the signed-in user's own address; unsaved edits are saved first.
+    async sendTest() {
+      if (!this.canSendTest || !this.canWriteCurrent()) return;
+      if (this.isDirty && this.can_edit)
+        return this.saveEmail(() => this.requestTestEmail());
+      return this.requestTestEmail();
     },
-    moveDown(section) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-      const index = this.structure.sections.indexOf(section);
-      if (index < 0 || index >= this.structure.sections.length - 1) return;
-      this.structure.sections.splice(index, 1);
-
-      this.structure.sections.splice(index + 1, 0, section);
-    },
-    moveUp(section) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-      const index = this.structure.sections.indexOf(section);
-      if (index <= 0) return;
-      this.structure.sections.splice(index, 1);
-
-      this.structure.sections.splice(index - 1, 0, section);
-    },
-
-    showEdit(options) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-      this.$refs.section_editor.showEmailSectionEditor(options);
-    },
-
-    //---------------------------------------
-    addSection(type, index) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      let section = JSON.parse(JSON.stringify(EmailSectionStructures[type]));
-      if (!this.structure.sections) this.structure.sections = [];
-      //this.structure.sections.push(section)
-
-      this.structure.sections.splice(index + 1, 0, section);
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-    deleteSection(index) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-      this.structure.sections.splice(index, 1);
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-
-    addFooter() {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      this.structure.footer = { message: "" };
-
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-
-    removeFooter() {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      this.structure.footer = null;
-
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-
-    addAction(section) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      if (!section.actions) section.actions = [];
-
-      section.actions.push({
-        xlarge: true,
-        depressed: true,
-        rounded: true,
-        dark: true,
-        text: "Click",
-      });
-
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-
-    addNewItemToList(list, item) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      list.push({ item });
-
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-    removeItemToList(list, item) {
-      //console.log("removeItemToList", item);
-      if (!this.editMode || !this.canWriteCurrent()) return;
-      const index = list.indexOf(item);
-      if (index >= 0) {
-        list.splice(index, 1);
-        this.$emit("update:structure", Object.assign({}, this.structure));
+    async requestTestEmail() {
+      const key = this.resourceKey,
+        epoch = this.request_epoch,
+        shopId = this.shop.id,
+        emailId = this.email.id;
+      this.busy_test = true;
+      this.test_sent_to = null;
+      try {
+        const { data } = await axios.post(
+          window.API.POST_TEST_EMAIL(shopId, emailId),
+        );
+        if (!this.isCurrentRequest(key, epoch)) return;
+        if (data.error) {
+          NotificationService.showErrorAlert(null, data.error_msg);
+          return;
+        }
+        this.test_sent_to = data.to || null;
+        this.test_sent_at = new Date().toISOString();
+        NotificationService.showSuccessAlert(
+          null,
+          this.$t("email_builder.workspace.test_sent", {
+            email: data.to || "",
+          }),
+        );
+      } catch (error) {
+        if (this.isCurrentRequest(key, epoch))
+          NotificationService.showLaravelError(error);
+      } finally {
+        if (this.isCurrentRequest(key, epoch)) this.busy_test = false;
       }
     },
-    //----------------------------------------------------------------
-
-    //----------------------------------------------------------------
-    addHeader() {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      if (!this.structure.header) this.structure.header = {};
-
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-    removeHeader() {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      this.structure.header = null;
-
-      this.$emit("update:structure", Object.assign({}, this.structure));
+    // Restores the last loaded or saved draft (used when leaving a tab without saving).
+    discardChanges() {
+      if (!this.isDirty) return;
+      const [name, subject, from, schedule, sender_name, cluster_id, structure] =
+        JSON.parse(this.saved_snapshot);
+      this.mail_name = name;
+      this.mail_subject = subject;
+      this.mail_from = from;
+      this.mail_schedule = schedule;
+      this.mail_sender_name = sender_name;
+      this.cluster_id = cluster_id;
+      this.$emit("update:structure", structure);
     },
 
-    //----------------------------------------------------------------
-
-    deleteProperty(section, key) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      delete section[key];
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-
-    addProperty(section, key, val = {}) {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-
-      section[key] = val;
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
-
-    forceUpdateContent() {
-      if (!this.editMode || !this.canWriteCurrent()) return;
-      this.$emit("update:structure", Object.assign({}, this.structure));
-    },
     //---------------------------------------
-
-    limited_list(list, count = 16) {
-      let n = 0;
-      return list.filter((item) => {
-        return n++ < count;
-      });
-    },
 
     downloadJson() {
       if (
@@ -2552,230 +2199,6 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.b-email-editor {
-  .option-btn {
-    position: absolute;
-    right: 16px;
-    opacity: 0.9;
-    // margin-top: 12px;
-    top: 36px !important;
-    background-color: #fff;
-    z-index: 10;
-    border-radius: 50%;
-
-    transition: all 0.3s ease-in-out;
-
-    &:hover {
-      transform: scale(1.5, 1.5);
-    }
-
-    &.loc2 {
-      right: 64px;
-    }
-
-    &.left-loc-1 {
-      right: unset;
-      left: 16px;
-    }
-
-    &.left-loc-2 {
-      right: unset;
-      left: 64px;
-    }
-
-    &.left-loc-3 {
-      right: unset;
-      left: 112px;
-    }
-
-    @media only screen and (min-width: 900px) {
-      right: calc(-16px - 36px);
-      &.loc2 {
-        right: calc(-64px - 36px);
-      }
-      &.left-loc-1 {
-        left: calc(-16px - 36px);
-      }
-      &.left-loc-2 {
-        left: calc(-64px - 36px);
-      }
-      &.left-loc-3 {
-        left: calc(-112px - 36px);
-      }
-    }
-
-    &:hover {
-      opacity: 1;
-    }
-  }
-
-  .section-label {
-    position: absolute;
-    left: 6px;
-    top: 4px;
-    text-transform: uppercase;
-    min-width: 100px;
-    text-align: center;
-    @media only screen and (min-width: 900px) {
-      left: -120px;
-    }
-  }
-
-  .section-content {
-    max-width: 570px;
-    margin: auto;
-    overflow: hidden;
-  }
-
-  .section-container-editable {
-    min-height: 200px;
-    transition: all 0.45s !important;
-    z-index: 0;
-
-    &:hover {
-      box-shadow: 0px 10px 50px 0px rgba(0, 0, 0, 0.2);
-      transition: all 0.35s !important;
-      background-color: #fff !important;
-      transform: translateY(-2px);
-      z-index: 1;
-
-      .actions-container {
-        -webkit-animation-name: slideInUp;
-        animation-name: slideInUp;
-        pointer-events: unset;
-        opacity: 1;
-        transform: translate3d(0, 0, 0);
-      }
-    }
-
-    .actions-container {
-      position: absolute;
-      pointer-events: none;
-      transition: all 0.4s;
-      bottom: 40px;
-      opacity: 0;
-      left: 6px;
-      background-color: rgba(250, 250, 250, 0.94);
-      padding: 8px;
-      border-radius: 6px;
-      border: solid #eee thin;
-      box-shadow: 0px 10px 50px 0px rgba(0, 0, 0, 0.2) !important;
-      transform: translate3d(0, 100%, 0);
-
-      p {
-        margin: 0;
-        text-align: start;
-        font-size: 0.8em;
-        color: #aaa;
-      }
-    }
-  }
-
-  .inline-section {
-    max-height: 36px;
-    min-height: 36px;
-    z-index: 20;
-
-    position: absolute;
-    left: 0;
-    width: 100%;
-    bottom: -18px;
-    transition: all 0.4s;
-    cursor: pointer;
-    opacity: 0.8;
-    padding-top: 36px;
-    overflow: hidden;
-
-    .hed {
-      font-size: 14px;
-      font-weight: bold;
-      color: white;
-
-      background-color: #00a89a;
-      border-radius: 12px;
-      padding: 4px 12px;
-
-      i {
-        vertical-align: bottom;
-      }
-    }
-
-    .hed-line {
-      background-color: #00a89a;
-      height: 4px;
-      width: 100%;
-    }
-
-    &:hover {
-      max-height: 120px;
-      opacity: 1;
-      padding-top: 0px;
-      background-color: #00a89a;
-
-      .hed {
-        opacity: 0;
-      }
-    }
-  }
-
-  .email-page {
-    position: relative;
-    border-radius: 16px;
-  }
-
-  .scale-container {
-    transition: all 0.5s;
-    position: relative;
-
-    &.scale {
-      transform: scale(0.5);
-      transform-origin: top;
-    }
-  }
-
-  .editable {
-    min-height: 24px;
-    font-family: var(--font-text), serif;
-  }
-
-  .subheading {
-    margin-bottom: 20px !important;
-    display: inline-block;
-    font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    position: relative;
-    min-height: 20px;
-  }
-
-  .subheading::after {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -10px;
-    content: "";
-    width: 100%;
-    height: 2px;
-    background-color: var(--color-1);
-    background-image: linear-gradient(
-      to left,
-      var(--color-1) 0%,
-      var(--color-2) 100%
-    );
-    margin: 0 auto;
-  }
-
-  .scale-container {
-    h1,
-    h2,
-    h3,
-    h4,
-    h5,
-    h6 {
-      font-family: var(--font-title), serif;
-    }
-  }
-}
 .b-email-editor {
   padding: 34px 32px 38px;
   position: relative;
@@ -2835,6 +2258,13 @@ export default {
     grid-template-columns: 155px minmax(0, 1fr);
     gap: 25px;
     align-items: start;
+  }
+  // A single campaign tab: the resource header owns navigation, so no rail.
+  &--tab &__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  &--wide &__content {
+    max-width: 1360px;
   }
   &__nav {
     display: grid;
@@ -2897,9 +2327,6 @@ export default {
   &__fields.b-email-editor__send-fields {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
-  }
-  &__send-form {
-    margin-block-start: 20px;
   }
   &__sender :deep(.v-text-field__suffix) {
     align-self: stretch;
@@ -2971,285 +2398,231 @@ export default {
     p {
       margin: 0;
     }
-  }
-  &__audience-summary {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-block-end: 22px;
-    strong {
-      font-size: 30px;
-      line-height: 40px;
-      font-weight: 400;
-      font-variant-numeric: tabular-nums;
+    p + p {
+      margin-block-start: 4px;
     }
   }
-  &__audience :deep(.b-customers-funnel-modern) {
-    display: grid;
-    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.2fr);
-    gap: 25px;
-  }
-  &__audience :deep(.b-customers-funnel-modern__report) {
-    grid-column: 1;
-    grid-row: 1;
-    padding: 0 23px 0 0;
-    border: 0;
-    border-inline-end: 1px solid var(--sd-modern-border);
-    margin: 0;
-    min-width: 0;
-  }
-  &__audience :deep(.b-customers-filter-design-modern) {
-    grid-column: 2;
-    grid-row: 1;
-    min-width: 0;
-  }
-  &__audience :deep(.b-customers-funnel-modern__report .sd-modern-header) {
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-block-end: 18px;
-  }
-  &__audience :deep(.b-customers-funnel-modern__report .sd-modern-actions) {
-    gap: 4px;
-    flex-wrap: wrap;
-  }
-  &__audience :deep(.b-customers-funnel-modern__report .sd-modern-button) {
-    font-size: 12px;
-    line-height: 20px;
-    padding: 6px 3px;
-    min-height: 32px;
-  }
-  &__audience :deep(.b-customers-funnel-modern__step) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 9px;
-    margin-block-end: 21px;
-    padding: 0;
-    border: 0;
-  }
-  &__audience :deep(.b-customers-funnel-modern__label) {
-    grid-column: 1;
-    grid-row: 1;
-    font-size: 12px;
-    line-height: 19px;
-  }
-  &__audience :deep(.b-customers-funnel-modern__count) {
-    grid-column: 2;
-    grid-row: 1;
-    font-size: 12px;
-    line-height: 19px;
-  }
-  &__audience :deep(.b-customers-funnel-modern__track) {
-    grid-column: 1/-1;
-    grid-row: 2;
-    height: 6px;
-    border-radius: 9px;
-  }
-  &__audience :deep(.b-customers-funnel-modern__track > span) {
-    background: #8a75ce;
-  }
-  &__audience :deep(.b-customers-funnel-modern__drop) {
-    grid-column: 2;
-    grid-row: 3;
-    margin: 0;
-    font-size: 11px;
-    line-height: 18px;
-  }
-  &__audience :deep(.b-customers-filter-design-modern__row) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 7px;
-    padding: 11px 0;
-  }
-  &__audience :deep(.b-customers-filter-design-modern__number) {
-    display: none;
-  }
-  &__audience :deep(.b-customers-filter-design-modern__edit) {
-    grid-column: 1;
-    min-width: 0;
-    padding: 0;
-    text-align: start;
-  }
-  &__audience :deep(.b-customers-filter-design-modern__actions) {
-    grid-column: 1/-1;
-    justify-content: flex-end;
-    gap: 7px;
-  }
-  &__audience
-    :deep(.b-customers-filter-design-modern__actions .sd-modern-icon-button) {
-    width: 28px;
-    height: 28px;
-    min-width: 28px;
-    min-height: 28px;
-  }
-  &__audience
-    :deep(.b-customers-filter-design-modern__edit .b--customers-filter-item) {
-    font-size: 12px;
-    line-height: 19px;
-    max-width: 100%;
+  &__review-note {
     overflow-wrap: anywhere;
-  }
-  &__audience :deep(.b-customers-filter-design-modern > .sd-modern-button) {
-    background: transparent;
-    color: rgb(var(--v-theme-primary));
-    min-height: 32px;
-    font-size: 12px;
-    padding-inline: 0;
-    box-shadow: none;
+    white-space: pre-line;
   }
   &__design .sd-modern-header {
     flex-wrap: wrap;
     margin-block-end: 16px;
-  }
-  &__design-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-    border-block-start: 1px solid var(--sd-modern-border);
-    padding-block: 10px;
-    > span {
-      font-size: 11px;
-      line-height: 18px;
-      color: var(--sd-modern-muted);
-    }
   }
   &__design .sd-modern-button--inline {
     font-size: 12px;
     line-height: 20px;
     min-height: 32px;
   }
-  &__design-tip {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    font-size: 11px;
-    line-height: 18px;
-    color: var(--sd-modern-muted);
-    margin: 0 0 14px;
-    > .v-icon {
-      margin-block-start: 2px;
-    }
-  }
   .s-drop-zone {
     padding: 20px 15px;
     border: 1px dashed var(--sd-modern-border);
     overflow: visible;
   }
-  .scale-container {
-    width: 100%;
-    font-size: 15px;
-    line-height: 22.5px;
+  // ── Design tab: page head, inbox strip, blocks · email · inspector ──
+  &__design {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
     min-width: 0;
   }
-  .option-btn {
-    position: absolute;
-    inset-inline-end: 10px;
-    inset-inline-start: auto;
-    top: 10px !important;
-    opacity: 1;
-    background: rgb(var(--v-theme-surface));
-    color: rgb(var(--v-theme-on-surface));
-    border-radius: 8px;
-    transition: none;
-    &:hover {
-      transform: none;
-    }
-  }
-  .section-container-editable {
-    min-height: 0;
-    transition: none !important;
-    &:hover {
-      box-shadow: none;
-      background-color: transparent !important;
-      transform: none;
-      z-index: auto;
-    }
-  }
-  &__block-toolbar {
+  &__inbox-strip.sd-modern-widget {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 12px;
-    background: rgb(var(--v-theme-surface));
-    color: rgb(var(--v-theme-on-surface));
-    border-block-end: 1px solid var(--sd-modern-border);
-    > span {
-      font-size: 10px;
-      font-weight: 400;
-      line-height: 16px;
-      letter-spacing: 0.8px;
-      text-transform: uppercase;
-      color: var(--sd-modern-muted);
-    }
-    > div {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px 24px;
+    padding: 14px 20px;
   }
-  &__block-toolbar .sd-modern-icon-button {
-    width: 28px;
-    height: 28px;
-    min-width: 28px;
-    min-height: 28px;
-  }
-  &__extra-actions {
-    text-align: start;
-    background: rgb(var(--v-theme-surface));
-    padding: 5px 12px;
-    border-block-start: 1px solid var(--sd-modern-border);
-  }
-  &__insert {
-    padding: 7px 8px;
-    background: rgb(var(--v-theme-surface));
-    border-block: 1px dashed var(--sd-modern-border);
-    text-align: center;
-  }
-  &__empty {
-    display: grid;
-    justify-items: center;
-    gap: 9px;
-    padding: 30px 14px;
-    background: rgb(var(--v-theme-surface));
-    color: rgb(var(--v-theme-on-surface));
-    font-size: 13px;
-    line-height: 21px;
+  &__from {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 230px;
+    min-width: 0;
     > span {
       font-size: 12px;
+      line-height: 17px;
       color: var(--sd-modern-muted);
     }
-    > div {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: center;
+    > bdi {
+      display: block;
+      min-height: 38px;
+      line-height: 38px;
+      font-size: 14px;
+      border-block-end: 1px solid var(--sd-modern-border);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    > a {
+      margin-block-start: 5px;
+      font-size: 12px;
+      line-height: 17px;
+      color: rgb(var(--v-theme-primary));
+      text-decoration: none;
     }
   }
-  &__toggles {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
-    border-block-start: 1px solid var(--sd-modern-border);
-    padding-block-start: 17px;
-    margin-block-start: 20px;
+  &__strip-subject {
+    flex: 1.3 1 300px;
+    min-width: 0;
   }
-  &__group {
-    margin-block-start: 23px;
-    padding-block-start: 24px;
+  &__strip-preheader {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  &__design-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--sd-modern-muted);
+    > .v-icon {
+      margin-block-start: 1px;
+    }
+  }
+  &__kbd {
+    margin-inline-start: 8px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.2);
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+  &__file-menu {
+    width: 330px;
+    max-width: calc(100vw - 24px);
+  }
+  &__file-tip {
+    margin: 4px 12px 6px;
+    padding-block-start: 8px;
     border-block-start: 1px solid var(--sd-modern-border);
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--sd-modern-muted);
+  }
+  // ── Review & send: two columns of cards, then the request bar ──
+  &__review {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+  }
+  &__review-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 20px;
+  }
+  &__review-col {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    flex: 1.35 1 420px;
+    min-width: 0;
+    &--side {
+      flex: 1 1 300px;
+    }
+  }
+  &__review-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 20px;
+  }
+  &__review-name {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  &__review-address {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  &__review-field {
+    margin-block-start: 16px;
+  }
+  &__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-block-start: 6px;
+    > button {
+      max-width: 100%;
+      min-height: 24px;
+      padding: 2px 8px;
+      border: 0;
+      border-radius: 4px;
+      background: rgba(var(--v-theme-on-surface), 0.05);
+      color: inherit;
+      font: 400 12px/18px inherit;
+      text-align: start;
+      cursor: pointer;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      &:hover,
+      &:focus-visible {
+        background: rgba(var(--v-theme-primary), 0.1);
+      }
+    }
+  }
+  &__review-test {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    > .v-input {
+      flex: 1 1 240px;
+      min-width: 0;
+    }
+  }
+  &__review-small {
+    margin: 8px 0 0;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--sd-modern-muted);
+  }
+  &__review-done {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+    font-size: 13px;
+    line-height: 19px;
+  }
+  &__request.sd-modern-widget {
+    position: sticky;
+    bottom: 12px;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 20px;
+    padding: 14px 20px;
+    box-shadow:
+      0 -1px 0 var(--sd-modern-border),
+      0 8px 24px rgba(22, 24, 29, 0.08);
+    > div {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 300px;
+      min-width: 0;
+    }
+    strong {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 22px;
+    }
+    span {
+      font-size: 12px;
+      line-height: 17px;
+      color: var(--sd-modern-muted);
+      font-variant-numeric: tabular-nums;
+    }
   }
   &__group .sd-modern-title-text,
-  &__group > h3 {
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 22px;
-    margin: 0;
-  }
-  &__group > .sd-modern-subtitle {
-    font-size: 12px;
-    line-height: 19px;
-    margin-block-start: 4px;
-  }
   &__timing {
     margin-block-start: 16px;
   }
@@ -3259,27 +2632,6 @@ export default {
   &__schedule-field {
     margin-block-start: 20px;
   }
-  &__cost {
-    margin-block-start: 25px;
-  }
-  &__cost :deep(.u--price) {
-    font-size: 18px;
-    font-weight: 400;
-    line-height: 27px;
-  }
-  &__provider {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    border-block-end: 1px solid var(--sd-modern-border);
-    padding-block-end: 20px;
-    margin-block-end: 23px;
-  }
-  &__provider-copy {
-    flex: 1;
-    min-width: 100px;
-  }
   &__provider .v-avatar,
   &__reviewer .v-avatar {
     flex: 0 0 32px;
@@ -3287,22 +2639,6 @@ export default {
     width: 32px;
     height: 32px;
     aspect-ratio: 1;
-  }
-  &__provider small {
-    display: block;
-    color: var(--sd-modern-muted);
-    font-size: 11px;
-    line-height: 18px;
-  }
-  &__provider strong {
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 20px;
-  }
-  &__provider p {
-    font-size: 11px;
-    line-height: 18px;
-    margin: 0;
   }
   &__reviewer {
     display: flex;
@@ -3375,28 +2711,11 @@ export default {
     &__panel.sd-modern-widget {
       padding: 24px;
     }
-    &__audience :deep(.b-customers-filter-design-modern__row) {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-    }
     &__audience :deep(.b-customers-filter-design-modern__handle),
-    &__audience :deep(.b-customers-filter-design-modern__handle--fixed) {
-      grid-column: 1;
-      grid-row: 1;
-    }
-    &__audience :deep(.b-customers-filter-design-modern__edit) {
-      grid-column: 2;
-      grid-row: 1;
-    }
     &__audience
       :deep(.b-customers-filter-design-modern__row > .sd-modern-info-button) {
       grid-column: 3;
       grid-row: 1;
-    }
-    &__audience :deep(.b-customers-filter-design-modern__actions) {
-      grid-column: 2 / -1;
-      grid-row: 2;
-      margin-inline-start: 0;
     }
   }
   @media (max-width: 510px) {
@@ -3410,9 +2729,6 @@ export default {
       border-radius: 15px;
     }
     &__fields,
-    &__toggles {
-      grid-template-columns: 1fr;
-    }
     &__reviewer {
       display: grid;
       grid-template-columns: 32px minmax(0, 1fr);
@@ -3421,33 +2737,11 @@ export default {
         justify-self: start;
       }
     }
-    &__audience :deep(.b-customers-funnel-modern) {
-      grid-template-columns: 1fr;
-    }
-    &__audience :deep(.b-customers-funnel-modern__report) {
-      grid-column: 1;
-      grid-row: 1;
-      border-inline-end: 0;
-      padding-inline-end: 0;
-      padding-block-end: 20px;
-      border-block-end: 1px solid var(--sd-modern-border);
-    }
-    &__audience :deep(.b-customers-filter-design-modern) {
-      grid-column: 1;
-      grid-row: 2;
-    }
     &__fields :deep(.v-field.v-field--variant-underlined .v-field__input) {
       font-size: 16px;
     }
     .s-drop-zone {
       padding: 9px;
-    }
-    &__block-toolbar {
-      padding: 9px 6px;
-      gap: 6px;
-    }
-    &__block-toolbar > div {
-      gap: 5px;
     }
     &__actions > .sd-modern-button {
       margin-inline-start: auto;
@@ -3469,11 +2763,6 @@ export default {
       height: 44px;
       min-width: 44px;
       min-height: 44px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .scale-container {
-      transition: none;
     }
   }
 }

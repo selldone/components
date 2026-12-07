@@ -18,8 +18,10 @@ const { descriptor, errors } = parse(readFileSync(new URL("./BProductInfoAbstrac
 assert.deepEqual(errors, []);
 const source = ts.createSourceFile("product-info.ts", descriptor.script.content, ts.ScriptTarget.Latest, true);
 const options = source.statements.find(ts.isExportAssignment).expression.getText(source);
+// Module-level constants (the file-type palette) run with the component, as in the real module.
+const constants = source.statements.filter(ts.isVariableStatement).map((statement) => statement.getText(source)).join(";");
 const exports = {};
-vm.runInNewContext(transpile("export default " + options), {
+vm.runInNewContext(transpile(`${constants};export default ${options}`), {
   exports, URL, ProductEmbedHelper: helperExports.ProductEmbedHelper,
   DateMixin: {}, ProductMixin: {}, UChipDiscount: {}, UAvatarFolder: {}, BProductBreadcrumbs: {}, SFilesGroup: {},
   BProductTagsInput: {}, BNoteDialog: {}, SCountrySelect: {}, BProductVariantsTable: {}, UTimeProgressBar: {}, SWidgetBox: {},
@@ -91,29 +93,41 @@ test("the product overview template and scoped styles compile", async () => {
   assert.deepEqual(result.errors, []);
 });
 
-test("downloadable pricing groups completed files by extension and sums stored bytes", () => {
+test("the files overview totals completed files, splits size by type and lists the largest files", () => {
   const state = fixture();
   state.product = {
     type: "FILE",
-    price: "67000",
-    commission: "0",
-    discount: "1500",
     files: [
-      { name: "lesson.PNG", size: 1024 },
-      { name: "practice.png", size: 2048 },
-      { name: "README", size: 0 },
-      { name: "pending.pdf", size: 4096, uploading: true },
+      { id: 1, name: "lesson.PNG", size: 1024, downloads: 2 },
+      { id: 2, name: "practice.png", size: 2048, sample: true },
+      { id: 3, name: "README", size: 0 },
+      { id: 4, name: "pending.pdf", size: 4096, uploading: true },
     ],
   };
   assert.equal(state.showDownloadPricing, true);
-  assert.equal(state.downloadDiscountRate, 1500 / 67000);
-  assert.equal(state.downloadFiles.count, 3);
-  assert.equal(state.downloadFiles.bytes, 3072);
-  assert.equal(JSON.stringify(state.downloadFiles.formats), '[["PNG",2],["",1]]');
+  const files = JSON.parse(JSON.stringify(state.downloadFiles));
+  assert.deepEqual([files.count, files.bytes, files.bySize, files.downloads, files.samples, files.more], [3, 3072, true, 2, 1, 0]);
+  assert.deepEqual(files.parts.map(({ key, count, bytes, share, color }) => [key, count, bytes, share, color]), [
+    ["PNG", 2, 3072, 1, "#257de0"],
+    ["", 1, 0, 0, "#f47230"],
+  ]);
+  assert.deepEqual(files.largest.map((file) => file.name), ["practice.png", "lesson.PNG", "README"]);
 
-  state.product.files = [{ name: "guide.pdf", size: null }];
-  assert.equal(state.downloadFiles.count, 1);
-  assert.equal(state.downloadFiles.bytes, null);
+  // An unknown size switches the split to file counts.
+  state.product.files = [{ name: "guide.pdf", size: null }, { name: "notes.pdf", size: 10 }, { name: "cover.jpg", size: 5 }];
+  assert.deepEqual([state.downloadFiles.bytes, state.downloadFiles.bySize], [null, false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.downloadFiles.parts.map((part) => [part.key, part.value, part.share]))), [["PDF", 2, 2 / 3], ["JPG", 1, 1 / 3]]);
+
+  // Four hues in fixed order; one leftover type keeps its name in the neutral color, more fold into "Other".
+  const types = (list) => list.map((extension, index) => ({ id: index, name: `f.${extension}`, size: 100 - index }));
+  state.product.files = types(["a", "b", "c", "d", "e"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(state.downloadFiles.parts.map((part) => [part.key, part.color]).slice(3))), [["D", "#f2a600"], ["E", "#8f8f8f"]]);
+  state.product.files = types(["a", "b", "c", "d", "e", "f", "g"]);
+  const other = state.downloadFiles.parts.at(-1);
+  assert.deepEqual([state.downloadFiles.parts.length, other.key, other.extension, other.count, other.bytes], [5, "other", null, 3, 96 + 95 + 94]);
+  assert.equal(state.downloadFiles.largest.length, 5);
+  assert.equal(state.downloadFiles.more, 2);
+
   state.product.files = [];
   assert.equal(state.downloadFiles.count, 0);
   state.product.files = null;
@@ -123,4 +137,25 @@ test("downloadable pricing groups completed files by extension and sums stored b
   assert.equal(state.showDownloadPricing, false);
   state.product = { type: "PHYSICAL" };
   assert.equal(state.showDownloadPricing, false);
+});
+
+test("the summary names an active or upcoming product discount and hides an ended one", () => {
+  const state = fixture();
+  const day = 24 * 60 * 60 * 1000;
+  state.product = { price: "67000", commission: "0", discount: "1500" };
+  assert.deepEqual(JSON.parse(JSON.stringify(state.discount)), { rate: 1500 / 67000, upcoming: false, date: null });
+  state.product.dis_end = new Date(Date.now() + day).toISOString();
+  assert.equal(state.discount.date, state.product.dis_end);
+  state.product.dis_start = new Date(Date.now() + day / 2).toISOString();
+  assert.deepEqual([state.discount.upcoming, state.discount.date], [true, state.product.dis_start]);
+  state.product.dis_end = new Date(Date.now() - day).toISOString();
+  assert.equal(state.discount, null);
+  state.product = { price: 100, discount: 10, product_variants: [{ id: 1 }] };
+  assert.equal(state.discount, null);
+  state.product = { price: 100, discount: 0 };
+  assert.equal(state.discount, null);
+
+  const template = descriptor.template.content;
+  assert.match(template, /<u-price v-if="!product\.product_variants\?\.length" :amount="priceProductByCurrency\(shop, product, null, product\.currency, null, product\.valuation\)"/);
+  assert.doesNotMatch(template, /global\.commons\.customer_price'\) \}\}<\/h3>/);
 });

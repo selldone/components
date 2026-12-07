@@ -14,14 +14,18 @@
 
 <template>
   <div v-if="modern" class="b-product-currency-flow text-start">
+    <!-- One header row (optional caller title, recorded period, estimated total), then one toolbar row. -->
     <div class="b-product-currency-flow__summary">
-      <p v-if="periodLabel" class="sd-modern-subtitle">
-        {{
-          $t("admin_shop.dashboard.modern.finance_recorded_period", {
-            period: periodLabel,
-          })
-        }}
-      </p>
+      <div class="b-product-currency-flow__heading">
+        <slot name="title" />
+        <p v-if="periodLabel" class="sd-modern-subtitle">
+          {{
+            $t("admin_shop.dashboard.modern.finance_recorded_period", {
+              period: periodLabel,
+            })
+          }}
+        </p>
+      </div>
       <div class="b-product-currency-flow__total" aria-live="polite">
         <u-price
           v-if="estimatedTotal !== null"
@@ -37,6 +41,7 @@
       </div>
     </div>
     <div class="b-product-currency-flow__controls">
+      <slot name="measure" />
       <label class="b-product-currency-flow__display">
         <span class="b-product-currency-flow__caption">{{
           $t("admin_shop.dashboard.modern.finance_display_currency")
@@ -52,7 +57,7 @@
         </select>
       </label>
       <fieldset class="b-product-currency-flow__sources">
-        <legend class="b-product-currency-flow__caption">
+        <legend class="b-product-currency-flow__sr-only">
           {{ $t("admin_shop.dashboard.modern.finance_include_currencies") }}
         </legend>
         <div class="b-product-currency-flow__options">
@@ -608,26 +613,31 @@ export default {
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 12px 24px;
-    margin-block-end: 20px;
+    gap: 8px 24px;
+    margin-block-end: 12px;
   }
-  &__summary > p {
-    flex: 1 1 200px;
-    margin: 0;
+  &__heading {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  &__heading > p {
+    margin: 2px 0 0;
     font-size: 12px;
+    line-height: 18px;
   }
   &__total {
     margin-inline-start: auto;
     text-align: end;
-    font-size: 21px;
+    font-size: 20px;
     font-weight: 400;
-    line-height: 26px;
+    line-height: 24px;
     font-variant-numeric: tabular-nums;
   }
   &__total small {
     display: block;
-    margin-block-start: 3px;
+    margin-block-start: 2px;
     font-size: 11px;
+    line-height: 16px;
     font-weight: 400;
     color: var(--sd-modern-muted);
   }
@@ -637,26 +647,37 @@ export default {
     font-weight: 400 !important;
     line-height: inherit;
   }
+  // A single toolbar: the caller's measure switch, then the display currency and included currencies at the end.
   &__controls {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 16px 24px;
-    margin-block-end: 16px;
+    align-items: center;
+    gap: 8px 12px;
+    margin-block-end: 12px;
   }
   &__caption {
-    display: block;
-    margin-block-end: 6px;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
     color: var(--sd-modern-muted);
-    letter-spacing: 0.35px;
+    white-space: nowrap;
   }
   &__display {
+    display: flex;
     flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+  &__sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   select {
-    min-height: 36px;
+    min-height: 32px;
     background: var(--sd-modern-inset);
     color: rgb(var(--v-theme-on-surface));
     padding: 6px 10px;
@@ -667,11 +688,13 @@ export default {
     background: rgb(var(--v-theme-surface));
   }
   &__sources {
-    flex: 1 1 300px;
+    flex: 0 1 auto;
     min-width: 0;
     margin: 0;
     padding: 0;
+    padding-inline-start: 12px;
     border: 0;
+    border-inline-start: 1px solid var(--sd-modern-border);
   }
   &__options {
     display: flex;
@@ -682,8 +705,8 @@ export default {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 36px;
-    padding: 6px 8px;
+    min-height: 32px;
+    padding: 4px 8px;
     border: 1px solid transparent;
     border-radius: 6px;
     font-size: 12px;
@@ -722,12 +745,19 @@ export default {
     }
   }
   @media (max-width: 600px) {
-    &__summary > p {
+    &__heading {
       flex-basis: 100%;
     }
     &__total {
       margin-inline-start: 0;
       text-align: start;
+    }
+    &__display {
+      margin-inline-start: 0;
+    }
+    &__sources {
+      padding-inline-start: 0;
+      border-inline-start: 0;
     }
   }
 }

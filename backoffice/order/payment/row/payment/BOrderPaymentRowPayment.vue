@@ -38,6 +38,11 @@
         <p v-if="payment.fee" class="b-order-bill-payment__fee">{{ $t('process_center.bills.provider_fee') }}: <u-price :amount="-payment.fee" :currency="payment.currency" /></p>
         <v-btn v-if="payment.track_id && payment.track_id.startsWith('http')" :href="payment.track_id" target="_blank" rel="noopener noreferrer" class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-bill-payment__receipt" variant="text" color="primary" @click.stop="">
           {{ $t('process_center.bills.receipt') }}<v-icon size="16" class="ms-2" aria-hidden="true">north_east</v-icon>
+          <v-tooltip
+            :text="$t('process_center.modern.payment_receipt_link_help')"
+            activator="parent" location="top" open-on-focus :persistent="false"
+            content-class="sd-modern-tooltip text-start"
+          />
         </v-btn>
       </section>
 
@@ -68,7 +73,7 @@
     <div v-if="canBillCapture" class="sd-modern-notice b-order-bill-payment__capture-notice">
       <v-icon size="18" aria-hidden="true">info_outline</v-icon>
       <div class="sd-modern-notice__content"><p>{{ $t('process_center.bills.capture_intro') }}</p>
-        <v-btn class="sd-modern-button sd-modern-button--compact sd-modern-button--inline" color="primary" variant="text" @click="dialog_capture = true"><v-icon size="17" start aria-hidden="true">done_all</v-icon>{{ $t('process_center.bills.capture_title') }}</v-btn>
+        <v-btn class="sd-modern-button sd-modern-button--primary b-order-payment-row__capture" color="primary" variant="elevated" @click="dialog_capture = true"><v-icon size="17" start aria-hidden="true">done_all</v-icon>{{ $t('process_center.bills.capture_title') }}</v-btn>
       </div>
     </div>
 
@@ -102,14 +107,16 @@
         />
         <div class="flex-grow-1">
           {{ gateway?.name }}
-          <small class="d-block">{{
-            $t("process_center.payment_widget.user_payment")
-          }}</small>
+          <small class="d-block">{{ paymentLabel || $t("process_center.payment_widget.user_payment") }}</small>
         </div>
       </div>
     </td>
     <td class="text-left">
       <u-price :amount="payment.amount" :currency="payment.currency"></u-price>
+      <small v-if="paymentLabel && payment.refund_amount > 0" class="d-block">
+        {{ $t("global.commons.refund") }}
+        <u-price :amount="payment.refund_amount" :currency="payment.currency" />
+      </small>
     </td>
 
     <!-- Detailed -->
@@ -149,7 +156,7 @@
 
         <!-- Require Capture -->
         <div v-if="!readonly && is_require_capture" class="widget-buttons">
-          <v-btn :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }" :color="modern ? 'primary' : '#673AB7'" :variant="modern ? 'text' : undefined" size="x-large" @click="dialog_capture = true">
+          <v-btn :class="{ 'sd-modern-button sd-modern-button--primary b-order-payment-row__capture': modern }" :color="modern ? 'primary' : '#673AB7'" :variant="modern ? 'elevated' : undefined" size="x-large" @click="dialog_capture = true">
             <v-icon class="me-1">done_all</v-icon>
             <div class="d-flex flex-column">
               <div>
@@ -163,6 +170,12 @@
               </div>
               <div class="small tnt">The fund is on hold.</div>
             </div>
+            <v-tooltip
+              v-if="modern"
+              :text="$t('process_center.modern.payment_capture_help')"
+              activator="parent" location="top" open-on-focus :persistent="false"
+              content-class="sd-modern-tooltip text-start"
+            />
           </v-btn>
         </div>
       </td>
@@ -208,10 +221,17 @@
           :variant="modern ? 'text' : undefined"
           size="x-small"
           target="_blank"
+          rel="noopener noreferrer"
           @click.stop=""
           :append-icon="modern ? 'north_east' : 'launch'"
         >
           Receipt URL
+          <v-tooltip
+            v-if="modern"
+            :text="$t('process_center.modern.payment_receipt_link_help')"
+            activator="parent" location="top" open-on-focus :persistent="false"
+            content-class="sd-modern-tooltip text-start"
+          />
         </v-btn>
 
         <u-smart-menu
@@ -231,6 +251,8 @@
           :card="payment.card"
           :currency="payment.currency"
           :method="payment.method"
+          :modern="compactCard"
+          :class="{ 'b-order-payment-row__compact-card': compactCard }"
           horizontal
         ></u-payment-card>
         <span v-else-if="payment.cod">{{
@@ -239,7 +261,7 @@
 
         <!-- Require Capture -->
         <div v-if="!readonly && is_require_capture" class="widget-buttons">
-          <v-btn :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }" :color="modern ? 'primary' : '#673AB7'" :variant="modern ? 'text' : undefined" size="x-large" @click="dialog_capture = true">
+          <v-btn :class="{ 'sd-modern-button sd-modern-button--primary b-order-payment-row__capture': modern }" :color="modern ? 'primary' : '#673AB7'" :variant="modern ? 'elevated' : undefined" size="x-large" @click="dialog_capture = true">
             <v-icon class="me-1">done_all</v-icon>
             <div class="d-flex flex-column">
               <div>
@@ -253,6 +275,12 @@
               </div>
               <div class="small tnt">The fund is on hold.</div>
             </div>
+            <v-tooltip
+              v-if="modern"
+              :text="$t('process_center.modern.payment_capture_help')"
+              activator="parent" location="top" open-on-focus :persistent="false"
+              content-class="sd-modern-tooltip text-start"
+            />
           </v-btn>
         </div>
       </td>
@@ -291,11 +319,18 @@
           :variant="modern ? 'text' : undefined"
           size="x-small"
           target="_blank"
+          rel="noopener noreferrer"
           :title="modern ? undefined : 'See payment receipt on the payment service provider.'"
           @click.stop=""
           :append-icon="modern ? 'north_east' : 'launch'"
         >
           Receipt URL
+          <v-tooltip
+            v-if="modern"
+            :text="$t('process_center.modern.payment_receipt_link_help')"
+            activator="parent" location="top" open-on-focus :persistent="false"
+            content-class="sd-modern-tooltip text-start"
+          />
         </v-btn>
 
         <u-smart-menu
@@ -305,6 +340,7 @@
           :title="modern ? $t('process_center.modern.payment_actions') : undefined"
           :class="modern ? 'ms-2' : 'ms-1 float-end'"
         ></u-smart-menu>
+        <slot name="payment-actions" />
       </td>
     </template>
   </tr>
@@ -530,6 +566,8 @@ export default {
     payment: {
       require: true,
     },
+    paymentLabel: String,
+    compactCard: Boolean,
     hasMap: {
       default: false,
       type: Boolean,
@@ -706,6 +744,27 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-order-payment-row__capture {
+  max-inline-size: 100%;
+
+  :deep(.v-btn__content) { min-inline-size: 0; white-space: normal; }
+  @media (pointer: coarse) { min-block-size: 44px; }
+}
+
+.b-order-payment-row__compact-card {
+  gap: 7px;
+
+  :deep(.u-payment-card-modern__logo) {
+    flex-basis: 30px;
+    height: 23px;
+    border-radius: 5px;
+
+    > span, > img { inline-size: 23px; block-size: 15px; }
+  }
+
+  :deep(.u-payment-card-modern__title) { gap: 2px 6px; font-size: 12px; line-height: 18px; }
+}
+
 .b-order-bill-payment {
   min-width: 0;
   font-family: inherit;

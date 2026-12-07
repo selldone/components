@@ -45,7 +45,7 @@
         :disabled="!item.count"
         target="_blank"
         rel="noopener noreferrer"
-        variant="text"
+        variant="outlined"
         class="sd-modern-button sd-modern-button--small"
         ><v-icon size="16" class="me-1">download</v-icon
         >{{ $t("b_product_dashboard.analytics.download_list") }}</v-btn

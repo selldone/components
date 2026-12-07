@@ -2,9 +2,23 @@
 
 `BInventoryList` reuses the product inventory query, quantity endpoint, native
 pricing editor, search/scanner and bulk tools. The approved Unified wholesale
-layout is selected by `modern` together with `onlyDropshipping`; legacy and
-other modern inventory callers retain their existing presentation.
+layout is selected by `modern` together with `onlyDropshipping`. Other `modern`
+callers (Logistic › Inventory and POS Inventory) use the stock layout below;
+legacy callers retain their existing presentation.
 
+- Stock layout: products with their variants under them (or every variant as
+  its own row) in one grid with Product, SKU/MPN, Status, In stock, Price,
+  Update stock and actions columns. Stock levels: out at 0 or below, low at 1–5,
+  in above 5, counted per enabled physical/virtual row. `v-model:stockFilter`
+  (`out`, `low`, `in`) lists one level; a product with variants then shows only
+  its matching variants until Show all. `stockSummary` asks the list read for
+  the store-wide totals once (and again after a stock save) and emits them as
+  `summary` (`null` when they could not load). `:bulk-actions="false"` hides
+  the toolbar bulk buttons; a page that offers them elsewhere calls the list's
+  `showBulkPrice()` / `showBulkDiscount()`. Desktop rows are compact: a 34px
+  thumbnail, one meta line (monospace code, variant count, English name) and
+  30px stock controls (44px on touch screens). Below an 820px list width rows
+  become cards: status, stock and price share one row, with 44px controls.
 - Server pagination counts products, with ten products per page. Products are
   expanded into variant inventory rows after the read. Product and variant
   codes, images, identifiers, disabled variants, product status and authenticity

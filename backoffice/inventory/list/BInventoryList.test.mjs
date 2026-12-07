@@ -665,7 +665,23 @@ test("Inventory and POS price cells preview only the saved tiers for the row’s
     { id: 4, min: 75, price: 1, product_vendor_id: 9 },
     { id: 5, min: 100, price: 1, vendor_id: 8, variant_id: 102 },
   ];
-  for (const onlyDropshipping of [false, true]) {
+  // Inventory and POS: the stock layout's price cell names how many tiers apply to the row.
+  {
+    const f = environment({ onlyDropshipping: false });
+    const { document } = await f.render([product({ extra_pricings: tiers })]);
+    const cells = [...document.querySelectorAll('[role="row"] [data-column="price"]')];
+    assert.deepEqual(
+      cells.map((cell) => cell.querySelector(".b-inventory-list__tags")?.textContent.trim()),
+      [
+        'inventory_list.stock.tiers:{"count":1}',
+        'inventory_list.stock.own_price · inventory_list.stock.tiers:{"count":1}',
+      ],
+    );
+    assert.ok(cells.every((cell) => cell.querySelector("button.b-inventory-list__price-button")));
+    assert.deepEqual(f.calls.filter((call) => call.name === "ExtraPricingLevels"), []);
+    assert.deepEqual(f.writes, []);
+  }
+  for (const onlyDropshipping of [true]) {
     const f = environment({ onlyDropshipping });
     const original = product({ extra_pricings: tiers });
     const { document } = await f.render([original]);
@@ -721,24 +737,29 @@ test("legacy and other modern callers retain their own columns and query scope",
     const rendered = await f.render([product()]);
     const table = f.calls.find(
       (call) => call.name === "v-data-table-server",
-    ).attrs;
-    assert.deepEqual(
-      plain(table.headers.map(({ value }) => value)),
-      modern
-        ? ["title", "id", "sku", "status", "quantity", "price", "change"]
-        : [
-            "icon",
-            "title",
-            "id",
-            "sku",
-            "mpn",
-            "original",
-            "status",
-            "quantity",
-            "price",
-            "change",
-          ],
-    );
+    )?.attrs;
+    if (modern) {
+      // Inventory and POS use the stock layout: one grid, products with variants under them.
+      assert.equal(table, undefined);
+      const grid = rendered.document.querySelector('.b-inventory-list__grid[role="table"]');
+      assert.deepEqual(
+        [...grid.querySelectorAll('[role="columnheader"]')].map((cell) => cell.textContent.trim()),
+        ["product", "ids", "status", "stock", "price", "update", "actions"].map((key) => "inventory_list.stock.columns." + key),
+      );
+    } else {
+      assert.deepEqual(plain(table.headers.map(({ value }) => value)), [
+        "icon",
+        "title",
+        "id",
+        "sku",
+        "mpn",
+        "original",
+        "status",
+        "quantity",
+        "price",
+        "change",
+      ]);
+    }
     assert.match(rendered.document.body.textContent, /Espresso machine/);
     assert.match(rendered.document.body.textContent, /SKU-BLACK/);
     f.state.fetchData();
@@ -1432,4 +1453,136 @@ test("shop changes and unmount ignore old stock/list success, errors and loading
       );
     }
   }
+});
+
+//―――――――――――――――――― 📦 Stock layout (Logistic › Inventory and POS) ――――――――――――――――――
+
+test("stock layout sends the listed level and asks for the store summary only until it arrives", async () => {
+  const f = environment({ onlyDropshipping: false, stockFilter: "low", stockSummary: true });
+  const emitted = [];
+  f.state.$emit = (...args) => emitted.push(args);
+  f.state.fetchData();
+  let params = f.reads.at(-1).config.params;
+  assert.equal(params.stock, "low");
+  assert.equal(params.inventory_summary, true);
+  assert.equal(params.only_dropshipping, false);
+
+  const summary = { low_stock_max: 5, counts: 3, products: 1 };
+  f.reads.at(-1).resolve({ data: { products: [product()], total: 1, inventory_summary: summary } });
+  await settled();
+  assert.deepEqual(emitted, [["summary", summary]]);
+  assert.equal(f.state.summary_stale, false);
+
+  f.state.fetchData(2);
+  params = f.reads.at(-1).config.params;
+  assert.equal(params.stock, "low");
+  assert.equal("inventory_summary" in params, false);
+
+  // A failed summary read reports null, and the next read asks again.
+  f.state.summary_stale = true;
+  f.state.fetchData();
+  f.reads.at(-1).reject(new Error("offline"));
+  await settled();
+  assert.deepEqual(emitted.at(-1), ["summary", null]);
+  assert.equal(f.state.summary_stale, true);
+});
+
+test("wholesale and POS reads add no stock level or summary", () => {
+  for (const props of [{ onlyDropshipping: true, stockFilter: "out", stockSummary: true }, { onlyDropshipping: false }]) {
+    const f = environment(props);
+    f.state.fetchData();
+    const params = f.reads.at(-1).config.params;
+    assert.equal("stock" in params, false);
+    assert.equal("inventory_summary" in params, false);
+  }
+});
+
+test("a saved stock count marks the store summary for a refresh", async () => {
+  const f = environment({ onlyDropshipping: false, stockSummary: true });
+  f.state.summary_stale = false;
+  const [row] = f.flatten([product({ product_variants: [] })]);
+  row.add = true;
+  row.number = 4;
+  f.state.updateProductQuantity(row);
+  f.writes.at(-1).resolve({ data: { error: false, quantity: 55 } });
+  await settled();
+  assert.equal(row.quantity, 55);
+  assert.equal(f.state.stock_saved[row.key], true);
+  assert.equal(f.state.summary_stale, true);
+});
+
+test("stock levels count enabled physical and virtual rows: out at zero or below, low up to five", () => {
+  const f = environment({ onlyDropshipping: false });
+  const level = (overrides) => f.state.stockLevel({ type: "PHYSICAL", quantity: 6, ...overrides });
+  assert.equal(level({ quantity: -2 }), "out");
+  assert.equal(level({ quantity: 0 }), "out");
+  assert.equal(level({ quantity: 1 }), "low");
+  assert.equal(level({ quantity: 5 }), "low");
+  assert.equal(level({ quantity: 6 }), "in");
+  assert.equal(level({ type: "VIRTUAL", quantity: 3 }), "low");
+  for (const type of ["FILE", "SERVICE", "SUBSCRIPTION"]) assert.equal(level({ type }), null);
+  assert.equal(level({ disabled: true }), null);
+  assert.equal(level({ quantity: null }), null);
+});
+
+test("Add starts at zero and Set starts at the current stock, clearing old feedback", () => {
+  const f = environment({ onlyDropshipping: false });
+  const row = { key: "r", quantity: 12, number: 0, add: true };
+  f.state.stock_errors.r = "failed";
+  f.state.stock_saved.r = true;
+  f.state.setStockMode(row, false);
+  assert.equal(row.add, false);
+  assert.equal(row.number, 12);
+  assert.equal("r" in f.state.stock_errors, false);
+  assert.equal("r" in f.state.stock_saved, false);
+  row.number = 9;
+  f.state.setStockMode(row, false);
+  assert.equal(row.number, 9, "picking the current mode keeps the draft");
+  f.state.setStockMode(row, true);
+  assert.equal(row.number, 0);
+});
+
+test("a listed level shows only matching variants until Show all, and the price range skips disabled variants", () => {
+  const f = environment({ onlyDropshipping: false, stockFilter: "low" });
+  f.flatten([
+    product({
+      product_variants: [
+        variant({ id: 1, quantity: 3 }),
+        variant({ id: 2, quantity: 40, pricing: true, price: 300 }),
+        variant({ id: 3, quantity: 2, enable: false, pricing: true, price: 900 }),
+      ],
+    }),
+    product({ id: 20, product_variants: [], quantity: 4 }),
+  ]);
+  let [withVariants, single] = f.state.stockGroups;
+  assert.equal(withVariants.variants, true);
+  assert.equal(withVariants.matching, 1);
+  assert.equal(withVariants.partial, true);
+  assert.deepEqual(plain(withVariants.visible.map((row) => row.variant.id)), [1]);
+  assert.deepEqual(plain(withVariants.price), { min: 129, max: 301 });
+  assert.equal(single.variants, false);
+  assert.equal(single.partial, false);
+  assert.equal(single.visible.length, 1);
+
+  f.state.expanded_products[10] = true;
+  [withVariants] = f.state.stockGroups;
+  assert.equal(withVariants.partial, false);
+  assert.equal(withVariants.visible.length, 3);
+});
+
+test("stock layout renders the editor only where stock can be written", async () => {
+  const f = environment({ onlyDropshipping: false });
+  const { document } = await f.render([
+    product({ id: 1, product_variants: [], quantity: 8 }),
+    product({ id: 2, product_variants: [], type: "VIRTUAL", quantity: 3 }),
+    product({ id: 3, product_variants: [], type: "SERVICE", quantity: null }),
+  ]);
+  const cells = [...document.querySelectorAll('[role="row"][data-key] [data-column="change"]')];
+  assert.equal(cells.length, 3);
+  assert.ok(cells[0].querySelector('input[type="number"]'));
+  assert.equal(cells[1].querySelector("input"), null);
+  assert.match(cells[1].textContent, /inventory_list\.stock\.set_on_product/);
+  assert.equal(cells[2].querySelector("input"), null);
+  const stock = [...document.querySelectorAll('[role="row"][data-key] [data-column="quantity"]')];
+  assert.match(stock[2].textContent, /inventory_list\.stock\.unlimited/);
 });

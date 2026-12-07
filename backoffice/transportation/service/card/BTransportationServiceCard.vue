@@ -159,7 +159,7 @@
     <div class="d-flex">
       <p class="w-50">
         {{ $t("global.commons.token") }}:
-        <u-check :model-value="!!service.token"></u-check>
+        <u-check :model-value="!!service.has_token"></u-check>
       </p>
       <p class="w-50">
         {{ $t("global.commons.status") }}:

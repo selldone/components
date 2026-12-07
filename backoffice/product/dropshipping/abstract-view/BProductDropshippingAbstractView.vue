@@ -19,20 +19,83 @@
         <h2 class="sd-modern-title-text">{{ $t('global.commons.drop_shipping') }}</h2>
         <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.dropshipping_subtitle') }}</p>
       </b-product-overview-title>
-      <span class="sd-modern-status sd-modern-status--plain"><i class="sd-modern-status__dot" :class="parent_deleted || parent_closed ? 'sd-modern-status__dot--error' : parent.status === 'Open' ? 'sd-modern-status__dot--success' : 'sd-modern-status__dot--warning'"></i>{{ $t(parent_deleted ? 'global.commons.deleted' : parent_closed ? 'global.commons.inactive' : parent.status === 'Open' ? 'global.commons.active' : 'global.commons.pending') }}</span>
     </header>
-    <div v-if="need_re_enable" class="sd-modern-notice b-product-dropshipping-refined__notice" role="status"><v-icon size="18">info_outline</v-icon><div><p>{{ $t('product_dropshipping.need_re_enable') }}</p><v-btn :loading="busy_enable" variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="done_all" @click="reEnable()">{{ $t('product_dropshipping.need_re_enable_action') }}</v-btn></div></div>
-    <div v-if="changed_value" class="sd-modern-notice b-product-dropshipping-refined__notice" role="status"><v-icon size="18">sync</v-icon><div><p>{{ $t('product_dropshipping.changed_value') }}</p><v-btn :loading="busy_enable" variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="done_all" @click="applyChanges()">{{ $t('product_dropshipping.changed_value_action') }}</v-btn></div></div>
-    <div v-if="parent_deleted" class="sd-modern-notice b-product-dropshipping-refined__notice" role="alert"><v-icon size="18" color="error">error_outline</v-icon><p>{{ $t('product_dropshipping.parent_deleted') }}</p></div>
-    <div v-if="parent_closed" class="sd-modern-notice b-product-dropshipping-refined__notice" role="status"><v-icon size="18" color="warning">warning_amber</v-icon><p>{{ $t('product_dropshipping.parent_closed') }}</p></div>
+
+    <!-- ⬬⬬⬬⬬ Main seller · the wholesaler store and the state of its parent product ⬬⬬⬬⬬ -->
     <div class="b-product-dropshipping-refined__seller">
-      <v-avatar size="36"><img :src="getShopImagePath(parent.shop.icon)" :alt="parent.shop.title" /></v-avatar>
-      <div><span class="sd-modern-muted">{{ $t('global.commons.main_seller') }}</span><a :href="ShopURLs.MainShopUrl(parent.shop)" target="_blank" rel="noopener noreferrer">{{ parent.shop.title }}<v-icon size="16">north_east</v-icon></a><p>{{ parent.shop.description }}</p></div>
+      <v-avatar size="36" class="b-product-dropshipping-refined__seller-avatar">
+        <img v-if="parent.shop.icon" :src="getShopImagePath(parent.shop.icon, 128)" alt="" />
+        <v-icon v-else size="18" aria-hidden="true">storefront</v-icon>
+      </v-avatar>
+      <div class="b-product-dropshipping-refined__seller-text">
+        <span class="b-product-dropshipping-refined__muted">{{ $t('global.commons.main_seller') }}</span>
+        <a :href="ShopURLs.MainShopUrl(parent.shop)" target="_blank" rel="noopener noreferrer">{{ parent.shop.title }}<v-icon size="15" aria-hidden="true">north_east</v-icon></a>
+        <p v-if="parent.shop.description" :title="parent.shop.description">{{ parent.shop.description }}</p>
+      </div>
+      <span class="sd-modern-status sd-modern-status--plain b-product-dropshipping-refined__parent-status">
+        <i class="sd-modern-status__dot" :class="parentState.dot" aria-hidden="true"></i>{{ $t(parentState.label) }}
+      </span>
     </div>
-    <section v-if="has_variants" class="b-product-dropshipping-refined__variants">
-      <h3>{{ $t('global.commons.Variants') }}</h3>
-      <s-country-select v-model="selected_shipping_country" :filter="shipping_countries" class="max-width-field mb-3" dense hide-details item-value="alpha2" solo />
-      <b-product-variants-table :product="parent" :shipping-cost="parent.shipping ? parent.shipping[selected_shipping_country] : 0" :shop="parent.shop" modern view-only />
+
+    <!-- ⬬⬬⬬⬬ Notices · one tinted row per state, with its action at the end ⬬⬬⬬⬬ -->
+    <div v-if="need_re_enable || changed_value || parent_deleted || parent_closed" class="b-product-dropshipping-refined__notices">
+      <div v-if="need_re_enable" class="b-product-dropshipping-refined__notice is-error" role="status">
+        <v-icon size="18" aria-hidden="true">pause_circle_outline</v-icon>
+        <p>{{ $t('product_dropshipping.need_re_enable') }}</p>
+        <v-btn :loading="busy_enable" color="primary" variant="flat" class="sd-modern-button sd-modern-button--small sd-modern-button--primary" prepend-icon="done_all" @click="reEnable()">{{ $t('product_dropshipping.need_re_enable_action') }}</v-btn>
+      </div>
+      <div v-if="changed_value" class="b-product-dropshipping-refined__notice is-warning" role="status">
+        <v-icon size="18" aria-hidden="true">sync_problem</v-icon>
+        <p>{{ $t('product_dropshipping.changed_value') }}</p>
+        <v-btn :loading="busy_enable" variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="done_all" @click="applyChanges()">{{ $t('product_dropshipping.changed_value_action') }}</v-btn>
+      </div>
+      <div v-if="parent_deleted" class="b-product-dropshipping-refined__notice is-error" role="alert">
+        <v-icon size="18" aria-hidden="true">error_outline</v-icon>
+        <p>{{ $t('product_dropshipping.parent_deleted') }}</p>
+      </div>
+      <div v-if="parent_closed" class="b-product-dropshipping-refined__notice" role="status">
+        <v-icon size="18" aria-hidden="true">info_outline</v-icon>
+        <p>{{ $t('product_dropshipping.parent_closed') }}</p>
+      </div>
+    </div>
+
+    <!-- ⬬⬬⬬⬬ Parent variants · wholesale cost, this store's price, profit and the parent's stock ⬬⬬⬬⬬ -->
+    <section class="b-product-dropshipping-refined__variants">
+      <div class="b-product-dropshipping-refined__variants-head">
+        <h3>{{ $t(has_variants ? 'b_product_dashboard.identity.parent_variants' : 'b_product_dashboard.identity.parent_product') }}</h3>
+        <div v-if="shipping_countries.length" class="b-product-dropshipping-refined__shipping">
+          <span class="b-product-dropshipping-refined__muted">{{ $t('b_product_dashboard.identity.shipping_to') }}</span>
+          <s-country-select v-model="selected_shipping_country" :filter="shipping_countries" class="b-product-dropshipping-refined__country" dense hide-details item-value="alpha2" variant="outlined" />
+          <span v-if="shippingCost" class="b-product-dropshipping-refined__muted">+ <u-price :amount="shippingCost" :currency="parent.currency" /></span>
+        </div>
+      </div>
+      <div class="b-product-dropshipping-refined__table" role="table" :aria-label="$t(has_variants ? 'b_product_dashboard.identity.parent_variants' : 'b_product_dashboard.identity.parent_product')">
+        <div class="b-product-dropshipping-refined__row is-head" role="row">
+          <span role="columnheader">{{ $t(has_variants ? 'global.commons.variant' : 'global.commons.product') }}</span>
+          <span role="columnheader">{{ $t('b_product_dashboard.identity.wholesale') }}</span>
+          <span role="columnheader">{{ $t('b_product_dashboard.identity.your_price') }}</span>
+          <span role="columnheader">{{ $t('b_product_dashboard.identity.profit') }}</span>
+          <span role="columnheader">{{ $t('b_product_dashboard.identity.parent_stock') }}</span>
+        </div>
+        <div v-for="row in parentRows" :key="row.key" class="b-product-dropshipping-refined__row" role="row">
+          <span role="cell" class="b-product-dropshipping-refined__name">
+            <u-color-circle v-if="row.color" :color="row.color" :size="14" />
+            <bdi>{{ row.label }}</bdi>
+          </span>
+          <span role="cell" :data-label="$t('b_product_dashboard.identity.wholesale')"><u-price :amount="row.wholesale" :currency="parent.currency" /></span>
+          <span role="cell" :data-label="$t('b_product_dashboard.identity.your_price')">
+            <u-price v-if="row.price !== null" :amount="row.price" :currency="product.currency" />
+            <span v-else class="b-product-dropshipping-refined__muted">{{ $t('b_product_dashboard.identity.not_in_your_store') }}</span>
+          </span>
+          <span role="cell" :data-label="$t('b_product_dashboard.identity.profit')">
+            <u-price v-if="row.profit !== null" :amount="row.profit" :currency="product.currency" :class="row.profit > 0 ? 'text-success' : 'text-error'" />
+            <span v-else aria-hidden="true">—</span>
+          </span>
+          <span role="cell" :data-label="$t('b_product_dashboard.identity.parent_stock')" :class="{ 'text-error': !(row.stock > 0) }">
+            {{ row.stock > 0 ? numeralFormat(row.stock, '0,0') : $t('b_product_dashboard.identity.out_of_stock') }}
+          </span>
+        </div>
+      </div>
     </section>
   </section>
   <s-widget-box
@@ -181,14 +244,18 @@ import SWidgetBox from "../../../../ui/widget/box/SWidgetBox.vue";
 import BProductVariantsTable from "../../variants/table/BProductVariantsTable.vue";
 import SCountrySelect from "../../../../ui/country/select/SCountrySelect.vue";
 import { ShopURLs } from "@selldone/core-js/helper";
+import { GetNameOfColor } from "@selldone/core-js/helper/color/ColorHelper";
+import UColorCircle from "../../../../ui/color/circle/UColorCircle.vue";
+import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
 export default {
   name: "BProductDropshippingAbstractView",
-  mixins: [],
+  mixins: [ProductMixin],
   components: {
     BProductOverviewTitle,
+    UColorCircle,
     SCountrySelect,
     BProductVariantsTable,
 
@@ -286,6 +353,36 @@ export default {
       if (!this.parent.shipping) return [];
       return Object.keys(this.parent.shipping);
     },
+
+    parentState() {
+      if (this.parent_deleted) return { dot: "sd-modern-status__dot--error", label: "b_product_dashboard.identity.parent_deleted" };
+      if (this.parent_closed) return { dot: "sd-modern-status__dot--warning", label: "b_product_dashboard.identity.parent_closed" };
+      return this.parent.status === "Open"
+        ? { dot: "sd-modern-status__dot--success", label: "b_product_dashboard.identity.parent_open" }
+        : { dot: "", label: "b_product_dashboard.identity.parent_pending" };
+    },
+    shippingCost() {
+      return this.parent.shipping?.[this.selected_shipping_country] || 0;
+    },
+    // Same arithmetic as the Inventory card's profit column: own price minus the parent's price without its commission.
+    parentRows() {
+      const parent = this.parent;
+      const wholesaleOf = (variant) =>
+        this.priceProductByCurrency(parent.shop, parent, variant, parent.currency, null, parent.valuation) - (parent.commission || 0);
+      const priceOf = (variant) =>
+        this.priceProductByCurrency(this.shop, this.product, variant, this.product.currency, null, this.product.valuation);
+      if (!this.has_variants) {
+        const wholesale = wholesaleOf(null);
+        const price = priceOf(null);
+        return [{ key: "product", label: parent.title, wholesale, price, profit: price - wholesale, stock: parent.quantity }];
+      }
+      return parent.product_variants.map((variant) => {
+        const own = this.product.product_variants?.find((item) => item.parent_id === variant.id);
+        const wholesale = wholesaleOf(variant);
+        const price = own ? priceOf(own) : null;
+        return { key: variant.id, color: variant.color, label: this.variantLabel(variant), wholesale, price, profit: price === null ? null : price - wholesale, stock: variant.quantity };
+      });
+    },
   },
   created() {
     this.selected_shipping_country = this.shipping_countries.length
@@ -293,6 +390,12 @@ export default {
       : null;
   },
   methods: {
+    variantLabel(variant) {
+      const parts = ["style", "volume", "weight", "pack", "type"]
+        .map((key) => variant[key] && String(variant[key]).removeVariantAsset().trim())
+        .filter(Boolean); // An asset-only value (image swatch) has no text to show.
+      return parts.join(" · ") || (variant.color && GetNameOfColor(variant.color)) || variant.sku || `#${variant.id}`;
+    },
     reEnable() {
       this.busy_enable = true;
       axios
@@ -360,16 +463,81 @@ export default {
 .b-product-dropshipping-refined.sd-modern-widget {
   padding: 22px;
   border-radius: 15px;
-  .sd-modern-header { align-items: flex-start; margin-block-end: 18px; }
-  .b-product-dropshipping-refined__notice { display: flex; align-items: flex-start; gap: 10px; margin-block-end: 14px; }
-  .b-product-dropshipping-refined__notice p { margin: 0; font-size: 14px; line-height: 22px; }
-  .b-product-dropshipping-refined__notice .v-btn { margin-block-start: 10px; }
-  .b-product-dropshipping-refined__seller { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; line-height: 19px; }
-  .b-product-dropshipping-refined__seller > div { min-width: 0; }
-  .b-product-dropshipping-refined__seller a { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
-  .b-product-dropshipping-refined__seller p { margin-block: 6px 0; }
-  .b-product-dropshipping-refined__variants { margin-block-start: 22px; }
-  h3 { margin-block-end: 12px; font-size: 14px; font-weight: 500; line-height: 22px; }
+  font-size: 13px;
+  line-height: 20px;
+  .sd-modern-header { align-items: flex-start; margin-block-end: 14px; }
+  h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 22px; }
 }
+.b-product-dropshipping-refined__muted { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+.b-product-dropshipping-refined__seller {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block-end: 14px;
+}
+.b-product-dropshipping-refined__seller-avatar { flex: none; background: var(--sd-modern-inset); img { width: 100%; height: 100%; object-fit: cover; } }
+.b-product-dropshipping-refined__seller-text {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  min-width: 0;
+  a { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; color: inherit; font-size: 13.5px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+  a:hover { color: rgb(var(--v-theme-primary)); }
+  p { overflow: hidden; margin: 0; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
+}
+.b-product-dropshipping-refined__parent-status { flex: none; font-size: 12px; line-height: 18px; }
+.b-product-dropshipping-refined__notices { display: grid; gap: 8px; margin-block-end: 16px; }
+.b-product-dropshipping-refined__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sd-modern-inset);
+  > .v-icon { flex: none; align-self: flex-start; margin-block-start: 1px; color: var(--sd-modern-muted); }
+  > p { flex: 1 1 260px; min-width: 0; margin: 0; }
+  > .v-btn { flex: none; margin-inline-start: auto; }
+  &.is-warning { background: color-mix(in srgb, rgb(var(--v-theme-warning)) 12%, transparent); > .v-icon { color: rgb(var(--v-theme-warning)); } }
+  &.is-error { background: color-mix(in srgb, rgb(var(--v-theme-error)) 9%, transparent); > .v-icon { color: rgb(var(--v-theme-error)); } }
+}
+.b-product-dropshipping-refined__variants-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-block-end: 6px;
+  h3 { flex: 1 1 auto; }
+}
+.b-product-dropshipping-refined__shipping { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.b-product-dropshipping-refined__country { width: 220px; max-width: 100%; flex: none; }
+.b-product-dropshipping-refined__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-block-start: 1px solid var(--sd-modern-border);
+  font-variant-numeric: tabular-nums;
+  &.is-head {
+    padding-block: 0 6px;
+    border-block-start: 0;
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+  }
+}
+.b-product-dropshipping-refined__name { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 620px) {
+  .b-product-dropshipping-refined__row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  .b-product-dropshipping-refined__row.is-head { display: none; }
+  .b-product-dropshipping-refined__name { grid-column: 1 / -1; font-weight: 500; }
+  .b-product-dropshipping-refined__row > [data-label]::before { content: attr(data-label) " · "; color: var(--sd-modern-muted); font-size: 12px; }
+}
+.b-product-dropshipping-refined.sd-modern-widget { container-type: inline-size; }
 @media (max-width: 560px) { .b-product-dropshipping-refined.sd-modern-widget { padding: 16px 12px; border-radius: 12px; } }
 </style>

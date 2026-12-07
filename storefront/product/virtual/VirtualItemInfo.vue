@@ -13,59 +13,46 @@
   -->
 
 <template>
-  <div class="text-start widget shadow m-3">
-    <div class="d-flex align-center">
-      <h2>
-        <v-avatar class="hover-scale me-1" size="24">
-          <img :src="getProductImage(item.product_id)" :alt="`${item.product.title} Image`" />
-        </v-avatar>
+  <s-order-card
+    :title="$t('global.virtual_item_info.title')"
+    class="s-virtual-item"
+    icon="vpn_key"
+  >
+    <template #status>VIT-{{ virtualItem.id }}</template>
 
-        {{ item.product.title }}
-      </h2>
+    <p class="s-virtual-item__product">
+      <v-avatar rounded="lg" size="24">
+        <v-img
+          :alt="item.product.title"
+          :src="getProductImage(item.product_id)"
+        />
+      </v-avatar>
+      <strong>{{ item.product.title }}</strong>
       <variant-item-view-micro
         v-if="item.variant"
         :product-variant="item.variant"
-        class="mx-2"
       ></variant-item-view-micro>
-
-      <v-spacer></v-spacer>
-      <small>
-        <v-icon class="me-1" color="green">check</v-icon>
-        Receive approved</small
-      >
-    </div>
-    <v-list-subheader class="px-0">
-      {{ $t("global.virtual_item_info.title") }} <span class="mx-2">|</span>
-      <b>VIT-{{ virtualItem.id }}</b>
-    </v-list-subheader>
+    </p>
 
     <!-- ================== OUTPUT VALUES (SECRETS) =========================-->
+    <!-- Each delivered value copies on click. -->
 
-    <div v-if="hasOutputForm" class="max-width-field-large mx-auto pa-3 w-100">
-      <u-text-value-dashed
-        v-for="item_key in Object.keys(virtualItem.data)"
-        :key="item_key"
-        class="m-1"
-      >
-        <template v-slot:label>
-          <v-icon class="me-1">lock_outline</v-icon>
-          {{ findElementNameOutput(item_key) }}
-        </template>
-        <b>{{ virtualItem.data[item_key] }}</b>
-      </u-text-value-dashed>
-    </div>
-
-    <!-- ================== USER ACCEPT =========================-->
-  </div>
+    <dl v-if="hasOutputForm" class="s-order-rows s-order-inset">
+      <template v-for="(value, key) in virtualItem.data" :key="key">
+        <dt>{{ findElementNameOutput(key) }}</dt>
+        <dd v-copy>{{ value }}</dd>
+      </template>
+    </dl>
+  </s-order-card>
 </template>
 
 <script lang="ts">
-import UTextValueDashed from "../../../ui/text/value-dashed/UTextValueDashed.vue";
+import SOrderCard from "../../order/card/SOrderCard.vue";
 import VariantItemViewMicro from "../variant/VariantItemViewMicro.vue";
 
 export default {
   name: "VirtualItemInfo",
-  components: { VariantItemViewMicro, UTextValueDashed },
+  components: { SOrderCard, VariantItemViewMicro },
   props: {
     virtualItem: {
       required: true,
@@ -111,4 +98,20 @@ export default {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.s-virtual-item {
+  &__product {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .s-order-inset {
+    margin-block-start: 14px;
+  }
+  dd {
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
+</style>

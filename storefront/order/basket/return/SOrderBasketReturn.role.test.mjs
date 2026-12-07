@@ -19,6 +19,15 @@ function evaluate(source, require, globals = {}) {
 const read = (path) => readFileSync(new URL(path, root), "utf8");
 const { ShopRoles } = evaluate(read("../core-js/enums/staff/ShopRoles.ts"), (path) => ({ default: path }));
 const { BasketItemReturn } = evaluate(read("../core-js/models/shop/order/basket/basket_item_return.model.ts"), () => ({}));
+const { Calendar } = evaluate(read("../core-js/enums/language/Calendar.ts"), () => ({}));
+const localeWindow = { $language: { calendar: Calendar.gregory, full_locale: "en-US" } };
+const { DateConverter } = evaluate(
+  read("../core-js/helper/date/DateConverter.ts"),
+  () => ({ Calendar }),
+  { window: localeWindow },
+);
+const dateMixin = evaluate(read("mixin/date/DateMixin.ts"), () => ({ DateConverter }), { window: localeWindow });
+const orderMixin = evaluate(read("mixin/order/OrderMixin.ts"), () => ({ BasketItemReturn }));
 const requests = [], notices = [];
 const notifications = Object.fromEntries(["showSuccessAlert", "showErrorAlert", "showLaravelError"].map(
   (name) => [name, (...args) => notices.push({ name, args })],
@@ -36,6 +45,8 @@ for (const style of descriptor.styles) {
 }
 const component = evaluate(descriptor.script.content, (path) => {
   if (path.endsWith("NotificationService.ts")) return { default: notifications };
+  if (path.endsWith("DateMixin.ts")) return dateMixin;
+  if (path.endsWith("OrderMixin.ts")) return orderMixin;
   if (path.endsWith("/ShopRoles")) return { ShopRoles };
   if (path === "@selldone/core-js") return { BasketItemReturn };
   return { default: {} };
@@ -176,31 +187,41 @@ for (const change of changes) for (const reject of [false, true]) {
 }
 
 const render = evaluate(template.code, (path) => path === "vue" ? Vue : "/fixture/icon.svg").render;
-async function screen(overrides = {}, state = "Pending") {
+async function screen(overrides = {}, state = "Pending", prepare = () => {}) {
   const { context, item } = fixture(overrides);
   item.return_request.state = state;
+  prepare(context, item);
   const passthrough = { inheritAttrs: false, setup: (_, { slots, attrs }) => () => Vue.h("div", attrs,
     [slots.label?.(), slots.default?.()]) };
   const image = { props: ["src"], setup: (props) => () => Vue.h("img", { src: props.src }) };
   const button = { setup: (_, { slots, attrs }) => () => Vue.h("button", attrs, slots.default?.()) };
   const localComponents = Object.fromEntries(Object.keys(component.components).map((key) => [key, passthrough]));
   localComponents.CircleImage = image;
-  const app = Vue.createSSRApp({ ...component, mixins: [], components: localComponents, render,
-    methods: { ...component.methods, getProductImage: (id) => `/fixture/product/${id}.png`,
-      getLocalTimeString: (value) => `date:${value}`, getFromOtherTimeString: () => "elapsed:3 days" },
+  const app = Vue.createSSRApp({ ...component, components: localComponents, render,
+    data: () => ({ ...component.data(), busy_item: context.busy_item }),
   }, { modern: context.modern, basket: context.basket, role: context.role,
     isRolePanel: context.isRolePanel, isAdmin: context.isAdmin });
   for (const name of new Set(Array.from(template.code.matchAll(/resolveComponent\("([^"]+)"/g), (match) => match[1]))) {
     app.component(name, name === "v-btn" ? button : name === "v-img" ? image : passthrough);
   }
-  Object.assign(app.config.globalProperties, { $route: context.$route, $t: context.$t, require: () => "/fixture/icon.svg" });
+  Object.assign(app.config.globalProperties, {
+    $route: context.$route,
+    $t(key, values) {
+      if (typeof values === "number") return `${key} ${values}`;
+      return [key, ...Object.values(values ?? {})].join(" ");
+    },
+    $n: (number) => new Intl.NumberFormat("en-US").format(number),
+    getProductImage: (id) => `/fixture/product/${id}.png`,
+    require: () => "/fixture/icon.svg",
+  });
+  app.config.warnHandler = (message) => assert.fail(message);
   return new JSDOM(await renderToString(app)).window.document;
 }
 for (const modern of [true, false]) {
   const document = await screen({ modern });
   assert.equal(document.querySelectorAll("button").length, 2);
   for (const text of ["Fixture product", "Fixture alternate title", "Fixture return note", "RR-61", "2",
-    "global.return_order_reason.physical.U1", "date:2026-01-05T12:00:00Z", "date:2026-01-08T12:00:00Z", "elapsed:3 days"]) {
+    "global.return_order_reason.physical.U1", "Jan 5, 2026", "Jan 8, 2026", "3 days"]) {
     assert.ok(document.body.textContent.includes(text), `Return detail retained: ${text}`);
   }
   for (const path of ["image.jpg", "video.mp4", "voice.mp3"]) {
@@ -218,5 +239,57 @@ for (const state of ["Accepted", "Rejected"]) {
   assert.equal(buttons[state === "Accepted" ? 0 : 1].disabled, true);
   assert.equal(buttons[state === "Accepted" ? 1 : 0].disabled, false);
 }
-assert.equal((await screen({ isRolePanel: false, isAdmin: true })).querySelectorAll("button").length, 2);
-console.log("Return SFC: role boundary, valid/member decisions, busy/errors/stale/unmount safety, changeable decisions and native details/attachments/admin rendering passed.");
+
+const merchant = { isRolePanel: false, isAdmin: true };
+const merchantDocument = await screen(merchant);
+const reviewCard = ".s-order-return-review__card";
+const attachmentLink = "a.s-order-return-review__attachment";
+const review = merchantDocument.querySelector(reviewCard);
+assert.ok(review);
+for (const text of [
+  "Fixture product", "Fixture alternate title", "Fixture return note", "RR-61",
+  "global.return_order_reason.physical.U1", "Jan 5, 2026", "Jan 8, 2026", "3 days",
+  "global.basket_return_request_view.review.quantity_value 2",
+]) {
+  assert.ok(review.textContent.includes(text), `Merchant return detail retained: ${text}`);
+}
+assert.deepEqual(
+  [...review.querySelectorAll(attachmentLink)].map((link) => [link.getAttribute("href"), link.target, link.rel]),
+  ["image.jpg", "video.mp4", "voice.mp3"].map((file) => [`/fixture/return/${file}`, "_blank", "noopener noreferrer"]),
+);
+for (const [state, expected] of [
+  ["Pending", [false, false]],
+  ["Accepted", [false, true]],
+  ["Rejected", [true, false]],
+]) {
+  const view = await screen(merchant, state);
+  const buttons = [...view.querySelectorAll(`${reviewCard} button`)];
+  assert.deepEqual(buttons.map((button) => button.disabled), expected);
+}
+const saving = await screen({ ...merchant, busy_item: "Accepted51" });
+assert.deepEqual([...saving.querySelectorAll(`${reviewCard} button`)].map(({ disabled }) => disabled), [true, true]);
+const readOnlyReview = await screen({ ...merchant, isAdmin: false });
+assert.ok(readOnlyReview.querySelector(reviewCard));
+assert.equal(readOnlyReview.querySelectorAll(`${reviewCard} button`).length, 0);
+assert.equal(readOnlyReview.querySelectorAll(attachmentLink).length, 3);
+
+const multi = await screen(merchant, "Pending", (context, item) => {
+  context.$route.query.return_id = "63";
+  context.basket.items = [
+    item,
+    { ...item, id: 52, return_request: null },
+    { ...item, id: 53, return_request: { ...item.return_request, id: 63, image: null, video: null, voice: null } },
+  ];
+});
+const reviews = [...multi.querySelectorAll(reviewCard)];
+assert.deepEqual(reviews.map((card) => card.textContent.match(/RR-\d+/)?.[0]), ["RR-61", "RR-63"]);
+assert.deepEqual(reviews.map((card) => card.getAttribute("aria-current")), [null, "true"]);
+assert.equal(reviews[1].querySelectorAll("a[href]").length, 0, "A request without attachments exposes no inactive links");
+const empty = await screen(merchant, "Pending", (context) => { context.basket.items = []; });
+assert.ok(empty.querySelector(".s-order-return-review__empty"));
+assert.equal(empty.querySelectorAll(reviewCard).length, 0);
+const unavailable = await screen(merchant, "Pending", (context) => { delete context.basket.items; });
+assert.equal(unavailable.querySelector(".s-order-return-review__empty"), null);
+assert.equal((await screen()).querySelectorAll(reviewCard).length, 0, "Staff retain the embedded return view");
+assert.equal((await screen({ ...merchant, modern: false })).querySelectorAll(reviewCard).length, 0);
+console.log("Return SFC: role boundary, decisions, busy/errors/stale safety, merchant and legacy details, and native attachments passed.");

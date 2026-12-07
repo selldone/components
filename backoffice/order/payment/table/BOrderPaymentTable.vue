@@ -253,37 +253,33 @@
               not-show-zero
             ></u-price>
           </td>
-          <td v-if="coupon_order.coupon">
-            <p class="my-1">{{ coupon_order.coupon.title }}</p>
-            <p class="text-muted m-0">
-              {{ coupon_order.coupon.description }}
-            </p>
+          <td>
+            <template v-if="coupon_order.coupon">
+              <p class="my-1">{{ coupon_order.coupon.title }}</p>
+              <p class="text-muted m-0">
+                {{ coupon_order.coupon.description }}
+              </p>
+            </template>
           </td>
           <td class="text-start">
-            <div v-if="coupon_order.coupon">
-              <small class="me-1"
-                >{{ $t("process_center.payment_widget.coupon.charge") }}:</small
-              >
-              <u-price
-                :amount="coupon_order.coupon.charge"
-                :currency="coupon_order.coupon.currency"
-              ></u-price>
-            </div>
-
-            <div v-if="coupon_order.coupon">
-              <small class="me-1">
-                {{ $t("process_center.payment_widget.coupon.percent") }}:</small
-              >
-              {{ coupon_order.coupon.percent }}%
-              <span class="mx-2">
-                <small class="me-1">
-                  {{ $t("process_center.payment_widget.coupon.limit") }}:</small
-                >
-
+            <div v-if="coupon_order.coupon" :class="{ 'b-order-payment-table__discount-details': modern }">
+              <span :class="modern ? 'b-order-payment-table__discount-detail' : 'd-block'">
+                <small class="me-1">{{ $t("process_center.payment_widget.coupon.charge") }}:</small>
+                <u-price
+                  :amount="coupon_order.coupon.charge"
+                  :currency="coupon_order.coupon.currency"
+                />
+              </span>
+              <span :class="{ 'b-order-payment-table__discount-detail': modern }">
+                <small class="me-1">{{ $t("process_center.payment_widget.coupon.percent") }}:</small>
+                {{ coupon_order.coupon.percent }}%
+              </span>
+              <span :class="modern ? 'b-order-payment-table__discount-detail' : 'mx-2'">
+                <small class="me-1">{{ $t("process_center.payment_widget.coupon.limit") }}:</small>
                 <u-price
                   :amount="coupon_order.coupon.limit"
                   :currency="coupon_order.coupon.currency"
-                ></u-price>
+                />
               </span>
             </div>
           </td>
@@ -304,26 +300,26 @@
             ></u-price>
           </td>
           <td>
-            {{ $t(club.name) }}
+            <span v-if="modern" class="b-order-payment-table__club-tier">
+              <img :src="club.icon" width="20" height="20" alt="" />
+              {{ $t(club.name) }}
+            </span>
+            <template v-else>{{ $t(club.name) }}</template>
           </td>
           <td class="text-start">
-            <div v-if="club_order.club">
-              <small class="me-1">
-                {{ $t("process_center.payment_widget.club.percent") }}:</small
-              >
-              <b class="small"> {{ club_order.club.percent }}%</b>
-            </div>
-
-            <div v-if="club_order.club">
-              <small class="me-1">
-                {{ $t("process_center.payment_widget.club.limit") }}:</small
-              >
-
-              <u-price
-                :amount="club_order.club.limit"
-                :currency="club_order.currency"
-                class="small font-weight-bold"
-              ></u-price>
+            <div v-if="club_order.club" :class="{ 'b-order-payment-table__discount-details': modern }">
+              <span :class="modern ? 'b-order-payment-table__discount-detail' : 'd-block'">
+                <small class="me-1">{{ $t("process_center.payment_widget.club.percent") }}:</small>
+                <b class="small">{{ club_order.club.percent }}%</b>
+              </span>
+              <span :class="modern ? 'b-order-payment-table__discount-detail' : 'd-block'">
+                <small class="me-1">{{ $t("process_center.payment_widget.club.limit") }}:</small>
+                <u-price
+                  :amount="club_order.club.limit"
+                  :currency="club_order.currency"
+                  class="small font-weight-bold"
+                />
+              </span>
             </div>
           </td>
         </tr>
@@ -618,12 +614,13 @@
         <template v-for="(bill, index) in bills" :key="'bl-' + bill.id">
           <tr
             :class="{
-              'border-start-blue': !(modern && isSubscription) && bill.status === BillStatus.PENDING.code,
+              'border-start-blue': !(modern && (isService || isSubscription)) && bill.status === BillStatus.PENDING.code,
               'border-start-green no-border-bottom-tr':
-                !(modern && isSubscription) && bill.status === BillStatus.PAYED.code,
-              'border-start-red': !(modern && isSubscription) && bill.status === BillStatus.CANCELED.code,
+                !(modern && (isService || isSubscription)) && bill.status === BillStatus.PAYED.code,
+              'border-start-red': !(modern && (isService || isSubscription)) && bill.status === BillStatus.CANCELED.code,
               'row-hover': bill.payment || bill.gift_cards?.length,
               'sd-modern-clickable-item b-order-payment-table__bill-row': modern && isSubscription && (bill.payment || bill.gift_cards?.length),
+              'b-order-payment-table__service-bill': modern && isService,
             }"
             class="text-start"
             @click="expanded_bill = expanded_bill === bill.id ? null : bill.id"
@@ -631,28 +628,52 @@
             <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Bill > Payment Gateway ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
             <td>
-              <div class="py-1 d-flex align-center">
-                <v-icon class="mx-2" color="black">receipt_long</v-icon>
+              <div class="d-flex align-center" :class="modern && isService ? 'b-order-payment-table__bill-identity' : 'py-1'">
+                <v-icon
+                  :class="{ 'mx-2': !modern || !isService }"
+                  :color="modern && isService ? undefined : 'black'"
+                  :size="modern && isService ? 20 : undefined"
+                >receipt_long</v-icon>
                 <div class="flex-grow-1">
                   <b>{{ $t("global.commons.bill") }} {{ bill.id }}</b>
                   <small
-                    v-if="bill.payment?.payment_at"
+                    v-if="bill.payment?.payment_at || (modern && isService)"
                     :title="
-                      $t('global.commons.payment_date') +
-                      ': ' +
-                      getLocalTimeString(bill.payment.payment_at) +
-                      ' ● ' +
-                      getFromNowString(bill.payment.payment_at)
+                      bill.payment?.payment_at
+                        ? $t('global.commons.payment_date') +
+                          ': ' +
+                          getLocalTimeString(bill.payment.payment_at) +
+                          ' ● ' +
+                          getFromNowString(bill.payment.payment_at)
+                        : undefined
                     "
-                    class="d-block"
+                    :class="modern && isService ? 'b-order-payment-table__bill-caption' : 'd-block'"
                   >
-                    {{ getLocalDateString(bill.payment.payment_at) }}
+                    <span
+                      v-if="modern && isService"
+                      class="sd-modern-status__dot"
+                      :class="{
+                        'sd-modern-status__dot--warning': bill.status === BillStatus.PENDING.code,
+                        'sd-modern-status__dot--error': bill.status === BillStatus.CANCELED.code,
+                        'sd-modern-status__dot--success': bill.status === BillStatus.PAYED.code,
+                      }"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      <template v-if="modern && isService">
+                        <span :class="{ 'd-sr-only': bill.status === BillStatus.PAYED.code && bill.payment?.payment_at }">
+                          {{ bill.status === BillStatus.PENDING.code ? $t('global.commons.not_paid') : billStatusLabel(bill) }}
+                        </span>
+                        <template v-if="bill.payment?.payment_at && bill.status !== BillStatus.PAYED.code"> · </template>
+                      </template>
+                      <template v-if="bill.payment?.payment_at">{{ getLocalDateString(bill.payment.payment_at) }}</template>
+                    </span>
                   </small>
                   <small v-else class="d-block">{{ modern && isSubscription ? $t('process_center.modern.subscription_bill_not_paid') : 'Not paid yet!' }}</small>
                 </div>
 
                 <i
-                  v-if="bill.status === BillStatus.PENDING.code"
+                  v-if="!(modern && isService) && bill.status === BillStatus.PENDING.code"
                   class="fas fa-spinner fa-spin m-1 text-blue"
                 ></i>
                 <img
@@ -681,7 +702,7 @@
               </div>
             </td>
             <td>
-              <div class="d-flex py-1 align-center">
+              <div class="d-flex align-center" :class="modern && isService ? 'b-order-payment-table__bill-actions' : 'py-1'">
                 <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Bill > Service Only [Require Capture] ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
                 <v-chip
@@ -709,7 +730,8 @@
 
                   <v-btn-toggle
                     v-model="bill.status"
-                    class="me-2 widget-toggle"
+                    class="widget-toggle"
+                    :class="modern && isService ? 'force-horizontal' : 'me-2'"
                     density="compact"
                     rounded
                     @update:model-value="(val) => updateBillStatus(bill, val)"
@@ -739,8 +761,15 @@
                   <!-- ▃▃▃▃▃ Bill Menu ▃▃▃▃▃ -->
                   <v-menu class="ms-2">
                     <template v-slot:activator="{ props }">
-                      <v-btn icon v-bind="props" variant="text">
+                      <v-btn
+                        icon
+                        v-bind="props"
+                        variant="text"
+                        :class="{ 'sd-modern-icon-button': modern && isService }"
+                        :aria-label="modern && isService ? $t('global.commons.more_options') : undefined"
+                      >
                         <v-icon>more_vert</v-icon>
+                        <v-tooltip v-if="modern && isService" activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t('global.commons.more_options') }}</v-tooltip>
                       </v-btn>
                     </template>
                     <v-list class="text-start" rounded="xl">
@@ -792,10 +821,10 @@
                 </template>
 
                 <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Bill > Expand more button ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-                <v-spacer></v-spacer>
+                <v-spacer v-if="!modern || !isService"></v-spacer>
 
                 <v-btn
-                  v-if="modern && isSubscription && (bill.gift_cards?.length || bill.payment)"
+                  v-if="modern && (isService || isSubscription) && (bill.gift_cards?.length || bill.payment)"
                   type="button"
                   icon
                   variant="text"
@@ -887,12 +916,45 @@
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ 🛕 ROW ▶ Main Payment ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
         <b-order-payment-row-payment
+          v-if="advance_payment"
+          key="cod-advance"
+          :payment="advance_payment"
+          :payment-label="$t('global.payment_form.cod_advance.advance')"
+          :modern="modern"
+          :compact-card="is_stripe_advance"
+          class="border-top-medium"
+          :class="{ 'b-order-payment-table__split-start': has_collected_cod_pair }"
+          readonly
+        >
+          <template v-if="can_check_advance_payment" #payment-actions>
+            <v-btn
+              type="button"
+              class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-payment-table__advance-check"
+              color="primary"
+              variant="text"
+              size="small"
+              :loading="busy_check"
+              :disabled="busy_check"
+              @click.stop="checkAdvancePaymentStatus"
+            >
+              <v-icon size="16" start aria-hidden="true">refresh</v-icon>
+              {{ $t('shop_gateway.transactions.modern.check_status') }}
+              <v-tooltip
+                :text="$t('process_center.modern.payment_check_help', { gateway: advance_payment.gateway.name })"
+                activator="parent" location="top" open-on-focus :persistent="false"
+                content-class="sd-modern-tooltip text-start"
+              />
+            </v-btn>
+          </template>
+        </b-order-payment-row-payment>
+        <b-order-payment-row-payment
           v-if="payment"
           key="pay"
           :payment="payment"
+          :payment-label="order.cod_deposit ? $t('global.payment_form.cod_advance.paid_at_delivery') : undefined"
           :readonly="isRolePanel"
           :modern="modern"
-          class="border-top-medium"
+          :class="{ 'border-top-medium': !advance_payment, 'b-order-payment-table__split-end': has_collected_cod_pair }"
           @payment-captured="$emit('fetch-order')"
         >
         </b-order-payment-row-payment>
@@ -1067,6 +1129,7 @@
               v-if="linked_account"
               :account="linked_account"
               :readonly="isRolePanel"
+              :activator-color="modern ? 'on-surface' : undefined"
               compact
             />
           </td>
@@ -1106,6 +1169,12 @@
           v-if="order.selldone_fee_cashbacks?.length"
           :accounts="shop.accounts || []"
           :cashbacks="order.selldone_fee_cashbacks"
+          :payment-stages="order.cod_deposit ? {
+            advance: order.cod_advance_payment,
+            balance: order.cod_balance_payment,
+            currency: order.cod_deposit.currency,
+            canceled: order.status === 'Canceled',
+          } : null"
           :is-role-panel="isRolePanel"
           :modern="modern"
         />
@@ -1635,13 +1704,35 @@ export default {
       return this.order.payment;
     },
 
+    advance_payment() {
+      return this.order.cod_deposit?.paid ? this.order.cod_advance_payment : null;
+    },
+
+    has_collected_cod_pair() {
+      return Boolean(this.advance_payment && this.payment?.gateway?.code?.startsWith("cod_"));
+    },
+
+    is_stripe_advance() {
+      return this.advance_payment?.gateway?.code?.startsWith('stripe_') === true;
+    },
+
+    can_check_advance_payment() {
+      // The order response includes the check reference only for the authorized shop.
+      return !this.isRolePanel && this.is_stripe_advance && Boolean(this.advance_payment.unique_id)
+        && Boolean(this.shop?.id) && String(this.getShop?.()?.id) === String(this.shop.id)
+        && Boolean(this.readShopAccess?.('ACCOUNTING'));
+    },
+
     gateway() {
       if (!this.payment) return null;
       return this.payment.gateway;
     },
 
     transactions_pending() {
-      return this.order.transactions_pending;
+      const advance = this.advance_payment;
+      return advance ? this.order.transactions_pending?.filter((transaction) =>
+        transaction.gateway_code !== advance.gateway?.code || String(transaction.id) !== String(advance.id),
+      ) : this.order.transactions_pending;
     },
 
     billing_details() {
@@ -1719,6 +1810,7 @@ export default {
       // 🟠 💴 Normal payment:
       else {
         if (this.payment) out += this.payment.wage;
+        if (this.advance_payment) out += this.advance_payment.wage;
       }
 
       return out;
@@ -1933,29 +2025,37 @@ export default {
       this.dialog_customer_pay_money_dir = true;
     },
 
-    checkPaymentStatus(gateway_code, unique_id, gateway_name) {
-      // Keep role ledgers readable without granting shop payment operations.
-      if (this.isRolePanel) return;
-      this.busy_check = true;
+    checkAdvancePaymentStatus() {
+      if (!this.can_check_advance_payment) return;
+      const { gateway, unique_id } = this.advance_payment;
+      return this.checkPaymentStatus(gateway.code, unique_id, gateway.name, true);
+    },
 
-      axios
+    checkPaymentStatus(gateway_code, unique_id, gateway_name, refreshOrder = false) {
+      // Keep role ledgers readable without granting shop payment operations.
+      if (this.isRolePanel || this.busy_check) return;
+      this.busy_check = true;
+      const shopId = this.shop.id;
+      const orderId = this.order.id;
+
+      return axios
         .get(
           window.API.GET_CHECK_PAYMENT_GATEWAY(
-            this.shop.id,
+            shopId,
             gateway_code,
             unique_id,
           ),
         )
         .then(({ data }) => {
+          if (refreshOrder && (this.shop.id !== shopId || this.order.id !== orderId)) return;
           if (data.error) {
             NotificationService.showErrorAlert(null, data.error_msg);
           } else {
+            if (refreshOrder) this.$emit("fetch-order");
             if (data.success) {
               // If changed status request refresh order:
               if (
-                (!this.payment && data.success) ||
-                (this.payment &&
-                  this.payment.status !== data.transaction_status)
+                !refreshOrder && (!this.payment || this.payment.status !== data.transaction_status)
               )
                 this.$emit("fetch-order");
 
@@ -2241,12 +2341,62 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-order-payment-table__advance-check {
+  max-inline-size: 100%;
+  margin-block-start: 4px;
+  text-align: start;
+
+  :deep(.v-btn__content) { min-inline-size: 0; white-space: normal; }
+}
+
+:deep(tr:is(.b-order-payment-table__split-start, .b-order-payment-table__split-end)) {
+  position: relative;
+}
+
+// Keep the marker inside a real cell so it never participates in table column sizing.
+:deep(tr:is(.b-order-payment-table__split-start, .b-order-payment-table__split-end) > td:first-child::before) {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--payment-rail-inset, 1px);
+  inline-size: 2px;
+  background-color: rgb(var(--v-theme-on-surface));
+  pointer-events: none;
+}
+
+:deep(tr.b-order-payment-table__split-start > td:first-child::before) {
+  inset-block-start: 7px;
+  inset-block-end: var(--payment-rail-seam-gap, -1px);
+  border-start-start-radius: 2px;
+  border-start-end-radius: 2px;
+}
+
+:deep(tr.b-order-payment-table__split-end > td:first-child::before) {
+  inset-block-start: var(--payment-rail-seam-gap, 0px);
+  inset-block-end: 7px;
+  border-end-start-radius: 2px;
+  border-end-end-radius: 2px;
+}
+
 .b-order-payment-table--modern {
   --payment-row-padding-block: 9px;
+  --payment-rail-inset: -6px;
 
   font-family: inherit;
   background: transparent;
   color: rgb(var(--v-theme-on-surface));
+
+  .b-order-payment-table__discount-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  .b-order-payment-table__discount-detail {
+    display: inline-flex;
+    align-items: baseline;
+  }
 
   :deep(> .v-table__wrapper) { overflow: visible; }
   :deep(> .v-table__wrapper > table) { table-layout: fixed; width: 100%; }
@@ -2259,6 +2409,14 @@ export default {
   :deep(> .v-table__wrapper > table > tbody > tr > td:nth-child(4)) { text-align: start !important; }
   :deep(.sd-modern-button--inline) { margin: 0 !important; box-shadow: none; }
   .b-order-payment-table__fee-rate { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; font-weight: 400; }
+  .b-order-payment-table__club-tier {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+
+    > img { flex: none; object-fit: contain; }
+  }
   .b-order-payment-table__fee-account > :deep(.v-btn) {
     margin-block: 0 !important;
     height: 32px !important;
@@ -2271,6 +2429,54 @@ export default {
   .b-order-payment-table__bill-help p { margin: 0; font-size: 11px; line-height: 17px; }
   .b-order-payment-table__bill-state { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .b-order-payment-table__bill-toggle { margin-inline-start: 10px; }
+
+  .b-order-payment-table__service-bill {
+    --payment-row-padding-block: 6px;
+    --bill-control-size: 34px;
+    --sd-modern-icon-button-size: var(--bill-control-size);
+
+    @media (max-width: 680px), (pointer: coarse) {
+      --bill-control-size: 44px;
+    }
+  }
+
+  .b-order-payment-table__bill-identity {
+    gap: 8px;
+
+    small { color: var(--sd-modern-muted); }
+    > .v-icon { flex: none; }
+  }
+
+  .b-order-payment-table__bill-caption {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .b-order-payment-table__bill-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    :deep(.widget-toggle) {
+      flex: 0 1 auto;
+      flex-wrap: nowrap;
+      max-inline-size: 100%;
+      min-height: 0;
+      margin: 0;
+      padding: 4px;
+      background: var(--sd-modern-inset);
+    }
+
+    :deep(.widget-toggle > .v-btn) {
+      min-width: 0;
+      height: var(--bill-control-size);
+      min-height: var(--bill-control-size) !important;
+      padding-inline: 8px;
+    }
+
+    .b-order-payment-table__bill-toggle { margin-inline-start: 0; }
+  }
   :deep(> .v-table__wrapper > table > tbody > tr > td:first-child > img),
   :deep(> .v-table__wrapper > table > tbody > tr > td:first-child > div > img) { width: 21px; height: 21px; margin-inline: 0 9px !important; }
   :deep(.v-btn:not(.sd-modern-icon-button)) { font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-indent: 0; }
@@ -2299,6 +2505,9 @@ export default {
 
   @media (min-width: 801px) {
     &.b-order-payment-table--workspace {
+      // The scroll container clips the outside edge, so leave a gap at the inner divider.
+      --payment-rail-inset: 1px;
+      --payment-rail-seam-gap: 2px;
       :deep(> .v-table__wrapper) { overflow-x: auto; }
       :deep(> .v-table__wrapper > table) { min-width: 540px; }
       :deep(> .v-table__wrapper > table > thead > tr > th),
@@ -2314,14 +2523,15 @@ export default {
   }
   @media (min-width: 681px) {
     :deep(> .v-table__wrapper > table > thead > tr > th:first-child),
-    :deep(> .v-table__wrapper > table > tbody > .b-order-payment-table__bill-row > td:first-child) { padding-inline-start: 12px !important; }
+    :deep(> .v-table__wrapper > table > tbody > :is(.b-order-payment-table__bill-row, .b-order-payment-table__service-bill) > td:first-child) { padding-inline-start: 12px !important; }
     :deep(> .v-table__wrapper > table > thead > tr > th:last-child),
-    :deep(> .v-table__wrapper > table > tbody > .b-order-payment-table__bill-row > td:last-child) { padding-inline-end: 12px !important; }
+    :deep(> .v-table__wrapper > table > tbody > :is(.b-order-payment-table__bill-row, .b-order-payment-table__service-bill) > td:last-child) { padding-inline-end: 12px !important; }
   }
   @media (max-width: 680px) {
+    --payment-rail-inset: -7px;
     :deep(> .v-table__wrapper > table > thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     :deep(> .v-table__wrapper > table > tbody > tr) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 9px; padding-block: var(--payment-row-padding-block); border-block-end: 1px solid var(--sd-modern-border); }
-    :deep(> .v-table__wrapper > table > tbody > .b-order-payment-table__bill-row) { padding-inline: 12px; }
+    :deep(> .v-table__wrapper > table > tbody > :is(.b-order-payment-table__bill-row, .b-order-payment-table__service-bill)) { padding-inline: 12px; }
     :deep(> .v-table__wrapper > table > tbody > tr > td) { padding: 0 !important; border: 0 !important; min-width: 0; max-width: 100%; font-size: 12px; }
     :deep(> .v-table__wrapper > table > tbody > tr > td:first-child) { grid-column: 1; grid-row: 1; }
     :deep(> .v-table__wrapper > table > tbody > tr > td:nth-child(2)) { grid-column: 2; grid-row: 1; text-align: end !important; }

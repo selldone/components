@@ -15,7 +15,152 @@
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Return Requests ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
 
-  <div :class="{ 's-order-return--modern': modern }">
+  <div v-if="modern && !isRolePanel" class="s-order-return-review">
+    <article
+      v-for="{ item, state, reason, elapsed, attachments, acceptPrimary } in reviewRequests"
+      :key="item.id"
+      :aria-current="isSelectedBasketItemReturn(item) ? 'true' : undefined"
+      :aria-labelledby="'return-request-' + item.return_request.id"
+      class="sd-modern-widget s-order-return-review__card"
+    >
+      <header class="s-order-return-review__item">
+        <div class="s-order-return-review__product">
+          <v-avatar class="s-order-return-review__thumbnail no-inv" rounded="lg" size="46">
+            <v-img v-if="item.product_id" :src="getProductImage(item.product_id)" alt="" />
+            <v-icon v-else aria-hidden="true">inventory_2</v-icon>
+          </v-avatar>
+          <div class="s-order-return-review__product-copy">
+            <div class="s-order-return-review__product-title">
+              <h2>{{ item.product?.title || item.product?.title_en || "—" }}</h2>
+              <v-icon v-if="item.product?.original" :aria-label="$t('global.commons.original')" role="img" size="16">verified</v-icon>
+              <v-icon v-if="item.product?.warranty" :aria-label="$t('global.commons.warranty')" role="img" size="16">verified_user</v-icon>
+            </div>
+            <p v-if="item.product?.title && item.product?.title_en && item.product.title_en !== item.product.title">
+              {{ item.product.title_en }}
+            </p>
+            <variant-item-view-micro
+              v-if="item.variant"
+              :product-variant="item.variant"
+              class="s-order-return-review__variant"
+            />
+          </div>
+        </div>
+        <div class="s-order-return-review__identity">
+          <bdi :id="'return-request-' + item.return_request.id" class="s-order-return-review__reference">
+            RR-{{ item.return_request.id }}
+          </bdi>
+          <span class="sd-modern-status sd-modern-status--plain" role="status">
+            <span v-if="state.dot" :class="state.dot" class="sd-modern-status__dot" aria-hidden="true" />
+            {{ state.name ? $t(state.name) : item.return_request.state || "—" }}
+          </span>
+        </div>
+      </header>
+
+      <div class="s-order-return-review__content">
+        <div class="s-order-return-review__reason">
+          <section>
+            <h3>{{ $t("global.basket_return_request_view.review.reason") }}</h3>
+            <p class="s-order-return-review__reason-value">{{ reason ? $t(reason) : "—" }}</p>
+          </section>
+          <section v-if="item.return_request.note">
+            <h3>{{ $t("global.basket_return_request_view.review.note") }}</h3>
+            <p class="s-order-return-review__note">{{ item.return_request.note }}</p>
+          </section>
+          <section>
+            <h3>{{ $t("global.commons.attachments") }}</h3>
+            <div v-if="attachments.length" class="s-order-return-review__attachments">
+              <a
+                v-for="attachment in attachments"
+                :key="attachment.icon"
+                :href="attachment.href"
+                class="sd-modern-button sd-modern-button--compact s-order-return-review__attachment"
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                <span class="s-order-return-review__file">
+                  <v-img
+                    v-if="attachment.icon === 'image'"
+                    :src="attachment.href"
+                    alt=""
+                    cover
+                    class="no-inv"
+                  />
+                  <v-icon v-else size="16" aria-hidden="true">{{ attachment.icon }}</v-icon>
+                </span>
+                {{ $t(attachment.label) }}
+                <v-icon size="14" aria-hidden="true">north_east</v-icon>
+              </a>
+            </div>
+            <p v-else class="s-order-return-review__muted">
+              {{ $t("global.basket_return_request_view.review.no_attachments") }}
+            </p>
+          </section>
+        </div>
+
+        <section class="s-order-return-review__facts">
+          <h3>{{ $t("global.basket_return_request_view.review.details") }}</h3>
+          <dl>
+            <div class="s-order-return-review__quantity">
+              <dt>{{ $t("global.basket_return_request_view.review.quantity") }}</dt>
+              <dd>{{ $t("global.basket_return_request_view.review.quantity_value", Number(item.return_request.count)) }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t("global.commons.delivered") }}</dt>
+              <dd>{{ getLocalTimeStringSmall(basket.delivery_at) || "—" }}</dd>
+            </div>
+            <div>
+              <dt>{{ $t("global.basket_return_request_view.review.requested") }}</dt>
+              <dd>{{ getLocalTimeStringSmall(item.return_request.created_at) || "—" }}</dd>
+              <dd v-if="elapsed" class="s-order-return-review__muted">
+                {{ $t("global.basket_return_request_view.review.elapsed", { time: elapsed }) }}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <footer v-if="canManage" class="s-order-return-review__decision">
+        <div class="sd-modern-notice sd-modern-notice--plain s-order-return-review__guidance">
+          <v-icon aria-hidden="true" size="16">info_outline</v-icon>
+          <p class="sd-modern-notice__content">{{ $t("global.basket_return_request_view.review.guidance") }}</p>
+        </div>
+        <div class="s-order-return-review__actions">
+          <v-btn
+            :color="!busy_item && item.return_request.state !== 'Rejected' ? 'error' : undefined"
+            :disabled="!!busy_item || item.return_request.state === 'Rejected'"
+            :loading="busy_item === 'Rejected' + item.id"
+            class="sd-modern-button"
+            prepend-icon="close"
+            variant="outlined"
+            @click="updateReturnState(item, 'Rejected')"
+          >
+            {{ $t("global.basket_return_request_view.reject_by_admin_action") }}
+          </v-btn>
+          <v-btn
+            :class="{ 'sd-modern-button--x-large': acceptPrimary }"
+            :color="acceptPrimary ? 'primary' : undefined"
+            :disabled="!!busy_item || item.return_request.state === 'Accepted'"
+            :loading="busy_item === 'Accepted' + item.id"
+            :size="acceptPrimary ? 'x-large' : undefined"
+            :variant="acceptPrimary ? 'flat' : 'outlined'"
+            class="sd-modern-button"
+            prepend-icon="check"
+            @click="updateReturnState(item, 'Accepted')"
+          >
+            {{ $t("global.basket_return_request_view.accept_by_admin_action") }}
+          </v-btn>
+        </div>
+      </footer>
+    </article>
+
+    <section v-if="reviewRequests?.length === 0" class="sd-modern-widget s-order-return-review__empty">
+      <v-icon size="20" aria-hidden="true">inventory_2</v-icon>
+      <h2>{{ $t("global.basket_return_request_view.review.empty_title") }}</h2>
+      <p>{{ $t("global.basket_return_request_view.review.empty_description") }}</p>
+    </section>
+  </div>
+
+  <div v-else :class="{ 's-order-return--modern': modern }">
     <div
       v-for="item in itemsHasReturnRequest"
       :key="item.id"
@@ -263,6 +408,12 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import OrderMixin from "@selldone/components-vue/mixin/order/OrderMixin.ts";
 import { ShopRoles } from "@selldone/core-js/enums/staff/ShopRoles";
 
+const reviewStatusDots = {
+  Pending: "sd-modern-status__dot--warning",
+  Accepted: "sd-modern-status__dot--success",
+  Rejected: "sd-modern-status__dot--error",
+};
+
 export default {
   name: "SOrderBasketReturn",
   mixins: [DateMixin, OrderMixin],
@@ -311,6 +462,30 @@ export default {
       if (!this.basket || !this.basket.items) return null;
       return this.basket.items.filter((item) => {
         return !!item.return_request;
+      });
+    },
+    reviewRequests() {
+      return this.itemsHasReturnRequest?.map((item) => {
+        const request = item.return_request;
+        const delivery = this.basket.delivery_at;
+        return {
+          item,
+          state: {
+            name: this.getReturnRequestStateObject(request.state).name,
+            dot: reviewStatusDots[request.state],
+          },
+          reason: this.getReturnBasketItemReasonObject(request.reason).title,
+          elapsed: delivery && request.created_at &&
+            Number.isFinite(Date.parse(delivery)) && Number.isFinite(Date.parse(request.created_at))
+            ? this.getFromOtherTimeString(request.created_at, delivery)
+            : "",
+          acceptPrimary: request.state === "Pending" && !this.busy_item,
+          attachments: [
+            { icon: "image", href: this.getImagePath(request), label: "global.basket_return_request_view.download_image" },
+            { icon: "videocam", href: this.getVideoPath(request), label: "global.basket_return_request_view.download_film" },
+            { icon: "mic", href: this.getVoicePath(request), label: "global.basket_return_request_view.download_voice" },
+          ].filter((attachment) => attachment.href),
+        };
       });
     },
   },
@@ -418,6 +593,279 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.s-order-return-review {
+  display: grid;
+  gap: 18px;
+
+  h2,
+  h3,
+  p,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+
+  h3 {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+  }
+
+  &__card {
+    padding: 0;
+    border-radius: 16px;
+    overflow-wrap: anywhere;
+
+    &[aria-current="true"] {
+      border-color: rgb(var(--v-theme-primary));
+    }
+  }
+
+  &__item,
+  &__decision {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    padding: 18px 20px;
+  }
+
+  &__item {
+    border-block-end: 1px solid var(--sd-modern-border);
+  }
+
+  &__product {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+
+  &__thumbnail,
+  &__file {
+    background: var(--sd-modern-inset);
+  }
+
+  &__product-copy {
+    min-width: 0;
+
+    p {
+      margin-block-start: 3px;
+      font-size: 12px;
+      color: var(--sd-modern-muted);
+    }
+  }
+
+  &__product-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  &__variant {
+    margin-block-start: 3px;
+    padding: 0;
+  }
+
+  &__identity {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  &__reference {
+    padding-inline-end: 12px;
+    border-inline-end: 1px solid var(--sd-modern-border);
+    font-size: 12px;
+    color: var(--sd-modern-muted);
+  }
+
+  &__content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(215px, 30%);
+    padding: 20px;
+  }
+
+  &__reason {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+    min-width: 0;
+    padding-inline-end: 24px;
+
+    p {
+      margin-block-start: 4px;
+    }
+  }
+
+  &__reason-value {
+    font-weight: 500;
+  }
+
+  &__note {
+    white-space: pre-wrap;
+  }
+
+  &__facts {
+    padding-inline-start: 20px;
+    border-inline-start: 1px solid var(--sd-modern-border);
+
+    dl > div {
+      padding-block: 10px;
+
+      & + div {
+        border-block-start: 1px solid var(--sd-modern-border);
+      }
+
+      &:last-child {
+        padding-block-end: 0;
+      }
+    }
+
+    dt {
+      font-size: 12px;
+      color: var(--sd-modern-muted);
+    }
+
+    dd {
+      font-size: 13px;
+      margin-block-start: 2px;
+    }
+  }
+
+  &__quantity {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+
+    dd {
+      margin: 0;
+      font-weight: 500;
+    }
+  }
+
+  &__muted {
+    font-size: 12px;
+    color: var(--sd-modern-muted);
+  }
+
+  &__attachments,
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__attachments {
+    margin-block-start: 5px;
+  }
+
+  &__attachment {
+    color: rgb(var(--v-theme-primary));
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--sd-modern-inset);
+    }
+  }
+
+  &__file {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    flex: none;
+    border-radius: 6px;
+    overflow: hidden;
+    color: var(--sd-modern-muted);
+
+    .v-img {
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  &__decision {
+    padding-block: 16px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+
+  &__guidance {
+    flex: 1 1 260px;
+    gap: 8px;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  &__empty {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    padding: 20px;
+    border-radius: 16px;
+
+    p {
+      color: var(--sd-modern-muted);
+    }
+  }
+
+  @media (max-width: 640px) {
+    &__item,
+    &__content,
+    &__decision {
+      padding-inline: 14px;
+    }
+
+    &__content {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    &__reason {
+      padding-inline-end: 0;
+    }
+
+    &__facts {
+      padding-block-start: 14px;
+      padding-inline-start: 0;
+      border-block-start: 1px solid var(--sd-modern-border);
+      border-inline-start: 0;
+    }
+
+    &__actions {
+      width: 100%;
+
+      .v-btn {
+        flex: 1 1 auto;
+      }
+    }
+  }
+
+  @media (max-width: 599px), (pointer: coarse) {
+    &__actions .sd-modern-button {
+      min-height: 44px;
+    }
+
+    &__actions .sd-modern-button--x-large {
+      min-height: 52px;
+    }
+  }
+}
+
 .return-request-frame {
   text-align: start;
   color: white;

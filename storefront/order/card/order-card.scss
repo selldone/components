@@ -1,0 +1,226 @@
+// Card family of the customer's order page: one surface, header, caption, status and action styles.
+// Every rule lives under the `s-order-` namespace and follows the storefront theme.
+.s-order-card {
+  --order-ink: rgb(var(--v-theme-on-surface));
+  --order-muted: rgba(var(--v-theme-on-surface), 0.62);
+  --order-line: rgba(var(--v-theme-on-surface), 0.12);
+  --order-soft: rgba(var(--v-theme-on-surface), 0.045);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: clamp(16px, 2.2cqi, 24px);
+  border: 1px solid var(--order-line);
+  border-radius: 20px;
+  background-color: rgb(var(--v-theme-surface));
+  color: var(--order-ink);
+  font-size: 14px;
+  line-height: 22px;
+  text-align: start;
+  overflow-wrap: anywhere;
+
+  &__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 24px;
+    margin-block-end: 14px;
+  }
+  &__title {
+    margin: 0;
+    font-size: 17px;
+    line-height: 24px;
+    font-weight: 600;
+
+    &:lang(en) {
+      letter-spacing: -0.01em;
+    }
+  }
+  &__trail {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--order-muted);
+  }
+  p {
+    margin: 0;
+  }
+  strong,
+  b {
+    font-weight: 600;
+  }
+
+  // Collapsible card: a <details> whose summary is the card header.
+  > summary {
+    margin-block-end: 0;
+    cursor: pointer;
+    list-style: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+  }
+  &[open] > summary {
+    margin-block-end: 14px;
+
+    .s-order-card__chevron {
+      transform: rotate(180deg);
+    }
+  }
+  // Unboxed block that sits directly on the page background.
+  &--plain {
+    padding-block: 0;
+    border: 0;
+    background-color: transparent;
+  }
+
+  // Section inside a card, divided from the content above by one hairline.
+  .s-order-part {
+    margin-block-start: 16px;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--order-line);
+  }
+  .s-order-cap {
+    display: block;
+    margin-block-end: 4px;
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    text-transform: uppercase;
+    color: var(--order-muted);
+
+    &:lang(en) {
+      letter-spacing: 0.06em;
+    }
+  }
+  .s-order-muted {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--order-muted);
+  }
+  .s-order-inset {
+    padding: 14px;
+    border-radius: 14px;
+    background-color: var(--order-soft);
+  }
+
+  // Status: a small semantic dot beside a plain label.
+  .s-order-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 600;
+    color: var(--order-ink);
+
+    &::before {
+      content: "";
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--order-status, #8a93a1);
+    }
+    &--amber {
+      --order-status: #b26a00;
+    }
+    &--green {
+      --order-status: #157f3c;
+    }
+    &--red {
+      --order-status: #c62828;
+    }
+    &--theme {
+      --order-status: rgb(var(--v-theme-primary));
+    }
+  }
+
+  // Subject line of a dialog: the item it is about.
+  .s-order-subject {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-block-end: 16px;
+  }
+
+  // Label and value rows, the value aligned to the end.
+  .s-order-rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 16px;
+    margin: 0;
+
+    dt {
+      color: var(--order-muted);
+      font-weight: 400;
+    }
+    dd {
+      margin: 0;
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+    dd .u--price {
+      font-weight: inherit;
+    }
+  }
+
+  .v-btn.s-order-btn {
+    height: auto;
+    min-height: 44px;
+    min-width: 0;
+    padding: 0 18px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+
+    &.v-btn--variant-outlined {
+      border-color: rgba(var(--v-theme-on-surface), 0.2);
+    }
+    &.v-btn--variant-text {
+      padding: 0 10px;
+      border-radius: 10px;
+    }
+    &.v-btn--block {
+      width: 100%;
+    }
+  }
+}
+
+// Dialog of the order page: the card surface with a fixed header, a scrolling body and optional actions.
+.s-order-card.s-order-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.24);
+
+  .s-order-dialog__head {
+    flex: none;
+    margin: 0;
+    padding-block: 16px 12px;
+    padding-inline: 24px 14px;
+  }
+  .s-order-dialog__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 24px 24px;
+    overflow-y: auto;
+  }
+  .s-order-dialog__actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 24px 20px;
+    border-block-start: 1px solid var(--order-line);
+  }
+}

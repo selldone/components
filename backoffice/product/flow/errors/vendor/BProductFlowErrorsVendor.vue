@@ -72,7 +72,7 @@ export default defineComponent({
     },
     has_no_vendor() {
       return (
-        this.is_marketplace && !this.IS_VENDOR_PANEL && !this.vendors?.length
+        this.is_marketplace && !this.IS_VENDOR_PANEL && !this.vendor && !this.vendors?.length
       );
     },
     vendor() {

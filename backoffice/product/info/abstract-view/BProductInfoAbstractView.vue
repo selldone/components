@@ -14,120 +14,160 @@
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <div v-if="modern" class="b-product-info-refined text-start">
-    <section class="sd-modern-widget b-product-info-refined__widget">
-      <header class="sd-modern-header b-product-info-refined__header">
-        <b-product-overview-title icon="file-text">
-          <h2 class="sd-modern-title-text">{{ $t('b_product_dashboard.identity.info_title') }}</h2>
-          <p class="sd-modern-subtitle">{{ $t('b_product_dashboard.identity.info_subtitle') }}</p>
-        </b-product-overview-title>
-        <div class="sd-modern-actions b-product-info-refined__utilities">
-          <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.embed')" @click="showEmbedCode">
-            <v-icon>code</v-icon>
-            <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.embed') }}</v-tooltip>
-          </v-btn>
-          <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.public_qr')" @click="showBarcode(true, true)">
-            <v-icon>qr_code_2</v-icon>
-            <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.public_qr') }}</v-tooltip>
-          </v-btn>
+    <section v-if="part !== 'pricing'" class="sd-modern-widget b-product-info-refined__hero" :aria-label="$t('b_product_dashboard.overview.summary')">
+      <div class="b-product-info-refined__hero-grid" :class="{ 'b-product-info-refined__hero-grid--single': !$slots.ready }">
+        <div class="b-product-info-refined__hero-identity">
+          <div class="b-product-info-refined__media">
+            <div class="b-product-info-refined__cover">
+              <img v-if="product.icon" :src="getShopImagePath(product.icon)" :alt="product.title" />
+              <v-icon v-else size="40" aria-hidden="true">add_photo_alternate</v-icon>
+            </div>
+            <div v-if="gallery.length" class="b-product-info-refined__thumbs">
+              <img v-for="image in gallery.slice(0, 3)" :key="image.id" :src="getShopImagePath(image.path, 128)" alt="" />
+              <router-link
+                v-if="gallery.length > 3"
+                :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#images' }"
+                class="b-product-info-refined__thumbs-more"
+                :aria-label="$t('b_product_dashboard.overview.all_images', { count: gallery.length })"
+              >+{{ gallery.length - 3 }}</router-link>
+            </div>
+          </div>
+
+          <div class="b-product-info-refined__hero-details">
+            <div class="b-product-info-refined__links">
+              <b-product-breadcrumbs :image-size="20" :product="product" :shop="shop" prepend-icon="folder" class="b-product-info-refined__breadcrumb" />
+              <div class="b-product-info-refined__utilities">
+                <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" prepend-icon="content_copy" @click.stop="copyToClipboard(product_link)">{{ $t('b_product_dashboard.identity.copy_link') }}</v-btn>
+                <v-btn v-if="product_external_service" :href="product.external" target="_blank" rel="noopener noreferrer" variant="text" color="primary" class="sd-modern-button sd-modern-button--small">
+                  <img class="me-2" :src="product_external_service.image" height="14" :alt="$t(product_external_service.name)" />
+                  {{ $t(product_external_service.actionText) }}<v-icon end size="16">north_east</v-icon>
+                </v-btn>
+                <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.public_qr')" @click="showBarcode(true, true)">
+                  <v-icon>qr_code_2</v-icon>
+                  <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.public_qr') }}</v-tooltip>
+                </v-btn>
+                <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.embed')" @click="showEmbedCode">
+                  <v-icon>code</v-icon>
+                  <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.embed') }}</v-tooltip>
+                </v-btn>
+              </div>
+            </div>
+
+            <div>
+              <h2 class="b-product-info-refined__title">{{ product.title }}</h2>
+              <p v-if="product.title_en" class="b-product-info-refined__title-en">{{ product.title_en }}</p>
+            </div>
+
+            <div class="b-product-info-refined__price">
+              <strong>
+                <!-- Without variants the headline is what the customer pays: list price plus commission, less an active discount. -->
+                <u-price v-if="!product.product_variants?.length" :amount="priceProductByCurrency(shop, product, null, product.currency, null, product.valuation)" :currency="product.currency" />
+                <template v-else>
+                  <u-price :amount="price_range.min" :currency="product.currency" />
+                  <template v-if="price_range.min !== price_range.max"><span aria-hidden="true">–</span><u-price :amount="price_range.max" :currency="product.currency" /></template>
+                </template>
+              </strong>
+              <span>
+                {{ $t('b_product_dashboard.flow.overview.list_price') }}
+                <u-price :amount="product.price" :currency="product.currency" />
+                <template v-if="discount"><span aria-hidden="true">·</span>{{ $t('b_product_dashboard.overview.discount_off', { rate: numeralFormat(discount.rate, '0.[0]%') }) }}<template v-if="discount.date"> {{ $t(discount.upcoming ? 'b_product_dashboard.overview.discount_from' : 'b_product_dashboard.overview.discount_until', { date: getLocalDateString(discount.date) }) }}</template></template>
+                <template v-if="product.product_variants?.length"><span aria-hidden="true">·</span>{{ $t('b_product_dashboard.overview.variants_count', { count: product.product_variants.length }) }}</template>
+              </span>
+            </div>
+
+            <div class="b-product-info-refined__chips">
+              <span class="sd-modern-tag"><img :src="getProductTypeImage(product.type)" height="16" alt="" />{{ getProductTypeName(product.type) }}</span>
+              <span v-if="product.sku" class="sd-modern-tag">SKU <bdi v-copy="product.sku" class="b-product-info-refined__code">{{ product.sku }}</bdi></span>
+              <span v-if="product.mpn" class="sd-modern-tag">MPN <bdi v-copy="product.mpn" class="b-product-info-refined__code">{{ product.mpn }}</bdi></span>
+              <!-- Buyer input and order output forms; a service output may be a settings object, not a field list. -->
+              <span v-if="formFields.inputs" class="sd-modern-tag"><v-icon size="15" aria-hidden="true">input</v-icon>{{ $t('b_product_dashboard.overview.inputs_count', formFields.inputs) }}</span>
+              <span v-if="formFields.outputs" class="sd-modern-tag"><v-icon size="15" aria-hidden="true">output</v-icon>{{ $t('b_product_dashboard.overview.outputs_count', formFields.outputs) }}</span>
+            </div>
+
+            <div class="b-product-info-refined__tags">
+              <v-icon size="16" class="b-product-info-refined__tags-icon" :aria-label="$t('product_admin.dashboard.info.product_tags')">sell</v-icon>
+              <span v-if="product.map" class="sd-modern-tag">
+                <flag v-if="product.map.country" :iso="product.map.country" :squared="false" class="me-1" />{{ product.map.title }}
+                <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong>{{ $t('b_product_dashboard.identity.map_tag') }}</strong><div>{{ MapHelper.GenerateFullAddressFromMapInfo(product.map) }}</div></v-tooltip>
+              </span>
+              <span v-for="tag in product.tags" :key="tag" class="sd-modern-tag">{{ tag }}</span>
+              <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" @click="dialog_tags = true">{{ $t('product_admin.dashboard.info.edit_tags') }}</v-btn>
+            </div>
+          </div>
         </div>
-      </header>
 
-      <div class="b-product-info-refined__links">
-        <b-product-breadcrumbs :image-size="22" :product="product" :shop="shop" prepend-icon="folder" class="b-product-info-refined__breadcrumb" />
-        <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" prepend-icon="content_copy" @click.stop="copyToClipboard(product_link)">{{ $t('b_product_dashboard.identity.copy_link') }}</v-btn>
-        <v-btn v-if="product_external_service" :href="product.external" target="_blank" rel="noopener noreferrer" variant="text" color="primary" class="sd-modern-button sd-modern-button--small">
-          <img class="me-2" :src="product_external_service.image" height="14" :alt="$t(product_external_service.name)" />
-          {{ $t(product_external_service.actionText) }}<v-icon end size="16">north_east</v-icon>
-        </v-btn>
-      </div>
+        <div v-if="$slots.ready" class="b-product-info-refined__hero-ready">
+          <slot name="ready" />
 
-      <div class="b-product-info-refined__metadata">
-        <span class="b-product-info-refined__identity"><img :src="getProductTypeImage(product.type)" height="24" :alt="getProductTypeName(product.type)" />{{ getProductTypeName(product.type) }}</span>
-        <span class="b-product-info-refined__identity">
-          <u-avatar-folder :size="24" :border-size="2" :src="product.category ? getShopImagePath(product.category.icon, 64) : undefined" hide-side-icon placeholder-icon="home" />
-          {{ $t('product_admin.dashboard.info.category') }}: {{ product.category ? product.category.title : $t('global.commons.home') }}
-        </span>
-        <span v-if="product.inputs?.length" class="b-product-info-refined__identity"><v-icon size="16">input</v-icon>{{ $t('product_admin.dashboard.info.inputs') }}</span>
-        <span v-if="product.outputs?.length" class="b-product-info-refined__identity"><v-icon size="16">output</v-icon>{{ $t('product_admin.dashboard.info.outputs') }}</span>
-        <span v-if="product.inputs?.length || product.outputs?.length" class="sd-modern-muted">{{ $t('product_admin.dashboard.info.user_data_form') }}</span>
-      </div>
+          <div v-if="product.includes?.length" class="b-product-info-refined__ready-row">
+            <v-icon size="17" aria-hidden="true">redeem</v-icon>
+            <div>
+              <div class="b-product-info-refined__ready-label">{{ $t('global.commons.included_in_the_product') }}</div>
+              <div class="b-product-info-refined__included">
+                <v-avatar v-for="include in product.includes" :key="include.id" color="transparent" rounded size="26">
+                  <img :src="getShopImagePath(include.image)" :alt="include.title" />
+                  <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ include.title }}</v-tooltip>
+                </v-avatar>
+              </div>
+            </div>
+            <!-- Included items are managed in the editor's General information ▸ Profiles section. -->
+            <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#general', query: { section: 'profiles' } }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('global.actions.edit') }}</v-btn>
+          </div>
 
-      <!-- Where this product can be bought: its own rule, the store default or everywhere. -->
-      <div class="b-product-info-refined__locations">
-        <span class="b-product-info-refined__identity"><v-icon size="16" aria-hidden="true">mode_of_travel</v-icon>{{ $t('b_product_inventory.locations.title') }}</span>
-        <b-product-locations-summary :locations="product.locations" :rules="product.location_rules || []" :countries="shop?.countries" />
-        <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#locations' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small b-product-info-refined__row-edit" append-icon="arrow_forward">{{ $t('global.actions.edit') }}</v-btn>
-      </div>
-
-      <div v-if="product.includes?.length" class="b-product-info-refined__included">
-        <span>{{ $t('global.commons.included_in_the_product') }}</span>
-        <v-avatar v-for="include in product.includes" :key="include.id" class="hover-scale" color="transparent" rounded size="32">
-          <img :src="getShopImagePath(include.image)" :alt="include.title" />
-          <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ include.title }}</v-tooltip>
-        </v-avatar>
-        <!-- Included items are managed in the editor's General information ▸ Profiles section. -->
-        <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#general', query: { section: 'profiles' } }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small b-product-info-refined__row-edit" append-icon="arrow_forward">{{ $t('global.actions.edit') }}</v-btn>
-      </div>
-
-      <div v-if="product.reselling" class="sd-modern-notice b-product-info-refined__reselling">
-        <span class="b-product-info-refined__identity"><img src="../../../../assets/icons/dropshipping.svg" height="24" width="24" alt="" />{{ $t('global.commons.drop_shipping') }}</span>
-        <span v-if="product.shipping" class="b-product-info-refined__identity">
-          {{ $t('global.commons.shipping_area') }}
-          <flag v-for="country in Object.keys(product.shipping).limit(10)" :key="country" :iso="country" :squared="false" :title="getCountryName(country)" />
-          <span v-if="Object.keys(product.shipping).length > 10">+{{ Object.keys(product.shipping).length - 10 }}</span>
-        </span>
-        <span>{{ $t('b_product_dashboard.identity.reselling_shops') }}: {{ product.reselling_shops }}</span>
-        <span>{{ $t('b_product_dashboard.identity.reselling_count') }}: {{ product.reselling_count }}</span>
-      </div>
-
-      <section class="b-product-info-refined__group">
-        <div class="b-product-info-refined__group-head">
-          <h3>{{ $t('product_admin.dashboard.info.staff_messages') }}</h3>
-          <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" prepend-icon="post_add" @click="dialog_note = true">{{ $t('product_admin.dashboard.info.add_note') }}</v-btn>
+          <!-- Wholesaler view: reseller stores, units they sold and the shipping area offered to them. -->
+          <div v-if="product.reselling" class="b-product-info-refined__ready-row">
+            <v-icon size="17" aria-hidden="true">storefront</v-icon>
+            <div>
+              <div class="b-product-info-refined__ready-label">{{ $t('b_product_dashboard.overview.reselling') }}</div>
+              <div class="b-product-info-refined__reselling">
+                <span class="sd-modern-status__dot" :class="{ 'sd-modern-status__dot--success': product.reselling_shops > 0 }" aria-hidden="true" />
+                {{ $t('b_product_dashboard.overview.resold_by', product.reselling_shops || 0) }}
+              </div>
+              <div class="b-product-info-refined__muted">{{ $t('b_product_dashboard.overview.resold_units', product.reselling_count || 0) }}</div>
+              <div v-if="shippingArea.length" class="b-product-info-refined__reselling b-product-info-refined__muted">
+                {{ $t('global.commons.shipping_area') }}
+                <flag v-for="country in shippingArea.slice(0, 8)" :key="country" :iso="country" :squared="false" :title="getCountryName(country)" />
+                <span v-if="shippingArea.length > 8">+{{ shippingArea.length - 8 }}</span>
+              </div>
+            </div>
+            <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_ProductDropShippingPage' : 'BPageProductDropshipping' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.overview.resellers') }}</v-btn>
+          </div>
         </div>
-        <button v-if="note?.length" type="button" class="b-product-info-refined__note" @click="dialog_note = true">
+      </div>
+
+      <footer class="b-product-info-refined__note-strip">
+        <template v-if="note?.length">
           <v-avatar size="32"><v-img :src="getUserAvatar(note[note.length - 1].user_id)" /></v-avatar>
-          <span>
-            <span class="b-product-info-refined__note-meta"><strong>{{ note[note.length - 1].user_name }}</strong><time>{{ getFromNowString(note[note.length - 1].date) }} · {{ getLocalDateString(note[note.length - 1].date) }}</time></span>
+          <button type="button" class="b-product-info-refined__note" @click="dialog_note = true">
+            <span class="b-product-info-refined__note-meta"><strong>{{ $t('b_product_dashboard.overview.team_note') }}</strong><span>{{ note[note.length - 1].user_name }} · <time>{{ getFromNowString(note[note.length - 1].date) }} · {{ getLocalDateString(note[note.length - 1].date) }}</time></span></span>
             <span class="b-product-info-refined__note-body">{{ note[note.length - 1].body }}</span>
-            <span class="text-primary">{{ $t('b_product_dashboard.identity.note_history') }}</span>
-          </span>
-        </button>
-      </section>
-
-      <section class="b-product-info-refined__group">
-        <div class="b-product-info-refined__group-head">
-          <h3>{{ $t('product_admin.dashboard.info.product_tags') }}</h3>
-          <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" prepend-icon="label" @click="dialog_tags = true">{{ $t('product_admin.dashboard.info.edit_tags') }}</v-btn>
+          </button>
+        </template>
+        <p v-else class="b-product-info-refined__note-empty">{{ $t('b_product_dashboard.overview.no_team_note') }}</p>
+        <div class="b-product-info-refined__note-actions">
+          <v-btn v-if="note?.length" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" @click="dialog_note = true">{{ $t('b_product_dashboard.overview.note_history', { count: note.length }) }}</v-btn>
+          <v-btn variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="post_add" @click="dialog_note = true">{{ $t('product_admin.dashboard.info.add_note') }}</v-btn>
         </div>
-        <div class="b-product-info-refined__tags">
-          <span v-if="product.map" class="sd-modern-tag">
-            <flag v-if="product.map.country" :iso="product.map.country" :squared="false" class="me-1" />{{ product.map.title }}
-            <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong>{{ $t('b_product_dashboard.identity.map_tag') }}</strong><div>{{ MapHelper.GenerateFullAddressFromMapInfo(product.map) }}</div></v-tooltip>
-          </span>
-          <span v-for="tag in product.tags" :key="tag" class="sd-modern-tag">{{ tag }}</span>
-        </div>
-      </section>
+      </footer>
     </section>
 
-    <slot name="before-variants" />
-
     <section
-      class="sd-modern-widget b-product-info-refined__widget"
-      :class="{ 'b-product-info-refined__download': showDownloadPricing }"
+      v-if="part !== 'summary'"
+      :class="[part === 'pricing' ? 'b-product-info-refined__embedded' : 'sd-modern-widget b-product-info-refined__widget', { 'b-product-info-refined__download': showDownloadPricing }]"
     >
       <header class="sd-modern-header b-product-info-refined__header">
         <b-product-overview-title :icon="showDownloadPricing ? 'file-down' : product.product_variants?.length ? 'boxes' : 'tag'">
-          <h2 class="sd-modern-title-text">{{ $t(showDownloadPricing ? 'b_product_dashboard.identity.downloadable_pricing_title' : product.product_variants?.length ? 'b_product_dashboard.identity.variants_title' : 'b_product_dashboard.identity.pricing_title') }}</h2>
+          <h2 class="sd-modern-title-text">{{ $t(showDownloadPricing ? 'b_product_dashboard.identity.files_title' : product.product_variants?.length ? 'b_product_dashboard.identity.variants_title' : 'b_product_dashboard.identity.pricing_title') }}</h2>
           <p class="sd-modern-subtitle">
             {{ showDownloadPricing
-              ? $t('b_product_dashboard.identity.downloadable_pricing_subtitle')
+              ? $t('b_product_dashboard.identity.files_subtitle')
               : product.product_variants?.length
                 ? $t('b_product_dashboard.identity.variants_subtitle', { count: product.product_variants.length })
                 : $t('b_product_dashboard.identity.pricing_subtitle') }}
           </p>
         </b-product-overview-title>
         <v-btn
+          v-if="part !== 'pricing'"
           :to="{ name: IS_VENDOR_PANEL ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory' }"
           variant="text"
           color="primary"
@@ -146,62 +186,72 @@
         <b-product-variants-table modern :missed-variants="missed_variants" :product="product" :profit="add_by_dropShipping" :profit-function="profitCalculate" :shipping-cost="add_by_dropShipping && parent?.shipping ? parent.shipping[selected_shipping_country] : 0" :shop="shop" @select="(variant) => $router.push({ name: IS_VENDOR_PANEL ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory', query: { variant_id: variant.id } })" />
       </template>
       <template v-else-if="showDownloadPricing">
-        <div class="b-product-info-refined__download-body">
-          <div class="b-product-info-refined__download-pricing">
-            <h3>{{ $t('global.commons.customer_price') }}</h3>
-            <p class="b-product-info-refined__download-total">
-              <u-price :amount="priceProductByCurrency(shop, product, null, product.currency, null, product.valuation)" :currency="product.currency" />
-            </p>
-            <dl class="b-product-info-refined__download-costs">
+        <!-- ⬬⬬⬬⬬ Files · what a buyer downloads: totals, size by type and the largest files ⬬⬬⬬⬬ -->
+        <div v-if="downloadFiles?.count" class="b-product-info-refined__download-body">
+          <div class="b-product-info-refined__download-overview">
+            <dl class="b-product-info-refined__download-stats">
               <div>
-                <dt>{{ $t('b_product_dashboard.flow.overview.list_price') }}</dt>
-                <dd><u-price :amount="product.price" :currency="product.currency" /></dd>
+                <dt>{{ $t('b_product_dashboard.identity.files_stat_count') }}</dt>
+                <dd>{{ numeralFormat(downloadFiles.count, '0,0') }}</dd>
               </div>
               <div>
-                <dt>{{ $t('global.commons.commission') }}</dt>
-                <dd><u-price :amount="product.commission" :currency="product.currency" /></dd>
+                <dt>{{ $t('b_product_dashboard.identity.files_stat_size') }}</dt>
+                <dd><bdi>{{ downloadFiles.bytes !== null ? numeralFormat(downloadFiles.bytes, '0.[0] ib') : '—' }}</bdi></dd>
               </div>
               <div>
-                <dt>{{ $t('global.commons.Discount') }}</dt>
-                <dd>
-                  <bdi v-if="downloadDiscountRate" class="b-product-info-refined__download-caption">{{ numeralFormat(downloadDiscountRate, '0.[0]%') }}</bdi>
-                  <u-price :amount="product.discount ? -product.discount : product.discount" :currency="product.currency" />
-                </dd>
+                <dt>{{ $t('b_product_dashboard.identity.files_stat_downloads') }}</dt>
+                <dd>{{ numeralFormat(downloadFiles.downloads, '0,0') }}<small>{{ $t('b_product_dashboard.identity.files_all_time') }}</small></dd>
+              </div>
+              <div v-if="downloadFiles.samples">
+                <dt>{{ $t('b_product_dashboard.identity.files_stat_samples') }}</dt>
+                <dd>{{ numeralFormat(downloadFiles.samples, '0,0') }}</dd>
               </div>
             </dl>
-            <template v-if="product.discount && (product.dis_start || product.dis_end)">
-              <p class="b-product-info-refined__download-caption b-product-info-refined__discount-dates">
-                <span v-if="product.dis_start">{{ $t('global.commons.start_date') }} <bdi>{{ getLocalDateString(product.dis_start) }}</bdi></span>
-                <span v-if="product.dis_end">{{ $t('global.commons.end_date') }} <bdi>{{ getLocalDateString(product.dis_end) }}</bdi></span>
-              </p>
-              <u-time-progress-bar :created-time="product.created_at" :start-time="product.dis_start" :end-time="product.dis_end" modern small />
-            </template>
+
+            <h3>{{ $t(downloadFiles.bySize ? 'b_product_dashboard.identity.files_size_by_type' : 'b_product_dashboard.identity.files_count_by_type') }}</h3>
+            <!-- One whole split by type; the legend below repeats every value as text. -->
+            <div class="b-product-info-refined__download-bar" role="img" :aria-label="downloadPartsLabel">
+              <span v-for="part in downloadFiles.parts.filter((item) => item.value > 0)" :key="part.key" class="no-inv" :style="{ flexGrow: part.value, background: part.color }">
+                <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip">{{ downloadPartText(part) }}</v-tooltip>
+              </span>
+            </div>
+            <ul class="b-product-info-refined__download-formats" role="list">
+              <li v-for="part in downloadFiles.parts" :key="part.key">
+                <i class="no-inv" :style="{ background: part.color }" aria-hidden="true"></i>
+                <img v-if="part.extension !== null" :src="downloadFormatIcon(part.extension)" width="20" height="20" alt="" />
+                <v-icon v-else size="18" aria-hidden="true">more_horiz</v-icon>
+                <span class="b-product-info-refined__download-name">
+                  <bdi>{{ downloadPartName(part) }}</bdi>
+                  <small>{{ $t('b_product_dashboard.identity.downloadable_file_count', part.count) }}</small>
+                </span>
+                <bdi v-if="downloadFiles.bySize">{{ numeralFormat(part.bytes, '0.[0] ib') }}</bdi>
+                <strong>{{ numeralFormat(part.share, '0.[0]%') }}</strong>
+              </li>
+            </ul>
           </div>
 
           <div class="b-product-info-refined__download-files">
-            <div class="b-product-info-refined__download-file-heading">
-              <h3>{{ $t('b_product_dashboard.identity.files_included') }}</h3>
-              <span v-if="downloadFiles?.count" class="b-product-info-refined__download-caption">
-                {{ $t('b_product_dashboard.identity.downloadable_file_count', downloadFiles.count) }}
-                <template v-if="downloadFiles.bytes !== null">
-                  <span aria-hidden="true"> · </span><bdi>{{ numeralFormat(downloadFiles.bytes, '0.[0] ib') }}</bdi>
-                </template>
-              </span>
-            </div>
-            <ul v-if="downloadFiles?.count" class="b-product-info-refined__download-formats" role="list">
-              <li v-for="[extension, count] in downloadFiles.formats" :key="extension">
-                <img :src="downloadFormatIcon(extension)" width="20" height="20" alt="" />
-                <bdi v-if="extension">{{ extension }}</bdi>
-                <span v-else>{{ $t('product_file.modern.unknown_format') }}</span>
-                <strong>
-                  <span aria-hidden="true">{{ numeralFormat(count, '0,0') }}</span>
-                  <span class="b-product-info-refined__download-sr-only">{{ $t('b_product_dashboard.identity.downloadable_file_count', count) }}</span>
-                </strong>
+            <h3>{{ $t('b_product_dashboard.identity.files_largest') }}</h3>
+            <ol class="b-product-info-refined__download-list" role="list">
+              <li v-for="file in downloadFiles.largest" :key="file.key">
+                <img :src="downloadFormatIcon(file.extension)" width="22" height="22" alt="" />
+                <span class="b-product-info-refined__download-name">
+                  <bdi :title="file.name">{{ file.name || $t('product_file.modern.unknown_format') }}</bdi>
+                  <small>
+                    <bdi>{{ file.size !== null ? numeralFormat(file.size, '0.[0] ib') : '—' }}</bdi>
+                    <span aria-hidden="true"> · </span>{{ $t('b_product_dashboard.identity.files_downloads_count', file.downloads) }}
+                  </small>
+                </span>
+                <span v-if="file.sample" class="sd-modern-tag">{{ $t('b_product_dashboard.identity.files_sample') }}</span>
               </li>
-            </ul>
-            <p v-else class="b-product-info-refined__download-empty">{{ downloadFiles ? $t('b_product_dashboard.identity.no_downloadable_files') : '—' }}</p>
+            </ol>
+            <router-link :to="{ name: IS_VENDOR_PANEL ? 'Vendor_ProductInventoryPage' : 'BPageProductInventory' }" class="b-product-info-refined__download-more">
+              {{ downloadFiles.more ? $t('b_product_dashboard.identity.files_more', downloadFiles.more) : $t('product_flow.file_errors.manage_files') }}
+              <arrow-right :size="15" :stroke-width="1.8" class="flip-image-rtl" aria-hidden="true" />
+            </router-link>
           </div>
         </div>
+        <p v-else class="b-product-info-refined__download-body b-product-info-refined__download-empty">{{ downloadFiles ? $t('b_product_dashboard.identity.no_downloadable_files') : '—' }}</p>
 
         <footer class="b-product-info-refined__download-footer">
           <dl class="b-product-info-refined__download-identifiers">
@@ -915,7 +965,6 @@ import BProductTagsInput from "../../../product/tags/input/BProductTagsInput.vue
 import SFilesGroup from "../../../../ui/file/group/SFilesGroup.vue";
 
 import BProductBreadcrumbs from "../../../product/breadcrumbs/BProductBreadcrumbs.vue";
-import BProductLocationsSummary from "../../location/summary/BProductLocationsSummary.vue";
 import { ProductStatus } from "@selldone/core-js/enums/product/ProductStatus";
 import { ProductEmbedHelper } from "@selldone/core-js/helper/embed/ProductEmbedHelper";
 import UAvatarFolder from "@selldone/components-vue/ui/avatar/folder/UAvatarFolder.vue";
@@ -927,6 +976,10 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
 import { ArrowRight, Barcode, QrCode } from "@lucide/vue";
 import { FileHelper } from "@selldone/core-js/utils";
+
+// Validated categorical order (blue, orange, aqua, yellow) and a neutral fold for the remaining types.
+const FILE_TYPE_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600"];
+const FILE_TYPE_OTHER_COLOR = "#8f8f8f";
 
 export default {
   name: "BProductInfoAbstractView",
@@ -940,7 +993,6 @@ export default {
     UChipDiscount,
     UAvatarFolder,
     BProductBreadcrumbs,
-    BProductLocationsSummary,
     SFilesGroup,
     BProductTagsInput,
     BNoteDialog,
@@ -958,6 +1010,8 @@ export default {
   },
   props: {
     modern: Boolean,
+    // Modern overview split: "summary" (product summary card) or "pricing" (variants inside the inventory card).
+    part: { type: String, default: null },
     shop: {
       required: true,
       type: Object,
@@ -1036,31 +1090,76 @@ export default {
     showDownloadPricing() {
       return this.isFile && !this.product.product_variants?.length;
     },
-    downloadDiscountRate() {
+    // A product-level discount that has not ended, for the summary line; variants carry their own discounts.
+    discount() {
+      if (this.product.product_variants?.length) return null;
       const base = Number(this.product.price) + Number(this.product.commission ?? 0);
       const rate = Number(this.product.discount) / base;
-      return base > 0 && Number.isFinite(rate) && rate > 0 ? rate : 0;
+      if (!(base > 0 && Number.isFinite(rate) && rate > 0)) return null;
+      const now = Date.now();
+      if (this.product.dis_end && new Date(this.product.dis_end).getTime() <= now) return null;
+      const upcoming = !!this.product.dis_start && new Date(this.product.dis_start).getTime() > now;
+      return { rate, upcoming, date: upcoming ? this.product.dis_start : this.product.dis_end || null };
     },
+    // Completed files: totals, size (or count when a size is unknown) by type with four named types at most, and the largest files.
     downloadFiles() {
       if (!Array.isArray(this.product.files)) return null;
 
-      const formats = new Map<string, number>();
-      let count = 0;
-      let bytes: number | null = 0;
-      for (const file of this.product.files) {
-        if (!file || file.uploading) continue;
+      const files = this.product.files
+        .filter((file) => file && !file.uploading)
+        .map((file) => {
+          const name = typeof file.name === "string" ? file.name : "";
+          const dot = name.lastIndexOf(".");
+          return {
+            key: file.id ?? name,
+            name,
+            extension: dot > 0 ? name.slice(dot + 1).toUpperCase() : "",
+            size: Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : null,
+            downloads: Number(file.downloads) > 0 ? Number(file.downloads) : 0,
+            sample: !!file.sample,
+          };
+        });
+      const bytes = files.every((file) => file.size !== null)
+        ? files.reduce((sum, file) => sum + file.size, 0)
+        : null;
+      const bySize = bytes !== null && bytes > 0;
 
-        const name = typeof file.name === "string" ? file.name : "";
-        const dot = name.lastIndexOf(".");
-        const extension = dot > 0 ? name.slice(dot + 1).toUpperCase() : "";
-        formats.set(extension, (formats.get(extension) ?? 0) + 1);
-        count++;
-        bytes = bytes !== null && Number.isSafeInteger(file.size) && file.size >= 0
-          ? bytes + file.size
-          : null;
+      const groups = new Map<string, { extension: string; count: number; bytes: number }>();
+      for (const file of files) {
+        const group = groups.get(file.extension) ?? { extension: file.extension, count: 0, bytes: 0 };
+        group.count++;
+        group.bytes += file.size ?? 0;
+        groups.set(file.extension, group);
       }
+      const measure = (group) => (bySize ? group.bytes : group.count);
+      const sorted = [...groups.values()].sort((a, b) => measure(b) - measure(a) || b.count - a.count);
+      const total = bySize ? bytes : files.length;
+      const part = (group, color, extension = group.extension) => ({
+        key: extension ?? "other", extension, count: group.count, bytes: group.bytes,
+        value: measure(group), share: total ? measure(group) / total : 0, color,
+      });
+      // Four hues in fixed order; one leftover type keeps its name in the neutral color, more fold into "Other".
+      const parts = sorted.slice(0, FILE_TYPE_COLORS.length).map((group, index) => part(group, FILE_TYPE_COLORS[index]));
+      const rest = sorted.slice(FILE_TYPE_COLORS.length);
+      if (rest.length === 1) parts.push(part(rest[0], FILE_TYPE_OTHER_COLOR));
+      else if (rest.length)
+        parts.push(part(rest.reduce((sum, group) => ({ count: sum.count + group.count, bytes: sum.bytes + group.bytes }), { count: 0, bytes: 0 }), FILE_TYPE_OTHER_COLOR, null));
 
-      return { count, bytes, formats: [...formats].sort((a, b) => b[1] - a[1]) };
+      const largest = [...files].sort((a, b) => (b.size ?? -1) - (a.size ?? -1)).slice(0, 5);
+      return {
+        count: files.length,
+        bytes,
+        bySize,
+        downloads: files.reduce((sum, file) => sum + file.downloads, 0),
+        samples: files.filter((file) => file.sample).length,
+        parts,
+        largest,
+        more: files.length - largest.length,
+      };
+    },
+    downloadPartsLabel() {
+      const title = this.$t(this.downloadFiles?.bySize ? "b_product_dashboard.identity.files_size_by_type" : "b_product_dashboard.identity.files_count_by_type");
+      return `${title}: ${(this.downloadFiles?.parts || []).map((part) => this.downloadPartText(part)).join(", ")}`;
     },
     isService() {
       return this.product && this.product.type === ProductType.SERVICE.code;
@@ -1083,6 +1182,27 @@ export default {
     note() {
       return this.product.note;
     },
+    formFields() {
+      const count = (fields) => (Array.isArray(fields) ? fields.length : 0);
+      return { inputs: count(this.product.inputs), outputs: count(this.product.outputs) };
+    },
+    shippingArea() {
+      return this.product.shipping ? Object.keys(this.product.shipping) : [];
+    },
+    gallery() {
+      return (this.product.images || []).filter((image) => image?.path && image.path !== this.product.icon);
+    },
+    // Same range as the Ready to sell pricing row: variants with their own price.
+    price_range() {
+      let min = this.product.price;
+      let max = this.product.price;
+      this.product.product_variants?.forEach((variant) => {
+        if (!variant.pricing) return;
+        if (variant.price < min) min = variant.price;
+        if (variant.price > max) max = variant.price;
+      });
+      return { min, max };
+    },
 
     //-------------------------- External (Amazon, Airbnb) --------------------------
 
@@ -1099,6 +1219,16 @@ export default {
   methods: {
     downloadFormatIcon(extension: string) {
       return FileHelper.GetFileExtensionImage(extension.toLowerCase());
+    },
+    downloadPartName(part) {
+      if (part.extension === null) return this.$t("b_product_dashboard.identity.files_other");
+      return part.extension || this.$t("product_file.modern.unknown_format");
+    },
+    downloadPartText(part) {
+      const amount = this.downloadFiles?.bySize
+        ? this.numeralFormat(part.bytes, "0.[0] ib")
+        : this.$t("b_product_dashboard.identity.downloadable_file_count", part.count);
+      return `${this.downloadPartName(part)} · ${amount} · ${this.numeralFormat(part.share, "0.[0]%")}`;
     },
     showBarcode(barcode2d, link_mode) {
       this.barcode2d = barcode2d;
@@ -1234,31 +1364,179 @@ export default {
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
-    gap: 8px;
+    gap: 6px;
     flex-shrink: 0;
   }
 
-  &__links, &__metadata, &__included, &__reselling, &__tags {
+  // Product summary: identity on the start side, Ready to sell beside it, latest team note below.
+  &__hero.sd-modern-widget {
+    padding: 0;
+    overflow: hidden;
+    border-radius: 15px;
+    font-size: 14px;
+    line-height: 1.5;
+    container: product-summary / inline-size;
+  }
+  &__hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+  &__hero-grid--single { grid-template-columns: minmax(0, 1fr); }
+  &__hero-identity {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    gap: 20px;
+    align-content: start;
+    min-width: 0;
+    padding: 22px;
+  }
+  &__cover {
+    display: grid;
+    place-items: center;
+    width: 132px;
+    height: 132px;
+    border-radius: 14px;
+    background: var(--sd-modern-inset);
+    color: var(--sd-modern-muted);
+    img { width: 116px; height: 116px; object-fit: contain; }
+  }
+  &__thumbs {
+    display: flex;
+    gap: 4px;
+    margin-block-start: 6px;
+    img, a {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: 1px solid var(--sd-modern-border);
+      object-fit: cover;
+      background: rgb(var(--v-theme-surface));
+    }
+  }
+  &__thumbs-more {
+    display: grid;
+    place-items: center;
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  &__hero-details {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  &__links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px 16px;
+    justify-content: space-between;
+    gap: 4px 10px;
     min-width: 0;
     font-size: 12px;
     line-height: 19px;
   }
+  &__title {
+    margin: 0;
+    font-size: 20px;
+    line-height: 27px;
+    font-weight: 600;
+    letter-spacing: -.2px;
+    overflow-wrap: anywhere;
+  }
+  &__title-en {
+    display: -webkit-box;
+    margin: 3px 0 0;
+    overflow: hidden;
+    color: var(--sd-modern-muted);
+    font-size: 13px;
+    line-height: 20px;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  &__price {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    font-variant-numeric: tabular-nums;
+    strong { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 22px; line-height: 28px; font-weight: 600; }
+    > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+    :deep(.cur-name) { font-size: 12px !important; font-weight: 400; color: var(--sd-modern-muted); }
+  }
+  &__chips, &__tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    .sd-modern-tag { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow-wrap: anywhere; }
+  }
+  // Monospace capitals run small beside the UI font, so the code is one pixel larger on the same line height.
+  &__code { font-family: "SFMono-Regular", Consolas, monospace; font-size: 13px; font-weight: 500; line-height: 18px; cursor: copy; }
+  // v-copy adds the shared underline hint; its bottom padding would stretch the chip and raise the code.
+  &__code.animate-underline {
+    padding-bottom: 0;
+    &::before, &::after { bottom: -3px; }
+  }
+  &__tags-icon { color: var(--sd-modern-muted); }
 
-  &__metadata, &__included, &__locations { margin-block-start: 14px; }
-  &__locations {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 16px;
+  &__hero-ready {
     min-width: 0;
-    font-size: 12px;
-    line-height: 19px;
+    padding: 18px 22px 8px;
+    border-inline-start: 1px solid var(--sd-modern-border);
+    background: color-mix(in srgb, rgb(var(--v-theme-surface)) 98%, rgb(var(--v-theme-on-surface)));
   }
-  &__row-edit { margin-inline-start: auto; }
+  &__ready-row {
+    display: grid;
+    grid-template-columns: 17px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: start;
+    padding: 10px 0;
+    border-block-start: 1px solid var(--sd-modern-border);
+    font-size: 13px;
+    line-height: 20px;
+    > .v-icon, > img { margin-block-start: 1px; }
+  }
+  &__ready-label, &__muted { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  &__included { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 2px; }
+  &__included .v-avatar { border: 1px solid var(--sd-modern-border); }
+  &__reselling { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+
+  &__note-strip {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 22px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+  &__note {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
+  }
+  &__note-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  &__note-meta strong { color: rgb(var(--v-theme-on-surface)); font-weight: 600; }
+  &__note-body {
+    display: -webkit-box;
+    margin-block-start: 2px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    line-height: 20px;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  &__note-empty { flex: 1; margin: 6px 0 0; color: var(--sd-modern-muted); font-size: 13px; }
+  &__note-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; flex: none; }
+
   :deep(.b-product-info-refined__breadcrumb.s--breadcrumb-image) {
     flex: 0 1 auto;
     width: auto;
@@ -1268,7 +1546,7 @@ export default {
   :deep(.b-product-info-refined__breadcrumb > .v-breadcrumbs) {
     padding: 0;
     margin: 0;
-    min-height: 36px;
+    min-height: 32px;
     flex-wrap: wrap;
     font-size: 12px;
     line-height: 19px;
@@ -1279,10 +1557,10 @@ export default {
   :deep(.b-product-info-refined__breadcrumb > div > .v-btn) {
     width: auto !important;
     min-width: 0;
-    min-height: 44px;
+    min-height: 32px;
     height: auto;
     justify-content: flex-start;
-    padding: 7px 0;
+    padding: 6px 0;
     font-family: inherit;
     font-size: 12px;
     font-weight: 500;
@@ -1292,40 +1570,31 @@ export default {
   }
   :deep(.b-product-info-refined__breadcrumb .v-btn__content) { font: inherit; letter-spacing: inherit; }
   :deep(.b-product-info-refined__breadcrumb .v-icon) { font-size: 16px; width: 16px; height: 16px; }
-  &__identity { display: inline-flex; align-items: center; gap: 7px; }
-  &__identity img { flex-shrink: 0; }
-  &__reselling { margin-block-start: 18px; }
-  &__group { margin-block-start: 22px; }
-  &__group:first-of-type { padding-block-start: 18px; border-top: 1px solid var(--sd-modern-border); }
-  &__group-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-block-end: 12px; }
-  &__group-head h3 { margin: 0; font-size: 14px; line-height: 22px; font-weight: 500; }
-  &__note {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    text-align: start;
-    font: inherit;
-    font-size: 12px;
-    line-height: 19px;
-    width: 100%;
-    cursor: pointer;
+
+  // Variants & pricing inside the Inventory & variants card.
+  &__embedded {
+    min-width: 0;
+    margin-block-start: 22px;
+    .b-product-info-refined__header { margin-block-end: 10px; }
+    .sd-modern-title-text { font-size: 14px; font-weight: 600; line-height: 22px; }
   }
-  &__note > span { min-width: 0; }
-  &__note-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--sd-modern-muted); }
-  &__note-meta strong { color: rgb(var(--v-theme-on-surface)); font-weight: 500; }
-  &__note-body { display: block; margin-block: 4px; overflow-wrap: anywhere; }
-  &__tags { gap: 6px; }
-  &__tags .sd-modern-tag { max-width: 100%; overflow-wrap: anywhere; }
   &__pricing { font-size: 12px; }
   &__pricing :deep(td) { overflow-wrap: anywhere; }
 }
 
+@container product-summary (max-width: 820px) {
+  .b-product-info-refined__hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .b-product-info-refined__hero-ready { border-inline-start: 0; border-block-start: 1px solid var(--sd-modern-border); }
+}
+@container product-summary (max-width: 520px) {
+  .b-product-info-refined__hero-identity { grid-template-columns: minmax(0, 1fr); padding: 16px 12px; }
+  .b-product-info-refined__hero-ready { padding: 14px 12px 6px; }
+  .b-product-info-refined__note-strip { flex-wrap: wrap; padding: 12px; }
+  .b-product-info-refined__note-actions { width: 100%; justify-content: flex-start; }
+}
+
 .b-product-info-refined__download {
-  container: product-download-pricing / inline-size;
+  container: product-downloads / inline-size;
 
   .b-product-info-refined__header { align-items: center; }
 
@@ -1345,81 +1614,103 @@ export default {
     border-block: 1px solid var(--sd-modern-border);
   }
 
-  &-pricing, &-files {
+  &-overview, &-files {
     min-width: 0;
-    padding-block: 19px 16px;
+    padding-block: 16px;
 
-    h3 { margin: 0; font-size: var(--sd-modern-font-body); font-weight: 650; line-height: 1.4; }
+    h3 { margin: 0; font-size: var(--sd-modern-font-small); font-weight: 650; line-height: 18px; }
   }
 
-  &-pricing { padding-inline-end: 24px; }
-  &-files { padding-inline-start: 24px; border-inline-start: 1px solid var(--sd-modern-border); }
+  &-overview { padding-inline-end: 24px; }
+  &-files { display: flex; flex-direction: column; padding-inline-start: 24px; border-inline-start: 1px solid var(--sd-modern-border); }
 
-  &-total {
-    margin: 4px 0 11px;
-    font-size: 36px;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
+  // Totals: small label over a medium tabular figure.
+  &-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 28px;
+    margin: 0 0 18px;
 
-    :deep(.u--price) { font-weight: 650; letter-spacing: -.025em; }
-    :deep(.cur-name) { color: var(--sd-modern-muted); font-size: 14px !important; font-weight: 400; letter-spacing: normal; }
-  }
-
-  &-costs, &-identifiers {
-    margin: 0;
-
-    dt { color: var(--sd-modern-muted); }
-    dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-  }
-
-  &-costs {
-    > div {
+    dt { color: var(--sd-modern-muted); font-size: 12px; line-height: 16px; }
+    dd {
       display: flex;
       align-items: baseline;
-      justify-content: space-between;
-      gap: 4px 12px;
-      padding-block: 8px;
-      border-block-end: 1px solid var(--sd-modern-border);
+      gap: 6px;
+      margin: 2px 0 0;
+      font-size: 20px;
+      font-weight: 650;
+      line-height: 26px;
+      font-variant-numeric: tabular-nums;
+      small { color: var(--sd-modern-muted); font-size: 11px; font-weight: 400; }
     }
-
-    > div:last-child { border-block-end: 0; }
-    dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 3px 8px; }
-    :deep(.u--price) { text-align: end; font-variant-numeric: tabular-nums; }
-    :deep(.cur-name) { color: var(--sd-modern-muted); font-size: 12px !important; font-weight: 400; }
   }
 
-  &-caption {
-    color: var(--sd-modern-muted);
-    font-size: 12px;
-    line-height: 1.45;
-    font-variant-numeric: tabular-nums;
+  // Thin segmented bar: proportional parts with a 2px surface gap and rounded ends.
+  &-bar {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    margin-block: 8px 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--sd-modern-inset);
+
+    > span { flex: 0 1 0; min-width: 3px; }
   }
 
-  &-file-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 10px; }
+  &-name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
 
-  &-formats {
-    margin: 9px 0 0;
+    bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    small { color: var(--sd-modern-muted); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; }
+  }
+
+  &-formats, &-list {
+    margin: 0;
     padding: 0;
     list-style: none;
 
     li {
       display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      min-height: 34px;
       align-items: center;
       gap: 10px;
+      min-height: 40px;
       padding-block: 5px;
       border-block-end: 1px solid var(--sd-modern-border);
-      overflow-wrap: anywhere;
+      font-size: var(--sd-modern-font-small);
+      line-height: 18px;
     }
-
     li:last-child { border-block-end: 0; }
     img { object-fit: contain; }
-    strong { font-size: var(--sd-modern-font-small); font-weight: 600; font-variant-numeric: tabular-nums; }
   }
 
-  &-empty { margin: 12px 0 0; color: var(--sd-modern-muted); }
+  &-formats li {
+    grid-template-columns: 8px 20px minmax(0, 1fr) auto 44px;
+    > i { width: 8px; height: 8px; border-radius: 2px; }
+    > bdi { color: var(--sd-modern-muted); font-variant-numeric: tabular-nums; }
+    > strong { font-weight: 600; text-align: end; font-variant-numeric: tabular-nums; }
+  }
+
+  &-list { margin-block-start: 6px; }
+  &-list li { grid-template-columns: 22px minmax(0, 1fr) auto; }
+
+  &-more {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: 6px;
+    margin-block-start: auto;
+    padding-block: 10px 0;
+    color: rgb(var(--v-theme-primary));
+    font-size: var(--sd-modern-font-small);
+    font-weight: 500;
+    text-decoration: none;
+    &:hover, &:focus-visible { text-decoration: underline; }
+  }
+
+  &-empty { margin: 0; padding-block: 16px; color: var(--sd-modern-muted); }
   &-sr-only {
     position: absolute;
     width: 1px;
@@ -1433,31 +1724,25 @@ export default {
   &-footer { justify-content: space-between; gap: 8px 16px; padding-block-start: 12px; }
   &-identifiers { min-width: 0; gap: 4px 22px; font-size: 12px; }
   &-identifiers > div { min-width: 0; gap: 4px 8px; }
-  &-identifiers dt { font-weight: 600; }
+  &-identifiers { margin: 0; }
+  &-identifiers dt { color: var(--sd-modern-muted); font-weight: 600; }
+  &-identifiers dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
   &-identifiers button { color: inherit; text-align: start; }
 }
 
 @media (max-width: 799px), (pointer: coarse) {
-  .b-product-info-refined__download-identifiers button { min-height: 44px; }
+  .b-product-info-refined__download-identifiers button, .b-product-info-refined__download-more { min-height: 44px; }
 }
 
-.b-product-info-refined__discount-dates {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 2px 0 0;
-}
-
-@container product-download-pricing (max-width: 520px) {
+@container product-downloads (max-width: 520px) {
   .b-product-info-refined__download .b-product-info-refined__header .sd-modern-title { flex-basis: 210px; }
   .b-product-info-refined__download-body { grid-template-columns: minmax(0, 1fr); }
-  .b-product-info-refined__download-pricing { padding-inline-end: 0; }
+  .b-product-info-refined__download-overview { padding-inline-end: 0; }
   .b-product-info-refined__download-files {
     padding-inline-start: 0;
     border-inline-start: 0;
     border-block-start: 1px solid var(--sd-modern-border);
   }
-  .b-product-info-refined__download-total { font-size: 32px; }
 }
 
 @media (max-width: 850px) {
@@ -1474,7 +1759,6 @@ export default {
   .b-product-info-refined {
     &__widget.sd-modern-widget { padding: 16px 12px; border-radius: 12px; }
     .sd-modern-title { flex-basis: 144px; }
-    &__metadata { align-items: flex-start; }
   }
 }
 </style>

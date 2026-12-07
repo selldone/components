@@ -484,27 +484,26 @@
                   :blue="gateway.cod"
                   :pos="GetUserSelectedCurrencyName(gateway.currency, true)"
                   :disabled="gateway.limit > 0 && gateway.limit > final_payment"
+                  :aria-disabled="gateway.limit > 0 && gateway.limit > final_payment"
+                :aria-expanded="gateway.cod && cod_deposit?.amount > 0
+                  ? selected_cod_gateway === gateway.code
+                  : undefined"
+                  :tabindex="gateway.limit > 0 && gateway.limit > final_payment ? -1 : 0"
                   class="ma-auto pointer-pointer"
+                  role="button"
                   small
-                  @click="
-                    () => {
-                      $emit('select-gateway', {
-                        gateway: gateway.code,
-                        amount_check: final_payment, // Must check by server! For validate price calculated in client side! important!
-                        gift_cards: getGiftCardsList(),
-                        params: null,
-                      });
-                      busy = true;
-                      selected_gateway = gateway.code;
-                    }
-                  "
+                  @click="selectGateway(gateway)"
+                  @keydown.enter.prevent="selectGateway(gateway)"
+                  @keydown.space.prevent="selectGateway(gateway)"
                 >
                   <p class="font-weight-black m-0 pb-1 single-line">
                     {{
                       gateway.dir
                         ? $t("global.actions.dir_payment")
                         : gateway.cod
-                          ? $t("global.actions.cod_payment")
+                          ? $t(cod_deposit?.amount > 0
+                              ? "global.payment_form.cod_advance.title"
+                              : "global.actions.cod_payment")
                           : $t("global.actions.online_payment")
                     }}
                   </p>
@@ -529,6 +528,76 @@
                 </u-payment-button>
               </v-col>
             </v-row>
+
+            <section
+              v-if="selected_cod_gateway && deposit_gateways.length"
+              ref="codAdvance"
+              :aria-label="$t('global.payment_form.cod_advance.title')"
+              tabindex="-1"
+              class="cod-advance border rounded-lg pa-4 mt-4 text-start"
+            >
+              <dl class="cod-advance-breakdown">
+                <div class="cod-advance-breakdown__part cod-advance-breakdown__part--online">
+                  <dt>
+                    <v-icon icon="credit_card" size="18" aria-hidden="true" />
+                    {{ $t("global.payment_form.cod_advance.online_now") }}
+                  </dt>
+                  <dd><u-price :amount="cod_deposit.amount" :currency="currency.code" /></dd>
+                </div>
+                <div class="cod-advance-breakdown__part">
+                  <dt>
+                    <v-icon icon="local_shipping" size="18" aria-hidden="true" />
+                    {{ $t("global.payment_form.cod_advance.at_delivery") }}
+                  </dt>
+                  <dd><u-price :amount="cod_deposit.remaining" :currency="currency.code" /></dd>
+                </div>
+              </dl>
+              <p class="cod-advance-note">
+                {{ $t("global.payment_form.cod_advance.confirmation") }}
+              </p>
+              <p v-if="selected_gift_cards.length" class="small mb-3" role="status">
+                {{ $t("global.payment_form.cod_advance.gift_cards") }}
+              </p>
+              <v-select
+                v-model="selected_deposit_gateway"
+                :items="deposit_gateways"
+                :label="$t('global.payment_form.cod_advance.provider')"
+                :disabled="!!selected_gift_cards.length"
+                item-title="name"
+                item-value="code"
+                variant="outlined"
+                density="comfortable"
+                hide-details
+              >
+                <template #selection="{ item }">
+                  <span class="cod-advance-provider">
+                    <img v-if="item.icon" :src="getShopImagePath(item.icon)" alt="" />
+                    {{ item.name }}
+                  </span>
+                </template>
+                <template #item="{ item, props: optionProps }">
+                  <v-list-item v-bind="optionProps" class="text-start" role="option">
+                    <template #title>
+                      <span class="cod-advance-provider">
+                        <img v-if="item.icon" :src="getShopImagePath(item.icon)" alt="" />
+                        {{ item.name }}
+                      </span>
+                    </template>
+                  </v-list-item>
+                </template>
+              </v-select>
+              <v-btn
+                :disabled="!can_pay_deposit"
+                color="primary"
+                class="mt-3"
+                block
+                size="large"
+                @click="payDeposit"
+              >
+                {{ $t("global.actions.pay_now") }}
+                <u-price :amount="cod_deposit.amount" :currency="currency.code" class="ms-2" />
+              </v-btn>
+            </section>
 
             <div v-if="!gateways || !gateways.length">
               <img
@@ -897,6 +966,8 @@ export default {
     busy: false,
 
     selected_gateway: false,
+    selected_cod_gateway: null,
+    selected_deposit_gateway: null,
 
     //-------------- Gift Cards ---------------
     selected_gift_cards: [],
@@ -949,8 +1020,32 @@ export default {
 
     gateways() {
       return this.eligible_gateways_by_currency.filter((gateway) => {
-        return !gateway.code.startsWith("paypal_"); // Don't show PayPal (Braintree) gateways in selection list of gateways!
+        // PayPal (Braintree) uses its own payment form.
+        if (gateway.code.startsWith("paypal_")) return false;
+        if (!gateway.cod || !this.cod_deposit) return true;
+
+        return this.cod_deposit.available && this.cod_deposit.currency === this.currency.code &&
+          (this.cod_deposit.amount === 0 || this.deposit_gateways.length > 0);
       });
+    },
+
+    cod_deposit() {
+      return this.acceptCOD ? this.bill?.cod_deposit : null;
+    },
+
+    deposit_gateways() {
+      if (!this.cod_deposit?.available || this.cod_deposit.currency !== this.currency.code ||
+          this.cod_deposit.amount <= 0) return [];
+
+      return this.eligible_gateways_by_currency.filter((gateway) =>
+        this.cod_deposit.gateways.includes(gateway.code),
+      );
+    },
+
+    can_pay_deposit() {
+      return !this.selected_gift_cards.length &&
+        this.deposit_gateways.some((gateway) => gateway.code === this.selected_deposit_gateway) &&
+        this.gateways.some((gateway) => gateway.cod && gateway.code === this.selected_cod_gateway);
     },
 
     isStripe() {
@@ -1019,6 +1114,8 @@ export default {
       this.fetchGiftCards();
     },
     currency() {
+      this.selected_cod_gateway = null;
+      this.selected_deposit_gateway = null;
       this.fetchGiftCards();
     },
   },
@@ -1043,6 +1140,45 @@ export default {
   },
 
   methods: {
+    selectGateway(gateway) {
+      if (this.busy || (gateway.limit > 0 && gateway.limit > this.final_payment)) return;
+
+      if (gateway.cod && this.cod_deposit?.amount > 0) {
+        this.selected_cod_gateway = gateway.code;
+        if (this.deposit_gateways.length === 1) {
+          this.selected_deposit_gateway = this.deposit_gateways[0].code;
+        }
+        this.$nextTick(() => {
+          const section = this.$refs.codAdvance;
+          if (section instanceof HTMLElement) section.focus();
+        });
+        return;
+      }
+
+      this.submitGateway(gateway.code);
+    },
+
+    payDeposit() {
+      if (this.busy || !this.can_pay_deposit) return;
+
+      this.submitGateway(this.selected_cod_gateway, {
+        deposit_gateway_code: this.selected_deposit_gateway,
+        deposit_amount_check: this.cod_deposit.amount,
+      });
+    },
+
+    submitGateway(gateway, params = null) {
+      this.$emit("select-gateway", {
+        gateway,
+        // The server verifies the order total alongside the advance the buyer reviewed.
+        amount_check: this.final_payment,
+        gift_cards: this.getGiftCardsList(),
+        params,
+      });
+      this.busy = true;
+      this.selected_gateway = gateway;
+    },
+
     /**
      * ――――――――――――――――――――― Stripe > Load JS ――――――――――――――――――――
      */
@@ -1448,6 +1584,80 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.cod-advance {
+  container-type: inline-size;
+}
+
+.cod-advance-breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+  border-radius: 10px;
+
+  &__part {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-inline-size: 0;
+    padding: 12px;
+  }
+
+  &__part--online {
+    background: rgba(var(--v-theme-primary), 0.08);
+  }
+
+  &__part + &__part {
+    border-inline-start: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+  }
+
+  dt {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  dd {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+}
+
+.cod-advance-note {
+  margin: 9px 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cod-advance-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  img {
+    inline-size: 20px;
+    block-size: 20px;
+    flex-shrink: 0;
+    object-fit: contain;
+  }
+}
+
+@container (max-width: 290px) {
+  .cod-advance-breakdown {
+    grid-template-columns: minmax(0, 1fr);
+
+    &__part + &__part {
+      border-inline-start: 0;
+      border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+    }
+  }
+}
+
 .text-value {
   font-size: 2rem;
 }

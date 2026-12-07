@@ -12,107 +12,72 @@
   - Tread carefully, for you're treading on dreams.
   -->
 
-<template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <div v-if="modelValue" class="position-relative">
-    <v-chip
-      v-if="modelValue.name || modelValue.icon"
-      size="x-small"
-      color="#aaa"
-      class="position-absolute px-1 pen"
-      style="right: 12px; top: -6px; z-index: 1"
-      label
-      variant="flat"
-      density="compact"
-      >{{ $t("global.commons.override") }}
-    </v-chip>
-    <v-list-item slim>
-      <template v-slot:prepend>
-        <div style="max-width: 24px; width: 24px">
-          <v-icon v-if="modelValue.icon" color="#111"
-            >{{ modelValue.icon }}
-          </v-icon>
-          <v-icon v-else color="#111">{{ product_variant_obj.icon }}</v-icon>
-        </div>
-      </template>
-      <v-row align="center" no-gutters>
-        <v-col>
-          <v-text-field
-            v-model="modelValue.name"
-            :placeholder="$t(product_variant_obj.name)"
-            :prefix="`${getName(product_variant_obj.code)}: `"
-            flat
-            hide-details
-            persistent-placeholder
-            variant="solo"
-            density="compact"
-          ></v-text-field>
-        </v-col>
-        <v-col>
-          <v-text-field
-            v-model="modelValue.icon"
-            :placeholder="product_variant_obj.icon"
-            flat
-            hide-details
-            persistent-placeholder
-            :prefix="`${$t('global.commons.icon')}: `"
-            variant="solo"
-            density="compact"
-          >
-          </v-text-field>
-        </v-col>
-        <v-icon class="attr--handle" style="min-width: 48px; cursor: move"
-          >drag_indicator
-        </v-icon>
-      </v-row>
-    </v-list-item>
-    <div class="px-2">
-      <v-combobox
-        v-model="modelValue.values"
-        variant="solo"
-        density="comfortable"
-        :label="$t('global.commons.values')"
-        :placeholder="$t('property_set_variant_row.inputs.values.placeholder') "
-        multiple
-        chips
-        closable-chips
-        clearable
-        :messages="$t('property_set_variant_row.inputs.values.messages') "
-      >
-        <template v-slot:chip="{ props, index }">
-          <v-chip v-bind="props" @click="openEditDialog(index)"> </v-chip>
-        </template>
-      </v-combobox>
+<!--
+  One variant of a custom property set in the Variant names section: its name and icon over
+  the store's. Empty name or icon keeps the store's.
+-->
+<template>
+  <li v-if="store" class="b-property-set-row" :data-code="modelValue.code">
+    <span class="b-property-set-row__tile" aria-hidden="true">
+      <v-icon size="22">{{ icon_shown }}</v-icon>
+      <span
+        v-if="changed"
+        class="b-property-set-row__dot"
+        :title="t('changed')"
+      ></span>
+    </span>
 
-      <!-- Edit Dialog -->
-      <v-dialog v-model="editDialog" max-width="640">
-        <v-card class="text-start">
-          <v-card-title>Edit Value</v-card-title>
-          <v-card-text>
-            <v-text-field
-              v-model="editedValue"
-              label="Edit text"
-              placeholder="Enter new value"
-              variant="outlined"
-              autofocus
-            ></v-text-field>
-          </v-card-text>
-          <v-card-actions>
-            <v-spacer></v-spacer>
-            <v-btn color="secondary" @click="cancelEdit" prepend-icon="close">{{
-              $t("global.actions.cancel")
-            }}</v-btn>
-            <v-btn
-              color="#000"
-              @click="saveEdit"
-              prepend-icon="check"
-              variant="flat"
-              >{{ $t("global.actions.set") }}
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-dialog>
-    </div>
-  </div>
+    <v-text-field
+      class="b-property-set-row__name"
+      :model-value="modelValue.name"
+      :label="store.name"
+      :placeholder="t('name_placeholder', { name: store.name })"
+      :aria-label="t('name_aria', { name: store.name })"
+      :disabled="disabled"
+      maxlength="64"
+      density="compact"
+      variant="outlined"
+      hide-details
+      persistent-placeholder
+      @update:model-value="update({ name: $event ?? '' })"
+    ></v-text-field>
+
+    <v-text-field
+      class="b-property-set-row__icon"
+      :model-value="modelValue.icon"
+      :label="t('icon')"
+      :placeholder="t('icon_placeholder', { icon: store.icon })"
+      :aria-label="t('icon_aria', { name: store.name })"
+      :disabled="disabled"
+      dir="ltr"
+      maxlength="64"
+      density="compact"
+      variant="outlined"
+      hide-details
+      persistent-placeholder
+      @update:model-value="update({ icon: $event ?? '' })"
+    ></v-text-field>
+
+    <v-btn
+      class="b-property-set-row__reset"
+      :aria-label="t('reset_aria', { name: store.name })"
+      :disabled="disabled || (!modelValue.name && !modelValue.icon)"
+      density="comfortable"
+      icon
+      size="small"
+      variant="text"
+      @click="update({ name: '', icon: '' })"
+    >
+      <v-icon size="20">restart_alt</v-icon>
+      <v-tooltip
+        activator="parent"
+        location="top"
+        :open-on-focus="true"
+        content-class="sd-modern-tooltip text-start"
+        >{{ t("reset") }}</v-tooltip
+      >
+    </v-btn>
+  </li>
 </template>
 
 <script lang="ts">
@@ -120,60 +85,102 @@ import { ProductVariants } from "@selldone/core-js/enums/product/ProductVariants
 
 export default {
   name: "BPropertySetVariantRow",
-  mixins: [],
-
-  components: {},
   emits: ["update:modelValue"],
   props: {
+    // { code, name, icon, values }; empty name/icon keep the store's.
     modelValue: {
       required: true,
       type: Object,
     },
-  },
-  data() {
-    return {
-      editDialog: false, // Controls the dialog visibility
-      editedValue: "", // Holds the value being edited
-      editingIndex: null, // Index of the value being edited
-    };
+    disabled: Boolean,
   },
 
   computed: {
-    product_variant_obj() {
-      return ProductVariants[this.modelValue.code];
+    // Store-wide name and icon (Settings › Theme › Custom variants already applied).
+    store() {
+      const variant = ProductVariants[this.modelValue?.code];
+      return variant
+        ? { name: this.$t(variant.name), icon: variant.icon }
+        : null;
+    },
+    name() {
+      return (this.modelValue.name || "").trim();
+    },
+    icon() {
+      return (this.modelValue.icon || "").trim();
+    },
+    icon_shown() {
+      return this.icon || this.store.icon;
+    },
+    changed() {
+      return (
+        (!!this.name && this.name !== this.store.name) ||
+        (!!this.icon && this.icon !== this.store.icon)
+      );
     },
   },
 
-  watch: {},
-  created() {},
   methods: {
-    openEditDialog(index) {
-      // Open the dialog with the selected value
-      this.editingIndex = index;
-      this.editedValue = this.modelValue.values[index];
-      this.editDialog = true;
+    t(key, ...args) {
+      return this.$t(`property_set_add.editor.row.${key}`, ...args);
     },
-    saveEdit() {
-      // Save the edited value and close the dialog
-      if (this.editingIndex !== null) {
-        this.modelValue.values.splice(this.editingIndex, 1, this.editedValue);
-      }
-      this.editDialog = false;
-      this.resetEdit();
-    },
-    cancelEdit() {
-      // Close the dialog without saving changes
-      this.editDialog = false;
-      this.resetEdit();
-    },
-
-    resetEdit() {
-      // Reset edit dialog fields
-      this.editedValue = "";
-      this.editingIndex = null;
+    update(patch) {
+      this.$emit("update:modelValue", { ...this.modelValue, ...patch });
     },
   },
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style lang="scss" scoped>
+.b-property-set-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1.2fr) minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  background: rgb(var(--v-theme-surface));
+
+  & + & {
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+
+  &__tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--sd-modern-inset);
+  }
+
+  &__dot {
+    position: absolute;
+    top: -3px;
+    inset-inline-end: -3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgb(var(--v-theme-primary));
+    box-shadow: 0 0 0 2px rgb(var(--v-theme-surface));
+  }
+}
+
+// Phone: icon tile beside the name, the icon field under the name, reset at the end.
+@media (max-width: 599px) {
+  .b-property-set-row {
+    grid-template-columns: 40px minmax(0, 1fr) 36px;
+    padding: 12px;
+
+    &__icon {
+      grid-column: 2;
+      grid-row: 2;
+    }
+
+    &__reset {
+      grid-column: 3;
+      grid-row: 1;
+    }
+  }
+}
+</style>
