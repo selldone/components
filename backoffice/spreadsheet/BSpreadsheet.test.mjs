@@ -181,21 +181,32 @@ test("Show all columns reveals extra cells without changing page size or the imp
   assert.ok(hasClass(f.cells(0)[5], "no-display"));
 });
 
-test("invalid parent values remain readable and become valid after editing to an existing name or title", async (t) => {
-  const f = await fixture(t, { count: 2 });
+test("modern parents outside the file get a quiet note, not an error; the note clears after editing to a name or title", async (t) => {
+  for (const language of ["en", "fa"]) {
+    const f = await fixture(t, { count: 2, language });
+    f.props.items[1][4] = "missing-parent"; await settle();
+    let cell = f.cells(1)[4];
+    assert.ok(!cell.props["aria-invalid"]); assert.ok(!hasClass(cell, "not-valid"));
+    assert.ok(text(cell).includes("missing-parent"));
+    assert.ok(text(cell).includes(packs[language].parent_outside_file)); assert.ok(!text(cell).includes(packs[language].invalid_value));
+    assert.ok(descendants(cell).some((node) => hasClass(node, "b-spreadsheet__note")));
+    await f.invoke(cell, "onClick");
+    await f.invoke(f.nodes("v-text-field")[0], "onUpdate:modelValue", "category-1");
+    cell = f.cells(1)[4]; assert.ok(!descendants(cell).some((node) => hasClass(node, "b-spreadsheet__note")));
+    await f.invoke(f.nodes("v-text-field")[0], "onUpdate:modelValue", "Title 1");
+    assert.equal(f.state.validate(1, 4, "Title 1"), true);
+    assert.ok(!descendants(f.cells(1)[4]).some((node) => hasClass(node, "b-spreadsheet__note")));
+    assert.equal(f.props.items[1][4], "Title 1");
+  }
+});
+
+test("legacy parents outside the file stay marked invalid", async (t) => {
+  const f = await fixture(t, { count: 2, modern: false });
   f.props.items[1][4] = "missing-parent"; await settle();
-  let cell = f.cells(1)[4];
-  assert.equal(cell.props["aria-invalid"], "true");
-  assert.ok(text(cell).includes("missing-parent"));
-  assert.ok(text(cell).includes(packs.en.invalid_value));
-  assert.ok(descendants(cell).some((node) => hasClass(node, "b-spreadsheet__invalid")));
-  await f.invoke(cell, "onClick");
-  await f.invoke(f.nodes("v-text-field")[0], "onUpdate:modelValue", "category-1");
-  cell = f.cells(1)[4]; assert.ok(!cell.props["aria-invalid"]);
-  assert.ok(!descendants(cell).some((node) => hasClass(node, "b-spreadsheet__invalid")));
-  await f.invoke(f.nodes("v-text-field")[0], "onUpdate:modelValue", "Title 1");
+  const cell = f.nodes("tbody")[0].children.filter((node) => node.type === "tr")[1].children.filter((node) => node.type === "td")[4];
+  assert.ok(hasClass(cell, "not-valid")); assert.equal(f.state.validate(1, 4, "missing-parent"), false);
+  assert.ok(!descendants(cell).some((node) => hasClass(node, "b-spreadsheet__note")));
   assert.equal(f.state.validate(1, 4, "Title 1"), true);
-  assert.equal(f.props.items[1][4], "Title 1");
 });
 
 test("typed editor controls preserve their models and native options in modern and legacy modes", async (t) => {

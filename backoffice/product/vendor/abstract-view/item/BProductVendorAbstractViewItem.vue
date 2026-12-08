@@ -53,7 +53,7 @@
           color="primary"
           class="sd-modern-button sd-modern-button--small"
           append-icon="north_east"
-        >{{ $t('b_product_dashboard.identity.vendor_open') }}</v-btn>
+        >{{ $t('b_product_dashboard.identity.vendor_open') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.vendor_open.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.vendor_open.body') }}</p></v-tooltip></v-btn>
       </div>
     </v-expand-transition>
   </div>

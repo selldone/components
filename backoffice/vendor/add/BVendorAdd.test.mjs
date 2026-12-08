@@ -42,7 +42,7 @@ const payload = state => ({
   country: state.country, state: state.state, business: state.business, business_name: state.business_name, tax_id: state.tax_id, augment: state.augment,
 });
 
-function fixture({ vendor = record(), vendorPanel = false, routeVendor = vendorPanel ? 17 : null, resourceSlots = {} } = {}) {
+function fixture({ vendor = record(), vendorPanel = false, routeVendor = vendorPanel ? 17 : null, resourceSlots = {}, initialSection, linkedSection, dialogMode = true } = {}) {
   const requests = [], sdkRequests = [], events = [], notices = [], confirmations = [], calls = [];
   const leaf = name => Vue.defineComponent({
     name, inheritAttrs: false,
@@ -109,7 +109,7 @@ function fixture({ vendor = record(), vendorPanel = false, routeVendor = vendorP
   const shop = { id: 7, title: "Fixture marketplace", icon: "shop.svg", marketplace: { shipping: true, documents: [{ type: "License", title: "Fixture requirement" }] } };
   const route = { params: { vendor_id: routeVendor }, matched: [{ meta: vendorPanel ? { vendor: true } : {} }] };
   const state = {
-    ...component.data(), shop, vendor, dialogMode: true, $route: route, $: { uid: 7 }, $slots: resourceSlots,
+    ...component.data(), shop, vendor, dialogMode, initialSection, linkedSection, $route: route, $: { uid: 7 }, $slots: resourceSlots,
     $refs: { form: { validate: async () => ({ valid: true, errors: [] }) } },
     $t: key => key, $emit: (...args) => events.push(args),
     resetToDefault() { Object.assign(this, component.data()); },
@@ -124,9 +124,9 @@ function fixture({ vendor = record(), vendorPanel = false, routeVendor = vendorP
     vm.runInNewContext(transpile(template.code), { exports: rendered, require: () => Vue });
     const data = Object.fromEntries(Object.keys(component.data()).map(key => [key, state[key]]));
     const renderedComponent = { ...component, render: rendered.render, watch: {}, created() { renderedState = this; }, data: () => ({ ...data }) };
-    const app = Vue.createSSRApp({ render: () => Vue.h(renderedComponent, { shop: state.shop, vendor: state.vendor, dialogMode: state.dialogMode }, resourceSlots) });
+    const app = Vue.createSSRApp({ render: () => Vue.h(renderedComponent, { shop: state.shop, vendor: state.vendor, dialogMode: state.dialogMode, linkedSection: state.linkedSection }, resourceSlots) });
     Object.assign(app.config.globalProperties, helpers, { $t: key => key, $route: state.$route, window, GlobalRules: { required: () => value => !!value, email: () => () => true } });
-    for (const name of ["v-card", "v-card-title", "v-card-text", "v-card-actions", "v-avatar", "v-img", "v-icon", "v-btn", "v-tooltip", "v-form", "v-window", "v-window-item", "v-btn-toggle", "v-text-field", "v-textarea", "v-dialog", "flag", "i18n-t"]) app.component(name, leaf(name));
+    for (const name of ["v-card", "v-card-title", "v-card-text", "v-card-actions", "v-avatar", "v-img", "v-icon", "v-btn", "v-tooltip", "v-form", "v-window", "v-window-item", "v-btn-toggle", "v-text-field", "v-textarea", "v-dialog", "flag", "i18n-t", "router-link"]) app.component(name, leaf(name));
     app.directive("copy", {});
     return renderToString(app);
   }
@@ -181,6 +181,48 @@ test("opening a below-fold resource announces its heading without losing the ven
   assert.equal(state.name, "Unsaved vendor draft");
   assert.deepEqual(actions, [["focus", { preventScroll: true }], ["scroll", { block: "start", behavior: "instant" }]]);
   assert.deepEqual(requests, []);
+});
+
+test("linked settings sit below the main sections and preserve the form draft when leaving", async () => {
+  const linkedSection = { value: "extra", icon: "settings", label: "Extra settings", subtitle: "Fixture subtitle", to: { name: "FixtureSettings" }, active: false };
+  const resourceSlots = { extra: () => Vue.h("section", { id: "fixture-settings" }) };
+  const { state, render, calls, events } = fixture({ vendorPanel: true, linkedSection, resourceSlots, dialogMode: false });
+  state.name = "Unsaved fixture";
+
+  const document = new JSDOM(await render()).window.document;
+  const rail = document.querySelector(".b-vendor-editor__nav");
+  const group = rail.querySelector(".b-vendor-editor__resource-nav");
+  assert.equal(group.previousElementSibling, rail.querySelector("button:last-of-type"));
+  assert.match(group.textContent, /Extra settings/);
+  assert.deepEqual(calls.find(call => call.name === "router-link").attrs.to, linkedSection.to);
+  assert.equal(document.querySelector("#fixture-settings"), null);
+  assert.ok(document.querySelector(".b-vendor-editor__footer .sd-modern-button"));
+  assert.equal(document.querySelector(".b-vendor-editor__save-scope"), null);
+
+  state.linkedSection = { ...linkedSection, active: true };
+  const selected = new JSDOM(await render()).window.document;
+  assert.equal(selected.querySelector(".b-vendor-editor__heading h2").textContent, linkedSection.label);
+  assert.equal(selected.querySelector(".b-vendor-editor__heading p").textContent, linkedSection.subtitle);
+  assert.ok(selected.querySelector(".b-vendor-editor__resource #fixture-settings"));
+  assert.equal(selected.querySelector(".b-vendor-editor__nav button[aria-current]"), null);
+  assert.equal(selected.querySelector("form").style.display, "none");
+  assert.equal(selected.querySelector(".b-vendor-editor__footer"), null);
+
+  state.selectSection("contact");
+  assert.deepEqual(events, [["leave-linked-section"]]);
+  state.linkedSection = linkedSection;
+  assert.equal(state.tab, "contact");
+  assert.equal(state.name, "Unsaved fixture");
+  assert.doesNotMatch(await render(), /fixture-settings/);
+});
+
+test("the vendors list can open the editor at a supplied related resource, never at a missing or unknown one", () => {
+  const resourceSlots = { orders: () => null, wallets: () => null };
+  assert.equal(fixture({ resourceSlots, initialSection: "orders" }).state.tab, "orders");
+  assert.equal(fixture({ resourceSlots, initialSection: "wallets" }).state.tab, "wallets");
+  for (const options of [{ initialSection: "products" }, { initialSection: "critical" }, { initialSection: "orders", vendor: null }, { initialSection: "orders", vendorPanel: true }, {}]) {
+    assert.equal(fixture({ resourceSlots, ...options }).state.tab, "profile");
+  }
 });
 
 test("resource selection mounts only the selected vendor-bound list outside the form and retains profile drafts", async () => {

@@ -473,6 +473,7 @@
       :content-class="expand ? '' : modern ? 'rounded-t-xl rounded-b-0' : 'rounded-t-xl'"
       :fullscreen="expand"
       :max-width="expand ? undefined : modern ? 580 : 840"
+      :persistent="busy_import"
       scrollable
     >
       <b-product-virtual-item-add
@@ -483,6 +484,7 @@
         @add="onItemAdded"
         @close="dialog_add = false"
         @refresh="refreshList()"
+        @update:busy="busy_import = $event"
       />
     </v-bottom-sheet>
 
@@ -629,6 +631,7 @@ export default {
     //------------------------------
     dialog_edit: false,
     dialog_add: false,
+    busy_import: false, // A bulk import is sending: the add sheet stays open.
     expand: false, // Full dialog mode
     //------------------------------
     dialog: false,

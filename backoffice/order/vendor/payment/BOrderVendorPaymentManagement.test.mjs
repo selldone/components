@@ -52,7 +52,7 @@ const Payment = await load("./BOrderVendorPaymentManagement.vue", (name) => {
   throw new Error(`Unexpected import: ${name}`);
 });
 const fixture = () => ({
-  id: 90, vendor_id: 9, type: "PHYSICAL",
+  id: 90, vendor_id: 9, type: "PHYSICAL", status: "Payed", price: 200, delivery_price: 37.5, currency: "USD", items: [{ count: 2 }, { count: 1.5 }],
   transactions: [
     { id: 1, amount: 250, currency: "USD", note: "Debit the vendor & preserve this historic note.", created_at: "2026-10-01T10:00:00Z", officer_id: 7 },
     { id: 2, amount: -12.5, currency: "EUR", note: "Signed adjustment", created_at: "2026-10-02T10:00:00Z" },
@@ -92,7 +92,11 @@ test("modern ledger preserves signed native amounts, real zeros, exact notes, of
   const { html } = await render({ modern: true });
   assert.match(html, /b-vendor-payment-modern/);
   assert.match(html, /Debit the vendor &amp; preserve this historic note\./);
-  assert.deepEqual(calls.filter(({ name }) => name === "u-price").map(({ attrs }) => [attrs.amount, attrs.currency]), [[250, "USD"], [-12.5, "EUR"], [0, "USD"], [120, "USD"], [-20, "USD"]]);
+  const ledger = [[250, "USD"], [-12.5, "EUR"], [0, "USD"], [120, "USD"], [-20, "USD"]];
+  const prices = () => calls.filter(({ name }) => name === "u-price").map(({ attrs }) => [attrs.amount, attrs.currency]);
+  // The vendor reads a summary first: earnings (items + shipping), the wallet credit and the payout.
+  assert.deepEqual(prices(), [[237.5, "USD"], [200, "USD"], [37.5, "USD"], [237.5, "USD"], [120, "USD"], ...ledger]);
+  for (const key of ["you_earn", "where_title", "step_customer_paid", "step_wallet", "step_payout_done", "status_paid_out", "vendor_subtitle"]) assert.ok(html.includes(`order_vendor_payment.modern.${key}`), key);
   for (const id of [7, 8, 11]) assert.ok(calls.some(({ name, attrs }) => name === "v-img" && attrs.src === `/fixture/avatar/${id}`));
   assert.match(html, /relative:2026-10-01T10:00:00Z/);
   assert.match(html, /local:2026-10-04T10:00:00Z/);
@@ -101,8 +105,13 @@ test("modern ledger preserves signed native amounts, real zeros, exact notes, of
   assert.match(html, /data-label="global\.commons\.amount"/);
   assert.match(html, /DEMO-REFERENCE/);
   assert.match(html, /Recorded reversal/);
-  assert.match(html, /order_vendor_payment\.modern\.help/);
+  assert.match(html, /order_vendor_payment\.modern\.vendor_help/);
   assert.ok(calls.some(({ name, attrs }) => name === "v-tooltip" && attrs.location === "top" && attrs["open-on-click"] === ""));
+  // The marketplace owner keeps the order → wallet → account flow and the ledger alone.
+  const owner = await render({ modern: true, vendor: false });
+  assert.deepEqual(prices(), ledger);
+  assert.doesNotMatch(owner.html, /order_vendor_payment\.modern\.you_earn/);
+  assert.match(owner.html, /order_vendor_payment\.modern\.help/);
 });
 
 test("modern wallet link retains route and safe new-tab behavior; vendor has no refund or reversal controls", async () => {
@@ -155,7 +164,8 @@ test("default legacy presentation and canonical order identities remain availabl
   assert.equal(header.target, "_blank");
   for (const type of Object.keys(productTypes)) {
     const order = { ...fixture(), type };
-    const { html: modernHtml } = await render({ modern: true, order });
+    // The owner's flow names the order by type; the vendor panel names it in the page header.
+    const { html: modernHtml } = await render({ modern: true, vendor: false, order });
     assert.ok(modernHtml.includes(`/fixture/${type}.svg`));
   }
 });

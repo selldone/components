@@ -265,6 +265,13 @@ BUG: vutify size table haa ro kheyli riz mikone!!!!
   }
 }
 
+@media (min-width: 1000px) and (pointer: fine) {
+  .s-order-list-table.v-data-table.v-table > .v-table__wrapper > table > tbody > .v-data-table__tr:not(.v-data-table__tr--mobile) > td {
+    height: 56px;
+    padding-block: 3px !important;
+  }
+}
+
 // Fix header background color:
 .theme--light.v-data-table.v-data-table--fixed-header thead th {
   background: var(--background) !important;

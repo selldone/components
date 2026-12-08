@@ -19,7 +19,7 @@
         <h2 class="sd-modern-title-text">{{ $t(vendor ? 'global.commons.vendor' : 'global.commons.vendors') }}</h2>
         <p class="sd-modern-subtitle">{{ $t(vendor ? 'b_product_dashboard.identity.vendor_subtitle' : 'b_product_dashboard.identity.vendors_subtitle') }}</p>
       </b-product-overview-title>
-      <v-btn v-if="!IS_VENDOR_PANEL" :to="{ name: 'BPageMarketplaceVendors' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.identity.vendor_management') }}</v-btn>
+      <v-btn v-if="!IS_VENDOR_PANEL" :to="{ name: 'BPageMarketplaceVendors' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.identity.vendor_management') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.vendor_management.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.vendor_management.body') }}</p></v-tooltip></v-btn>
     </header>
     <b-product-vendor-abstract-view-item v-if="vendor" :shop="shop" :vendor="vendor" modern is-owner />
     <template v-else><b-product-vendor-abstract-view-item v-for="item in vendors" :key="item.id" :shop="shop" :vendor="item" modern /></template>

@@ -37,11 +37,11 @@
             <div class="b-product-info-refined__links">
               <b-product-breadcrumbs :image-size="20" :product="product" :shop="shop" prepend-icon="folder" class="b-product-info-refined__breadcrumb" />
               <div class="b-product-info-refined__utilities">
-                <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" prepend-icon="content_copy" @click.stop="copyToClipboard(product_link)">{{ $t('b_product_dashboard.identity.copy_link') }}</v-btn>
+                <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" prepend-icon="content_copy" @click.stop="copyToClipboard(product_link)">{{ $t('b_product_dashboard.identity.copy_link') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.copy_link.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.copy_link.body') }}</p></v-tooltip></v-btn>
                 <v-btn v-if="product_external_service" :href="product.external" target="_blank" rel="noopener noreferrer" variant="text" color="primary" class="sd-modern-button sd-modern-button--small">
                   <img class="me-2" :src="product_external_service.image" height="14" :alt="$t(product_external_service.name)" />
                   {{ $t(product_external_service.actionText) }}<v-icon end size="16">north_east</v-icon>
-                </v-btn>
+                <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.external.title', { name: $t(product_external_service.name) }) }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.external.body', { name: $t(product_external_service.name) }) }}</p></v-tooltip></v-btn>
                 <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('b_product_dashboard.identity.public_qr')" @click="showBarcode(true, true)">
                   <v-icon>qr_code_2</v-icon>
                   <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start">{{ $t('b_product_dashboard.identity.public_qr') }}</v-tooltip>
@@ -91,7 +91,7 @@
                 <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong>{{ $t('b_product_dashboard.identity.map_tag') }}</strong><div>{{ MapHelper.GenerateFullAddressFromMapInfo(product.map) }}</div></v-tooltip>
               </span>
               <span v-for="tag in product.tags" :key="tag" class="sd-modern-tag">{{ tag }}</span>
-              <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" @click="dialog_tags = true">{{ $t('product_admin.dashboard.info.edit_tags') }}</v-btn>
+              <v-btn variant="text" color="primary" class="sd-modern-button sd-modern-button--small" @click="dialog_tags = true">{{ $t('product_admin.dashboard.info.edit_tags') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.edit_tags.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.edit_tags.body') }}</p></v-tooltip></v-btn>
             </div>
           </div>
         </div>
@@ -111,7 +111,7 @@
               </div>
             </div>
             <!-- Included items are managed in the editor's General information ▸ Profiles section. -->
-            <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#general', query: { section: 'profiles' } }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('global.actions.edit') }}</v-btn>
+            <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_AddProduct' : 'BPageProductEdit', hash: '#general', query: { section: 'profiles' } }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('global.actions.edit') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.included.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.included.body') }}</p></v-tooltip></v-btn>
           </div>
 
           <!-- Wholesaler view: reseller stores, units they sold and the shipping area offered to them. -->
@@ -130,7 +130,7 @@
                 <span v-if="shippingArea.length > 8">+{{ shippingArea.length - 8 }}</span>
               </div>
             </div>
-            <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_ProductDropShippingPage' : 'BPageProductDropshipping' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.overview.resellers') }}</v-btn>
+            <v-btn :to="{ name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/ ? 'Vendor_ProductDropShippingPage' : 'BPageProductDropshipping' }" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" append-icon="arrow_forward">{{ $t('b_product_dashboard.overview.resellers') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.resellers.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.resellers.body') }}</p></v-tooltip></v-btn>
           </div>
         </div>
       </div>
@@ -145,8 +145,8 @@
         </template>
         <p v-else class="b-product-info-refined__note-empty">{{ $t('b_product_dashboard.overview.no_team_note') }}</p>
         <div class="b-product-info-refined__note-actions">
-          <v-btn v-if="note?.length" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" @click="dialog_note = true">{{ $t('b_product_dashboard.overview.note_history', { count: note.length }) }}</v-btn>
-          <v-btn variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="post_add" @click="dialog_note = true">{{ $t('product_admin.dashboard.info.add_note') }}</v-btn>
+          <v-btn v-if="note?.length" variant="text" color="primary" class="sd-modern-button sd-modern-button--small" @click="dialog_note = true">{{ $t('b_product_dashboard.overview.note_history', { count: note.length }) }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.note_history.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.note_history.body') }}</p></v-tooltip></v-btn>
+          <v-btn variant="outlined" class="sd-modern-button sd-modern-button--small" prepend-icon="post_add" @click="dialog_note = true">{{ $t('product_admin.dashboard.info.add_note') }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.add_note.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.add_note.body') }}</p></v-tooltip></v-btn>
         </div>
       </footer>
     </section>
@@ -875,35 +875,11 @@
     ></b-note-dialog>
 
     <!-- █████████████████████ Dialog > Edit Tags █████████████████████ -->
-    <v-bottom-sheet
+    <b-product-tags-dialog
       v-model="dialog_tags"
-      content-class="rounded-t-xl overflow-hidden"
-      max-width="820"
-      scrollable
-    >
-      <v-card flat rounded="0" class="text-start">
-        <v-card-title class="d-flex align-center">
-          <v-avatar v-if="product.icon" class="me-2" rounded size="24">
-            <img :src="getShopImagePath(product.icon, 128)" />
-          </v-avatar>
-
-          <span>{{ $t('product_admin.dashboard.info.edit_tags') }} | {{ product.title }}</span>
-        </v-card-title>
-        <v-card-text>
-          <div class="widget-box my-5">
-            <b-product-tags-input :product="product"></b-product-tags-input>
-          </div>
-        </v-card-text>
-        <v-card-actions>
-          <div class="widget-buttons">
-            <v-btn size="x-large" variant="text" @click="dialog_tags = false">
-              <v-icon start>close</v-icon>
-              {{ $t("global.actions.close") }}
-            </v-btn>
-          </div>
-        </v-card-actions>
-      </v-card>
-    </v-bottom-sheet>
+      :product="product"
+      :icon="product.icon ? getShopImagePath(product.icon, 128) : null"
+    />
 
     <!-- ██████████████████████ Dialog iframe ██████████████████████ -->
 
@@ -961,7 +937,7 @@ import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import BProductVariantsTable from "../../variants/table/BProductVariantsTable.vue";
 import SCountrySelect from "../../../../ui/country/select/SCountrySelect.vue";
 import BNoteDialog from "../../../note/dialog/BNoteDialog.vue";
-import BProductTagsInput from "../../../product/tags/input/BProductTagsInput.vue";
+import BProductTagsDialog from "../../../product/tags/dialog/BProductTagsDialog.vue";
 import SFilesGroup from "../../../../ui/file/group/SFilesGroup.vue";
 
 import BProductBreadcrumbs from "../../../product/breadcrumbs/BProductBreadcrumbs.vue";
@@ -994,7 +970,7 @@ export default {
     UAvatarFolder,
     BProductBreadcrumbs,
     SFilesGroup,
-    BProductTagsInput,
+    BProductTagsDialog,
     BNoteDialog,
     BProductBarcode: defineAsyncComponent(
       () =>

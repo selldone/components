@@ -71,7 +71,7 @@
         variant="text"
         color="primary"
         class="sd-modern-button sd-modern-button--small"
-        >{{ $t("b_product_dashboard.analytics.rating_criteria") }}</v-btn
+        >{{ $t("b_product_dashboard.analytics.rating_criteria") }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.rating_criteria.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.rating_criteria.body') }}</p></v-tooltip></v-btn
       >
     </header>
     <!-- All-time average first; the criteria and radar below explain it. -->

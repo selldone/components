@@ -656,7 +656,7 @@
       :items-length="totalItems"
       :items-per-page="itemsPerPage"
       :loading="busy_fetch"
-      class="bg-transparent"
+      class="bg-transparent s-order-list-table"
       density="compact"
       hide-default-footer
       item-key="id"
@@ -1619,6 +1619,7 @@
                   })
             }}
           </span>
+          <u-order-page-size :model-value="itemsPerPage" @update:model-value="setPageSize" />
           <v-pagination
             v-model="page"
             :length="pageCount"
@@ -1626,18 +1627,18 @@
             class="sd-modern-pagination"
           />
         </div>
-        <v-pagination
-          v-else-if="!modern"
-          v-model="page"
-          :length="pageCount"
-          rounded
-        />
+        <div v-else-if="!modern" class="sd-modern-table-footer">
+          <u-order-page-size :model-value="itemsPerPage" @update:model-value="setPageSize" />
+          <v-pagination v-model="page" :length="pageCount" class="sd-modern-pagination" rounded />
+        </div>
       </template>
     </v-data-table-server>
     </template>
   </div>
 </template>
 <script lang="ts">
+import UOrderPageSize from "@selldone/components-vue/ui/table/order-page-size/UOrderPageSize.vue";
+import { readOrderPageSize } from "@selldone/components-vue/ui/table/order-page-size/OrderPageSize";
 import BListEmptyState from "@selldone/components-vue/backoffice/empty-state/BListEmptyState.vue";
 import BListLoadingState from "@selldone/components-vue/backoffice/loading-state/BListLoadingState.vue";
 import BOrderButtonBasket from "../../../order/button/basket/BOrderButtonBasket.vue";
@@ -1673,6 +1674,7 @@ export default {
   mixins: [DateMixin, MapMixin],
   inject: { $vendor: { default: null } },
   components: {
+    UOrderPageSize,
     BTransportationShipmentDetails,
     BListLoadingState,
     BListEmptyState,
@@ -2138,7 +2140,7 @@ export default {
     this.resizer.observe(this.$el);
   },
   created() {
-    if (this.shipmentsLayout) this.itemsPerPage = 20;
+    this.itemsPerPage = this.shipmentsLayout ? 20 : readOrderPageSize();
     this.fetchOrders();
   },
   beforeUnmount() {
@@ -2401,6 +2403,11 @@ export default {
     },
     //――――――――――――――――――――――― Fetch transportation orders ―――――――――――――――――――――――
 
+    setPageSize(size) {
+      this.itemsPerPage = size;
+      if (this.page !== 1) this.page = 1;
+      else this.fetchOrders();
+    },
     fetchOrders() {
       this.emptyStateLoaded = false;
       if (!this.canReadOrders) {

@@ -13,9 +13,80 @@
   -->
 
 <template>
-  <div :aria-busy="converting_file">
+  <div
+    :class="{ 'b-spreadsheet-vendors--modern text-start': modern }"
+    :aria-busy="converting_file"
+  >
+    <template v-if="modern">
+      <!-- One hidden native picker; the drop zone and the file row open it. -->
+      <input
+        ref="picker"
+        class="b-spreadsheet-vendors__picker"
+        type="file"
+        accept=".csv,.xls,.xlsx"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="pickFile"
+      />
+
+      <div v-if="!file" class="b-spreadsheet-vendors__drop">
+        <b-spreadsheet-vendors-file-art />
+        <div class="b-spreadsheet-vendors__drop-copy">
+          <p>{{ $t("importer.vendor_workspace.drop_title") }}</p>
+          <span>{{ $t("importer.vendor_workspace.file_formats") }}</span>
+        </div>
+        <v-btn
+          :disabled="!canSelectFile"
+          class="sd-modern-button b-spreadsheet-vendors__select"
+          variant="outlined"
+          @click="openPicker"
+        >
+          <v-icon start size="16">upload_file</v-icon>
+          {{ $t("importer.vendor_workspace.select_file") }}
+        </v-btn>
+      </div>
+
+      <div v-else-if="!converting_file" class="b-spreadsheet-vendors__file">
+        <b-spreadsheet-vendors-file-art :size="44" badge="check" />
+        <div class="b-spreadsheet-vendors__file-text">
+          <bdi class="b-spreadsheet-vendors__file-name" :title="file_name">{{
+            file_name || $t("importer.vendor_workspace.converted")
+          }}</bdi>
+          <p
+            :class="{ 'text-error': file_problem }"
+            :role="file_problem ? 'alert' : 'status'"
+            aria-live="polite"
+          >
+            {{ file_message }}
+          </p>
+        </div>
+        <div class="b-spreadsheet-vendors__file-actions">
+          <v-btn
+            :disabled="!canSelectFile"
+            class="sd-modern-button"
+            variant="text"
+            @click="openPicker"
+          >
+            <v-icon start size="16">sync</v-icon>
+            {{ $t("importer.vendor_workspace.replace_file") }}
+          </v-btn>
+          <v-btn
+            :aria-label="$t('importer.vendor_workspace.remove_file')"
+            :title="$t('importer.vendor_workspace.remove_file')"
+            :disabled="!canSelectFile"
+            class="b-spreadsheet-vendors__remove"
+            icon
+            variant="outlined"
+            @click="removeFile"
+          >
+            <v-icon size="17">close</v-icon>
+          </v-btn>
+        </div>
+      </div>
+    </template>
+
     <v-file-input
-      v-if="!converted_file"
+      v-else-if="!converted_file"
       v-model="input_files"
       :disabled="!canSelectFile"
       accept=".csv,.xls,.xlsx"
@@ -44,12 +115,14 @@
 
     />
 
+    <!-- Modern preview opens on the everyday columns; "Show all columns" reveals the rest. -->
     <b-spreadsheet
       v-show="!converting_file"
       ref="sheet"
-      :cols="cols"
+      :cols="modern ? preview_cols : cols"
       :headers="headers"
       :items="items"
+      :modern="modern"
       :styler="styler"
     ></b-spreadsheet>
 
@@ -67,6 +140,7 @@ import {
   VendorsCsvStyler,
 } from "@selldone/core-js";
 import SpreadsheetMixin from "../../spreadsheet/mixins/SpreadsheetMixin";
+import BSpreadsheetVendorsFileArt from "./BSpreadsheetVendorsFileArt.vue";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
@@ -77,10 +151,12 @@ export default {
   mixins: [SpreadsheetMixin ],
 
   components: {
+    BSpreadsheetVendorsFileArt,
     ImportInvalidCharacterErrorDialog,
     BSpreadsheet,
   },
   props: {
+    modern: { type: Boolean, default: false },
     canSelectFile: {
       type: Boolean,
       default: true,
@@ -88,25 +164,76 @@ export default {
     totalItems: {},
   },
 
+  emits: ["update:fileName"],
+
   data: () => ({
     styler: VendorsCsvStyler,
     cols: VendorsCsvHeaders,
+    preview_cols: ["Name", "Description", "Enable", "Access", "Email", "Web", "Tel", "Country", "Bank", "IBAN"],
 
     headers: null,
     items: null,
 
     input_files: null,
+    // A converted Excel file arrives as CSV data without a name; keep the one the merchant chose.
+    file_name: null,
   }),
 
-  computed: {},
+  computed: {
+    file_state() {
+      if (this.headers === null && this.items === null) return "reading";
+      if (!VendorsCsvFormat.CheckValidFile(this.headers)) return "invalid";
+      return this.items?.length ? "ready" : "empty";
+    },
+    file_problem() {
+      return ["invalid", "empty"].includes(this.file_state);
+    },
+    file_message() {
+      if (this.file_state === "reading") return this.$t("importer.vendor_workspace.reading_file");
+      if (this.file_state === "invalid") return this.$t("importer.vendor_workspace.invalid_format");
+      if (this.file_state === "empty") return this.$t("importer.vendor_workspace.empty_file");
+      const size = this.file?.size;
+      return [
+        typeof size === "number" ? this.numeralFormat(size, "0.[0] b") : null,
+        this.converted_file ? this.$t("importer.vendor_workspace.converted") : null,
+        this.$t("importer.vendor_workspace.vendors_count", { count: this.$n(this.items.length) }, this.items.length),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
+  },
   watch: {
     items() {
       this.$emit("update:totalItems", this.items ? this.items.length : 0);
+    },
+    file(value) {
+      if (value?.name) this.file_name = value.name;
+      else if (!value) this.file_name = null;
+    },
+    // Runs after the mixin's watcher: a dropped Excel file carries its original name here.
+    temporary_data_pass(value) {
+      if (value?.name) this.file_name = value.name;
+    },
+    file_name(value) {
+      this.$emit("update:fileName", value);
     },
   },
 
   created() {},
   methods: {
+    openPicker() {
+      if (this.canSelectFile) this.$refs.picker?.click();
+    },
+    pickFile(event) {
+      const input = event.target;
+      const file = input.files?.[0];
+      input.value = ""; // Choosing the same file again must still load it.
+      if (file && this.canSelectFile) this.selectFile(file);
+    },
+    removeFile() {
+      if (this.canSelectFile) this.resetToDefault();
+    },
+
     /**
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      * 🛑 DO NOT CHANGE IT!
@@ -266,8 +393,162 @@ export default {
     },
 
     isValidVendorsCsv(headers) {
-      return headers.includes("Name");
+      return !!headers?.includes("Name"); // An unreadable file has no header row.
     },
   },
 };
 </script>
+
+<style lang="scss" scoped>
+.b-spreadsheet-vendors--modern {
+  min-width: 0;
+
+  .b-spreadsheet-vendors__picker {
+    display: none;
+  }
+
+  .b-spreadsheet-vendors__drop,
+  .b-spreadsheet-vendors__file {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .b-spreadsheet-vendors__drop {
+    padding: 18px;
+    padding-inline-start: 20px;
+    border: 1.5px dashed rgba(var(--v-theme-on-surface), 0.18);
+    border-radius: 16px;
+    background: var(--sd-modern-inset);
+  }
+
+  .b-spreadsheet-vendors__drop-copy {
+    flex: 1;
+    min-width: 0;
+    p {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+    span {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 21px;
+    }
+  }
+
+  .b-spreadsheet-vendors__select {
+    flex: none;
+    border-color: rgba(var(--v-theme-on-surface), 0.2);
+  }
+
+  .b-spreadsheet-vendors__file {
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    padding: 12px;
+    padding-inline-start: 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 16px;
+  }
+
+  .b-spreadsheet-vendors__file-text {
+    flex: 1 1 160px;
+    min-width: 0;
+    p {
+      margin: 0;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+  }
+
+  .b-spreadsheet-vendors__file-name {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .b-spreadsheet-vendors__file-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    > .sd-modern-button {
+      min-height: 40px;
+      padding-inline: 12px;
+      font-size: 13px;
+    }
+  }
+
+  .b-spreadsheet-vendors__remove {
+    width: 36px;
+    height: 36px;
+    border-color: var(--sd-modern-border);
+    border-radius: 10px;
+  }
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━ Data preview ━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // Vendor importer canvas: a framed table with compact rows. The shared
+  // modern table forces its spacing with !important, so these must too.
+  :deep(.b-spreadsheet__table) {
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  :deep(.b-spreadsheet__table thead > tr > th) {
+    height: 34px !important;
+    padding: 8px 12px !important;
+    border-block-start: 0;
+  }
+  :deep(.b-spreadsheet__table tbody > tr > td),
+  :deep(.b-spreadsheet__table tbody > tr > th) {
+    height: 36px !important;
+    padding: 9px 12px !important;
+    border-block-end-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+  // TRUE / FALSE toggles (UCheck sets an inline 24px size) fit the 18px line.
+  :deep(.b-spreadsheet__table .b--spreadsheet-value-cell .v-icon) {
+    width: 16px !important;
+    height: 18px !important;
+    font-size: 16px !important;
+    vertical-align: top;
+  }
+  :deep(.b-spreadsheet__table .b-spreadsheet__row-number) {
+    font-size: 12px;
+    text-align: end;
+  }
+  :deep(.sd-modern-table-footer) {
+    margin-block: 12px 0 !important;
+    padding-block-start: 0;
+    border: 0;
+  }
+
+  @media (max-width: 599px) {
+    .b-spreadsheet-vendors__drop {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px;
+    }
+    .b-spreadsheet-vendors__select {
+      width: 100%;
+      min-height: 44px;
+    }
+    .b-spreadsheet-vendors__file-actions {
+      width: 100%;
+    }
+    .b-spreadsheet-vendors__remove {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}
+</style>

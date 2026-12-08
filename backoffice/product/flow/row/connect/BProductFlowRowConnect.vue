@@ -61,6 +61,7 @@
         </v-avatar>
 
         {{ $t("global.commons.manage") }} {{ connect.name }}
+        <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.connect.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.connect.body') }}</p></v-tooltip>
       </v-btn>
     </div>
   </v-row>

@@ -14,11 +14,11 @@
 
 <template>
   <div
-    v-if="modern && !modernVendorPanel"
+    v-if="modern"
     class="sd-modern-widget b-order-delivery-modern text-start"
     :class="{ 'b-order-delivery-modern--embedded': isRolePanel }"
   >
-    <!-- Modern shop, fulfillment and role panels: the sections follow the delivery state. Legacy and the vendor panel keep the layout below. -->
+    <!-- Modern shop, fulfillment, role and vendor panels: the sections follow the delivery state. Legacy keeps the layout below. -->
     <u-widget-header
       class="sd-modern-form-header b-order-delivery-modern__header"
     >
@@ -43,7 +43,7 @@
         <template #activator="{ props }">
           <v-btn v-bind="props" icon="info_outline" variant="text" class="sd-modern-icon-button sd-modern-info-button b-order-delivery-modern__help" :aria-label="$t('process_center.modern.delivery_help')"></v-btn>
         </template>
-        {{ $tm('order_delivery.checklist').join(' ') }}
+        {{ modernVendorPanel ? $t('vendor_fulfillment.delivery.help') : $tm('order_delivery.checklist').join(' ') }}
       </v-tooltip>
     </p>
 
@@ -79,8 +79,9 @@
             <div class="b-order-delivery-modern__ship-head">
               <h3 class="b-order-delivery-modern__eyebrow">{{ $t(is_pickup ? 'global.commons.customer' : 'process_center.modern.destination_title') }}</h3>
               <v-btn
-                v-if="!isRolePanel && !is_pickup && !isModernFulfillment && !isDelivered"
+                v-if="!isRolePanel && !is_pickup && !isModernFulfillment && !isDelivered && !(modernVendorPanel && (checked || vendorCollective))"
                 :loading="busy_edit"
+                :disabled="vendorProcessingBlocked"
                 class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
                 color="primary"
                 variant="text"
@@ -92,10 +93,10 @@
             </div>
 
             <div class="b-order-delivery-modern__person">
-              <v-avatar v-if="buyer?.id || basket.user_id" size="40">
+              <v-avatar v-if="(buyer?.id || basket.user_id) && !vendorCollective" size="40">
                 <img :src="getUserAvatar(buyer?.id || basket.user_id)" alt="" />
               </v-avatar>
-              <span v-else class="b-order-delivery-modern__avatar" aria-hidden="true"><v-icon size="20">person</v-icon></span>
+              <span v-else class="b-order-delivery-modern__avatar" :class="{ 'b-order-delivery-modern__avatar--place': vendorCollective }" aria-hidden="true"><v-icon size="20">{{ vendorCollective ? 'warehouse' : 'person' }}</v-icon></span>
 
               <div class="b-order-delivery-modern__person-body">
                 <p class="b-order-delivery-modern__name">{{ shipToName || $t('global.commons.guest') }}</p>
@@ -134,6 +135,10 @@
             <p v-if="isModernFulfillment" class="sd-modern-notice sd-modern-notice--compact b-order-delivery-modern__note">
               <v-icon size="16" aria-hidden="true">info_outline</v-icon>
               <span class="sd-modern-notice__content">{{ $t('process_center.modern.fulfillment_receiver_managed_by_reseller') }}</span>
+            </p>
+            <p v-else-if="vendorCollective && !is_pickup" class="sd-modern-notice sd-modern-notice--compact b-order-delivery-modern__note">
+              <v-icon size="16" aria-hidden="true">info_outline</v-icon>
+              <span class="sd-modern-notice__content">{{ $t('vendor_fulfillment.delivery.collective_notice', { shop: shop.title }) }}</span>
             </p>
           </div>
 
@@ -364,7 +369,7 @@
               <span class="b-order-delivery-modern__eyebrow">{{ $t('process_center.modern.courier_list_title') }}</span>
               <u-dense-circles-users :ids="transportation.info.user_ids" :limit="20" color="#FFA000"></u-dense-circles-users>
               <v-btn
-                v-if="!isRolePanel"
+                v-if="!isRolePanel && !modernVendorPanel"
                 :to="{ name: 'BPageTransportationCouriers', params: { transportation_id: transportation.id } }"
                 class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
                 color="primary"
@@ -400,7 +405,7 @@
           :readonly="isRolePanel"
           @refresh-service="refreshDeliveryServiceOrder"
         >
-          <template v-if="!isRolePanel && (transportation_order?.person || transportation_order?.service || canAssignCourier)" #actions>
+          <template v-if="!isRolePanel && (modernVendorPanel ? transportation_order?.service : transportation_order?.person || transportation_order?.service || canAssignCourier)" #actions>
             <template v-if="!transportation_order.service">
               <v-btn
                 v-if="transportation_order.person"
@@ -425,7 +430,7 @@
             </template>
             <v-btn
               v-else
-              :to="{ name: 'BPageTransportationServiceOrders', params: { transportation_id: transportation_order.transportation_id, service_id: transportation_order.service.id } }"
+              :to="{ name: modernVendorPanel ? 'VPageTransportationServiceOrders' : 'BPageTransportationServiceOrders', params: { transportation_id: transportation_order.transportation_id, service_id: transportation_order.service.id } }"
               target="_blank"
               rel="noopener noreferrer"
               class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
@@ -518,7 +523,8 @@
           <template #billing-header>
             <h3 class="sd-modern-list-header b-order-delivery-modern__billing-heading">{{ $t('process_center.payment_widget.billing_details') }}</h3>
           </template>
-          <template v-if="!isRolePanel" #append>
+          <!-- The receipt PDF is a shop order export: vendor and role panels have no such link. -->
+          <template v-if="!isRolePanel && !modernVendorPanel" #append>
             <v-btn
               :href="window.API.GET_ORDERS_PDF(shop.id, basket.id, OrderExportPdfType.RECEIPT, 'pdf')"
               class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-delivery-modern__receipt"
@@ -558,7 +564,7 @@
             v-if="!isRolePanel"
             class="sd-modern-button b-order-delivery-modern__return"
             variant="outlined"
-            :disabled="isModernFulfillment && (!is_current_receipt_step || busy_return)"
+            :disabled="(modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || busy_return)"
             @click.stop="
               accept_action = false;
               dialog_returned_by_customer = true;
@@ -569,7 +575,7 @@
           </v-btn>
           <v-btn
             v-bind="actionProminence(is_current_receipt_step && !busy_toCustomer)"
-            :disabled="(isRolePanel || isModernFulfillment) && (!is_current_receipt_step || busy_toCustomer)"
+            :disabled="(isRolePanel || modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || busy_toCustomer)"
             @click.stop="
               accept_action = false;
               dialog_received_by_customer = true;
@@ -606,7 +612,7 @@
           <v-btn
             v-if="dialog_received_by_customer"
             v-bind="actionProminence(is_current_receipt_step && accept_action && !busy_toCustomer)"
-            :disabled="!accept_action || ((isRolePanel || isModernFulfillment) && (!is_current_receipt_step || busy_toCustomer))"
+            :disabled="!accept_action || ((isRolePanel || modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || busy_toCustomer))"
             :loading="busy_toCustomer"
             @click="toCustomer()"
           >
@@ -617,7 +623,7 @@
             v-else
             v-bind="actionProminence(is_current_receipt_step && accept_action && !busy_return, 'error')"
             :class="{ 'sd-modern-button--danger': is_current_receipt_step && accept_action && !busy_return }"
-            :disabled="!accept_action || (isModernFulfillment && (!is_current_receipt_step || busy_return))"
+            :disabled="!accept_action || ((modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || busy_return))"
             :loading="busy_return"
             @click="returnDelivery()"
           >
@@ -630,37 +636,11 @@
   </div>
   <div
     v-else
-    :class="[modern ? 'sd-modern-widget b-order-delivery-modern' : { '-activated': in_this_step, 'widget shadow my-3 mx-1 mx-md-3': true }, { 'b-order-delivery-vendor': modernVendorPanel, 'b-order-delivery-vendor--compact': modernVendorPanel && !vendorDeliveryExpanded }]"
+    :class="{ '-activated': in_this_step, 'widget shadow my-3 mx-1 mx-md-3': true }"
     class="text-start"
     v-bind="$attrs"
   >
-    <header v-if="modernVendorPanel" class="b-order-delivery-vendor__header">
-      <div class="b-order-delivery-vendor__heading">
-        <b-order-processing-icon :name="is_pickup ? 'pickup' : 'delivery'" :size="20" />
-        <div>
-          <h2>
-            {{ $t(is_pickup ? 'global.commons.pickup' : 'vendor_fulfillment.delivery.title') }}
-            <b-order-step-status :status="deliveryStepStatus" />
-          </h2>
-          <p class="sd-modern-subtitle">
-            {{ $t(is_pickup ? 'vendor_fulfillment.delivery.pickup_subtitle' : 'vendor_fulfillment.delivery.subtitle') }}
-            <v-btn icon variant="text" class="sd-modern-icon-button sd-modern-info-button" :aria-label="$t('process_center.modern.delivery_help')">
-              <b-vendor-order-icon name="info" :size="14" />
-              <v-tooltip activator="parent" location="top" open-on-focus open-on-click content-class="sd-modern-tooltip text-start">
-                {{ $t('vendor_fulfillment.delivery.help') }}
-              </v-tooltip>
-            </v-btn>
-          </p>
-        </div>
-      </div>
-      <v-btn class="sd-modern-button sd-modern-button--inline b-order-delivery-vendor__toggle" variant="text" :aria-expanded="vendorDeliveryExpanded" :aria-controls="'vendor-delivery-details-' + basket.id" @click="vendor_details_expanded = !vendorDeliveryExpanded">
-        {{ $t('vendor_fulfillment.delivery.details') }}
-        <b-vendor-order-icon name="chevron-down" :size="15" :class="{ 'b-order-delivery-vendor__chevron--expanded': vendorDeliveryExpanded }" />
-      </v-btn>
-    </header>
     <u-widget-header
-      v-else
-      :class="{ 'sd-modern-form-header b-order-delivery-modern__header': modern }"
       :title="
         is_pickup
           ? $t('global.commons.pickup')
@@ -670,8 +650,7 @@
       <template #icon>
         <b-order-processing-icon
           :name="is_pickup ? 'pickup' : 'delivery'"
-          class="--icon"
-          :class="{ 'me-1': !modern }"
+          class="--icon me-1"
         />
       </template>
       <template v-slot:actions>
@@ -684,17 +663,17 @@
       </template>
     </u-widget-header>
 
-    <v-list-subheader v-if="!modern"></v-list-subheader>
+    <v-list-subheader></v-list-subheader>
 
-    <div :id="modernVendorPanel ? 'vendor-delivery-details-' + basket.id : undefined" class="text-start" :class="{ 'b-order-delivery-modern__body': modern }">
-      <div v-if="!modern && has_eta_date && delivery_info.date">
+    <div class="text-start">
+      <div v-if="has_eta_date && delivery_info.date">
         <div>
           {{
             is_pickup
               ? `${$t("global.commons.pickup")} · ${$t(
                   "global.commons.time",
                 )}`
-              : modern ? $t('process_center.modern.requested_time') : "The customer chooses a time to receive their order."
+              : "The customer chooses a time to receive their order."
           }}
         </div>
         <div class="inline-block">
@@ -717,17 +696,16 @@
 
       <!-- Send by delivery person or nothing! -->
 
-      <div :class="{ 'b-order-delivery-modern__shipping': modern }">
+      <div>
 
-      <div :class="{ 'b-order-delivery-modern__courier': modern }">
+      <div>
       <template v-if="!is_pickup">
         <h3>
-          <b-vendor-order-icon v-if="modernVendorPanel" name="user-round" :size="18" class="me-1" />
-          <v-icon v-else class="me-1" :color="modern ? undefined : 'black'">{{ modern ? 'local_shipping' : 'looks_one' }}</v-icon>
-          {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_manual_handoff' : modern ? 'process_center.modern.courier_title' : 'order_delivery.option_deliver_by_courier') }}
+          <v-icon class="me-1" color="black">looks_one</v-icon>
+          {{ $t('order_delivery.option_deliver_by_courier') }}
         </h3>
         <p v-if="splitCodUsesCourier" class="my-2 text-muted">{{ $t('process_center.modern.cod_balance_courier') }}</p>
-        <p v-else class="my-2 text-muted" v-html="$t(modern ? 'process_center.modern.courier_subtitle' : 'order_delivery.message')"></p>
+        <p v-else class="my-2 text-muted" v-html="$t('order_delivery.message')"></p>
       </template>
       <p
         v-else
@@ -736,7 +714,6 @@
       ></p>
 
       <u-dense-circles-users
-        v-show="!modernVendorPanel || vendorDeliveryExpanded"
         v-if="
           !is_pickup &&
           transportation?.info?.user_ids &&
@@ -748,14 +725,12 @@
       ></u-dense-circles-users>
 
       <v-btn
-        v-if="!modernVendorPanel || !checked"
-        :class="{ disabled: !isActive, 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && in_this_step && !isDeliveryActionDisabled && !in_send_que, 'sd-modern-button--primary': modernVendorPanel && in_this_step && !isDeliveryActionDisabled && !in_send_que }"
-        :disabled="modern ? isDeliveryActionDisabled : undefined"
-        :color="modern ? in_this_step && !isDeliveryActionDisabled && !in_send_que ? 'primary' : undefined : in_this_step ? 'primary' : '#000'"
+        :class="{ disabled: !isActive }"
+        :color="in_this_step ? 'primary' : '#000'"
         :loading="busy_sentOrder"
-        :size="(modern ? in_this_step && !isDeliveryActionDisabled && !in_send_que : in_this_step && !in_send_que) ? 'x-large' : undefined"
+        :size="in_this_step && !in_send_que ? 'x-large' : undefined"
         :variant="
-          modern ? in_this_step && !isDeliveryActionDisabled && !in_send_que ? 'flat' : 'outlined' : in_this_step && !in_send_que
+          in_this_step && !in_send_que
             ? 'elevated'
             : in_send_que
               ? 'flat'
@@ -765,10 +740,8 @@
         rounded
         @click="sentOrder"
       >
-        <b-vendor-order-icon v-if="modernVendorPanel" :name="is_pickup ? 'store' : 'truck'" :size="in_this_step && !isDeliveryActionDisabled ? 20 : 16" class="v-icon--start" />
-        <v-icon v-else-if="modern" start>{{ is_pickup ? 'storefront' : 'local_shipping' }}</v-icon>
-        <v-icon v-else-if="checked" start>check</v-icon>
-        <v-icon v-else-if="in_this_step && !in_send_que" :class="{ 'blink-me': !modern }" start
+        <v-icon v-if="checked" start>check</v-icon>
+        <v-icon v-else-if="in_this_step && !in_send_que" class="blink-me" start
           >fiber_manual_record
         </v-icon>
 
@@ -776,33 +749,32 @@
           {{
             is_pickup
               ? $t("order_delivery.pickup_ready_action")
-              : $t(modern ? 'process_center.modern.courier_action' : 'order_delivery.courier_action')
+              : $t('order_delivery.courier_action')
           }}
-          <div v-if="!modern" class="small mt-1">
+          <div class="small mt-1">
             {{
               is_pickup
                 ? $t("order_delivery.pickup_ready_action_subtitle")
-                : $t(modern ? 'process_center.modern.courier_subtitle' : 'order_delivery.courier_action_subtitle')
+                : $t('order_delivery.courier_action_subtitle')
             }}
           </div>
         </div>
       </v-btn>
-      <p v-if="modernVendorPanel && !checked" class="b-order-delivery-vendor__action-note">{{ $t(in_this_step ? 'vendor_fulfillment.delivery.ready_note' : 'vendor_fulfillment.delivery.prepare_first') }}</p>
       </div>
 
       <div class="dashed-hr my-3 mx-n5"></div>
 
       <!-- Send by delivery service -->
 
-      <div v-if="!isRolePanel && !noService && transportation_services?.length && !is_pickup" v-show="!modernVendorPanel || vendorDeliveryExpanded" :class="{ 'b-order-delivery-modern__services': modern }">
-        <div v-if="!IS_VENDOR_PANEL" :class="{ 'b-order-delivery-modern__queue': modern }">
+      <div v-if="!isRolePanel && !noService && transportation_services?.length && !is_pickup">
+        <div v-if="!IS_VENDOR_PANEL">
           <h3 class="mt-5">
-            <v-icon class="me-1" :color="modern ? undefined : 'black'">{{ modern ? 'playlist_add' : 'looks_two' }}</v-icon>
-            {{ $t(modern ? 'process_center.modern.queue_title' : 'order_delivery.option_add_to_que') }}
+            <v-icon class="me-1" color="black">looks_two</v-icon>
+            {{ $t('order_delivery.option_add_to_que') }}
           </h3>
           <p
             class="my-2 text-muted"
-            v-html="$t(modern ? 'process_center.modern.queue_help' : 'order_delivery.message_add_to_service')"
+            v-html="$t('order_delivery.message_add_to_service')"
           ></p>
 
           <s-dense-images-circles
@@ -821,18 +793,17 @@
 
           <v-row align="center" no-gutters>
             <v-btn
-              :class="{ disabled: !canAddToDeliveryQue || !isActive, 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && in_this_step && canAddToDeliveryQue && !isDeliveryActionDisabled && !in_send_que }"
-              :disabled="modern ? !canAddToDeliveryQue || isDeliveryActionDisabled : undefined"
-              :size="(modern ? in_this_step && canAddToDeliveryQue && !isDeliveryActionDisabled && !in_send_que : in_this_step) ? 'x-large' : undefined"
+              :class="{ disabled: !canAddToDeliveryQue || !isActive }"
+              :size="in_this_step ? 'x-large' : undefined"
               :variant="
-                modern ? in_this_step && canAddToDeliveryQue && !isDeliveryActionDisabled && !in_send_que ? 'flat' : 'outlined' : in_this_step && !in_send_que
+                in_this_step && !in_send_que
                   ? 'elevated'
                   : in_send_que
                     ? 'flat'
                     : 'outlined'
               "
               class="tnt text-start"
-              :color="modern ? in_this_step && canAddToDeliveryQue && !isDeliveryActionDisabled && !in_send_que ? 'primary' : undefined : 'primary'"
+              color="primary"
               min-width="230"
               rounded
               @click="
@@ -849,11 +820,11 @@
                     : $t("order_delivery.add_to_delivery_que_action")
                 }}
 
-                <div v-if="!modern" class="small mt-1">
+                <div class="small mt-1">
                   {{
                     in_send_que
                       ? "Order is in the delivery queue."
-                      : modern ? $t('process_center.modern.queue_help') : "Add the order to the delivery queue for batch shipping."
+                      : "Add the order to the delivery queue for batch shipping."
                   }}
                 </div>
               </div>
@@ -866,18 +837,14 @@
 
         <!-- ========================================= Delivery Service ========================================= -->
 
-        <div v-if="in_this_step && transportation_services?.length" :class="{ 'b-order-delivery-modern__instant': modern }">
+        <div v-if="in_this_step && transportation_services?.length">
           <h3 class="mt-5">
-            <b-vendor-order-icon v-if="modernVendorPanel" name="zap" :size="18" class="me-1" />
-            <v-icon v-else class="me-1" :color="modern ? undefined : 'black'">{{ modern ? 'bolt' : 'looks_3' }}</v-icon>
-            {{ $t(modern ? 'process_center.modern.instant_title' : 'order_delivery.option_instant_shipping') }}
+            <v-icon class="me-1" color="black">looks_3</v-icon>
+            {{ $t('order_delivery.option_instant_shipping') }}
           </h3>
-          <p v-if="modern" class="sd-modern-subtitle">{{ $t('process_center.modern.instant_help') }}</p>
           <div class="d-flex">
             <v-spacer></v-spacer>
             <v-select
-              :disabled="modernVendorPanel && vendorProcessingBlocked"
-              :class="{ 'b-order-delivery-modern__service-select': modern }"
               v-model="selected_transportation_service"
               v-intersect.quiet="autoSelectService(false)"
               :items="transportation_services"
@@ -888,7 +855,7 @@
               return-object
               rounded
               style="max-width: 230px"
-              :variant="modern ? 'underlined' : 'solo'"
+              variant="solo"
             >
               <template v-slot:selection="{ internalItem: item }">
                 <v-img
@@ -919,10 +886,9 @@
             </v-select>
           </div>
           <v-expand-transition>
-            <div v-if="transportation && selected_transportation_service && (!modernVendorPanel || !vendorProcessingBlocked)">
+            <div v-if="transportation && selected_transportation_service">
               <b-transportation-service-labels
                 :key="selected_transportation_service?.id"
-                :modern="modern"
                 :prominent-action="in_this_step && !isDeliveryActionDisabled"
                 :auto-calculate-rates="in_this_step"
                 :baskets="baskets"
@@ -948,43 +914,25 @@
       </div>
       </div>
 
-      <ul v-if="!modern && !is_pickup" class="tips mt-4">
+      <ul v-if="!is_pickup" class="tips mt-4">
         <li v-for="item in $tm('order_delivery.checklist')" :key="item">
           {{ item }}
         </li>
       </ul>
 
-      <v-row no-gutters :class="{ 'b-order-delivery-modern__details': modern }">
+      <v-row no-gutters>
 
-        <v-col :md="billing ? 4 : 6" :class="modern ? 'b-order-delivery-modern__destination' : 'p-2'" cols="12" sm="6">
+        <v-col :md="billing ? 4 : 6" class="p-2" cols="12" sm="6">
           <!-- ========================================= ADDRESS ========================================= -->
 
-          <div v-if="modern" class="b-order-delivery-modern__section-header">
-            <h3 class="b-order-delivery-modern__group-title">{{ is_pickup ? $t('process_center.modern.pickup_address') : $t('process_center.modern.destination_title') }}</h3>
-            <v-btn
-              v-if="!isRolePanel && !is_pickup && !isModernFulfillment"
-              :loading="busy_edit"
-              :disabled="modernVendorPanel && vendorProcessingBlocked"
-              class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
-              color="primary"
-              variant="text"
-              @click="editAddress()"
-            >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="pencil" :size="16" class="v-icon--start" />
-              <v-icon v-else start size="18">edit</v-icon>
-              {{ $t('global.actions.edit_address') }}
-            </v-btn>
-          </div>
 
           <s-order-receiver-info-card
-            :class="{ 'b-order-delivery-modern__receiver-card': modern, 'b-order-delivery-modern__receiver-card--pickup': modern && is_pickup }"
             :receiver-info="receiver_info"
             :hide-avatar="is_pickup"
-            :hide-navigation="modern && (!modernVendorPanel || vendorDeliveryExpanded)"
-            :title="is_pickup ? $t('process_center.modern.pickup_address') : modern ? $t('process_center.modern.destination_title') : null"
+            :title="is_pickup ? $t('process_center.modern.pickup_address') : null"
             :user-id="is_pickup ? null : buyer ? buyer.id : basket.user_id"
           >
-            <template v-if="!modern" v-slot:append-buttons>
+            <template v-slot:append-buttons>
               <v-btn
                 v-if="!isRolePanel && !is_pickup"
                 :loading="busy_edit"
@@ -1001,21 +949,15 @@
             </template>
           </s-order-receiver-info-card>
 
-          <p v-if="isModernFulfillment" class="sd-modern-notice mb-4"><v-icon size="17" aria-hidden="true">info_outline</v-icon><span class="sd-modern-notice__content">{{ $t('process_center.modern.fulfillment_receiver_managed_by_reseller') }}</span></p>
-
           <!-- ========================================= RECEIVER ========================================= -->
 
-          <div :class="{ 'b-order-delivery-modern__contact': modern }">
-          <component
-            :is="modern ? 'h3' : 'p'"
-            :class="modern ? 'b-order-delivery-modern__group-title' : 'font-weight-bold mb-2 mt-5'"
-          >
+          <div>
+          <p class="font-weight-bold mb-2 mt-5">
             {{ $t("order_delivery.receiver") }}
-          </component>
+          </p>
 
-          <p class="mb-1" :class="{ 'b-order-delivery-modern__contact-name': modern }">
+          <p class="mb-1">
             <small
-              v-if="!modern"
               >{{ $t("global.basket_order_info_summery.receiver") }} :
             </small>
             {{
@@ -1025,36 +967,17 @@
             }}
           </p>
 
-          <p v-if="receiver_contact.phone" class="mb-1" :class="{ 'b-order-delivery-modern__contact-phone': modern }">
-            <small v-if="!modern">{{ $t("global.basket_order_info_summery.phone") }} : </small>
-            <span v-if="modernVendorPanel || isModernFulfillment" v-copy dir="ltr">{{ receiver_contact.phone }}</span>
-            <bdi v-else-if="modern" dir="ltr">{{ receiver_contact.phone }}</bdi>
-            <span v-else v-copy>{{ receiver_contact.phone }}</span>
+          <p v-if="receiver_contact.phone" class="mb-1">
+            <small>{{ $t("global.basket_order_info_summery.phone") }} : </small>
+            <span v-copy>{{ receiver_contact.phone }}</span>
             <u-button-whatsapp
-              v-if="!modern"
               :shop="shop"
               :user="receiver_contact"
               class="ms-2"
             ></u-button-whatsapp>
           </p>
 
-          <div v-if="modern && receiver_contact.phone" class="b-order-delivery-modern__contact-actions" role="group" :aria-label="$t('order_delivery.receiver')">
-            <v-tooltip location="top" content-class="sd-modern-tooltip text-start" :open-on-focus="true">
-              <template #activator="{ props }">
-                <v-btn v-bind="props" :href="`tel:${receiver_contact.phone}`" icon variant="text" class="sd-modern-icon-button" :aria-label="$t('process_center.modern.receiver_call')"><b-vendor-order-icon v-if="modernVendorPanel" name="phone" :size="16" /><v-icon v-else size="18" aria-hidden="true">phone</v-icon></v-btn>
-              </template>
-              {{ $t('process_center.modern.receiver_call') }}
-            </v-tooltip>
-            <v-tooltip v-if="!modernVendorPanel && !isModernFulfillment" location="top" content-class="sd-modern-tooltip text-start" :open-on-focus="true">
-              <template #activator="{ props }">
-                <v-btn v-bind="props" icon variant="text" class="sd-modern-icon-button" :aria-label="$t('process_center.modern.receiver_phone_copy')" @click.stop="copyToClipboard(receiver_contact.phone)"><v-icon size="18" aria-hidden="true">content_copy</v-icon></v-btn>
-              </template>
-              {{ $t('process_center.modern.receiver_phone_copy') }}
-            </v-tooltip>
-            <u-button-whatsapp :shop="shop" :user="receiver_contact" modern></u-button-whatsapp>
-          </div>
-
-          <p class="mb-1" :class="{ 'b-order-delivery-modern__contact-date': modern }">
+          <p class="mb-1">
             <small
               >{{ $t("global.basket_order_info_summery.reserved_date") }} :
             </small>
@@ -1069,49 +992,31 @@
         <v-col
           :md="billing ? 4 : 6"
           :sm="billing ? 12 : 6"
-          :class="modern ? 'b-order-delivery-modern__location' : 'p-2'"
-          v-show="!modernVendorPanel || vendorDeliveryExpanded"
+          class="p-2"
           cols="12"
         >
-
-          <div v-if="modern" class="b-order-delivery-modern__section-header">
-            <h3 class="b-order-delivery-modern__group-title">{{ $t('process_center.modern.delivery_location') }}</h3>
-            <u-map-geo-button
-              v-if="receiver_info.location"
-              :location="receiver_info.location"
-              :transportation-type="receiver_info.type"
-              class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
-              rel="noopener noreferrer"
-              text
-            />
-          </div>
           <template v-if="receiver_info.location">
             <u-map-view
               v-if="$vuetify.display.smAndUp"
               v-model="receiver_info"
-              :center="modern ? receiver_info.location : center"
+              :center="center"
               :marker-position="receiver_info.location"
               :zoom="15"
-              :class="modern ? 'b-order-delivery-modern__map' : 'overflow-hidden rounded-18px border'"
+              class="overflow-hidden rounded-18px border"
               show-user-location
-              :style="modern ? undefined : 'width: 100%; aspect-ratio: 1; max-height: 420px'"
+              style="width: 100%; aspect-ratio: 1; max-height: 420px"
             />
             <u-map-image
               v-else
               :location="receiver_info.location"
-              :class="modern ? 'b-order-delivery-modern__map b-order-delivery-modern__map--image' : 'overflow-hidden rounded-18px border'"
+              class="overflow-hidden rounded-18px border"
               size="100%"
             >
             </u-map-image>
           </template>
-          <div v-else-if="modern" class="b-order-delivery-modern__map b-order-delivery-modern__map--empty">
-            <v-icon size="24" aria-hidden="true">location_off</v-icon>
-            <p class="b-order-delivery-modern__empty">{{ $t('process_center.modern.delivery_location_missing') }}</p>
-          </div>
 
-          <div v-if="!is_pickup && (!modern || (delivery_info?.distance !== undefined && delivery_info?.distance !== null))" :class="{ 'b-order-delivery-modern__distance': modern }" class="d-flex align-center py-1 small">
-            <b-vendor-order-icon v-if="modernVendorPanel" name="store" :size="16" />
-            <v-icon v-else>warehouse</v-icon>
+          <div v-if="!is_pickup" class="d-flex align-center py-1 small">
+            <v-icon>warehouse</v-icon>
             <div
               style="height: 2px; background-color: #111"
               class="flex-grow-1 mx-1"
@@ -1129,26 +1034,19 @@
               class="flex-grow-1 mx-1"
             ></div>
 
-            <b-vendor-order-icon v-if="modernVendorPanel" name="user-round" :size="16" />
-            <v-icon v-else>face</v-icon>
+            <v-icon>face</v-icon>
           </div>
 
           <!-- =================== Preferences >  Preferred Delivery Time =================== -->
-          <div v-if="!modern && delivery_info && delivery_info.custom">
+          <div v-if="delivery_info && delivery_info.custom">
             <p class="font-weight-bold mb-2 mt-5">
               {{
                 is_pickup
                   ? `${$t("global.commons.pickup")} · ${$t(
                       "global.commons.time",
                     )}`
-                  : $t(modern ? 'process_center.modern.requested_time' : 'order_delivery.preferred_delivery_time')
+                  : $t('order_delivery.preferred_delivery_time')
               }}
-              <v-tooltip v-if="modern && !is_pickup" location="top" content-class="sd-modern-tooltip text-start" :open-on-click="true">
-                <template #activator="{ props }">
-                  <v-btn v-bind="props" icon="info_outline" variant="text" class="sd-modern-icon-button sd-modern-info-button" :aria-label="$t('process_center.modern.requested_time_help')"></v-btn>
-                </template>
-                {{ $t('process_center.modern.requested_time_help') }}
-              </v-tooltip>
             </p>
 
             <div v-if="has_eta_weekday && days" class="py-2">
@@ -1198,133 +1096,23 @@
           </div>
         </v-col>
 
-        <div
-          v-if="modern"
-          v-show="!modernVendorPanel || vendorDeliveryExpanded"
-          class="b-order-delivery-modern__handoff"
-        >
-          <section>
-            <h3 class="b-order-delivery-modern__group-title">
-              {{ $t('process_center.preparing.delivery_type') }}
-              <v-tooltip v-if="!is_pickup" location="top" content-class="sd-modern-tooltip text-start" :open-on-focus="true" :open-on-click="true">
-                <template #activator="{ props }">
-                  <v-btn v-bind="props" :icon="modernVendorPanel ? true : 'info_outline'" variant="text" class="sd-modern-icon-button sd-modern-info-button b-order-delivery-modern__help" :aria-label="$t('process_center.modern.shipping_method_help_title')"><b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" /></v-btn>
-                </template>
-                {{ $t('process_center.modern.shipping_method_help') }}
-              </v-tooltip>
-            </h3>
-            <span v-if="transportation?.title" class="d-flex align-center ga-2"><img v-if="modernVendorPanel && transportation_icon" :src="transportation_icon" width="24" height="24" alt="" />{{ transportation.title }}</span>
-          </section>
-          <section class="b-order-delivery-modern__requested">
-            <h3 class="b-order-delivery-modern__group-title">
-              {{ is_pickup ? `${$t('global.commons.pickup')} · ${$t('global.commons.time')}` : $t('process_center.modern.requested_time') }}
-              <v-tooltip v-if="!is_pickup" location="top" content-class="sd-modern-tooltip text-start" :open-on-click="true">
-                <template #activator="{ props }">
-                  <v-btn v-bind="props" :icon="modernVendorPanel ? true : 'info_outline'" variant="text" class="sd-modern-icon-button sd-modern-info-button" :aria-label="$t('process_center.modern.requested_time_help')"><b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" /></v-btn>
-                </template>
-                {{ $t('process_center.modern.requested_time_help') }}
-              </v-tooltip>
-            </h3>
-            <div v-if="has_eta_date && delivery_info?.date" class="b-order-delivery-modern__eta">
-              <div>{{ has_eta_time ? getLocalTimeString(delivery_info.date) : getLocalDateString(delivery_info.date) }}</div>
-              <small>{{ getFromNowString(delivery_info.date) }}</small>
-            </div>
-            <template v-if="delivery_info?.custom">
-              <div v-if="has_eta_weekday && days?.length" class="b-order-delivery-modern__preferences">
-                <small>{{ $t('global.commons.days') }}: </small>
-                <v-chip v-for="item in days" :key="item.value" size="x-small" variant="text">
-                  <v-icon v-if="item.today" color="green" size="12" start>circle</v-icon>
-                  {{ $t(item.name) }}
-                </v-chip>
-              </div>
-              <div v-if="has_eta_timeframe && time_spans?.length" class="b-order-delivery-modern__preferences">
-                <small>{{ $t('global.commons.time') }}: </small>
-                <v-chip v-for="item in time_spans" :key="item.value" size="x-small" variant="text">
-                  <img :src="item.icon" class="me-1" width="14" />
-                  {{ $t(item.name) }}
-                </v-chip>
-              </div>
-            </template>
-            <p v-if="!has_requested_time" class="b-order-delivery-modern__empty">{{ $t(is_pickup ? 'process_center.modern.requested_pickup_time_empty' : 'process_center.modern.requested_time_empty') }}</p>
-          </section>
-        </div>
-
         <!-- ========================================= BILLING ========================================= -->
 
         <v-col
           v-if="billing"
-          :order="modern ? undefined : 'first'"
-          :class="modern ? 'b-order-delivery-modern__billing' : 'p-2 border-end-grater-md'"
+          order="first"
+          class="p-2 border-end-grater-md"
           cols="12"
           md="4"
           sm="6"
         >
-          <details v-if="isModernFulfillment">
-            <summary>
-              <span>{{ $t('process_center.payment_widget.billing_details') }}</span>
-              <v-icon size="18" aria-hidden="true">expand_more</v-icon>
-            </summary>
-            <p v-if="!display_billing || !Object.keys(display_billing).length">—</p>
-            <template v-else>
-              <u-text-value-dashed v-if="typeof display_billing.business === 'boolean'">
-                <template #label>{{ $t('global.commons.kind') }}</template>
-                {{ $t(display_billing.business ? 'global.commons.business' : 'global.commons.personal') }}
-              </u-text-value-dashed>
-              <template v-for="[field, label] in [['name', 'global.commons.name'], ['country', 'global.commons.country'], ['state', 'global.commons.state'], ['address', 'global.commons.address'], ['tax_id', 'process_center.modern.fulfillment_tax_id']]" :key="field">
-                <u-text-value-dashed v-if="display_billing[field]">
-                  <template #label>{{ $t(label) }}</template>
-                  <bdi>{{ field === 'country' ? getCountryName(display_billing[field]) : display_billing[field] }}</bdi>
-                </u-text-value-dashed>
-              </template>
-            </template>
-          </details>
-          <s-order-bill-card
-            v-if="!isModernFulfillment"
-            :class="{ 'b-order-delivery-modern__bill-card': modern }"
-            :basket="basket"
-            :billing="display_billing"
-          >
-            <template v-if="modern" #summary="{ finalPrice }">
-              <summary>
-                <span>{{ $t('process_center.modern.bill_summary') }}</span>
-                <u-price :amount="finalPrice" :currency="basket.currency" />
-                <v-icon size="18" aria-hidden="true">expand_more</v-icon>
-              </summary>
-            </template>
-            <template v-if="modern" #billing-header>
-              <h3 class="sd-modern-list-header b-order-delivery-modern__billing-heading">{{ $t('process_center.payment_widget.billing_details') }}</h3>
-            </template>
-            <template v-if="modern && !IS_VENDOR_PANEL && !isRolePanel" #append>
-              <v-btn
-                :href="window.API.GET_ORDERS_PDF(shop.id, basket.id, OrderExportPdfType.RECEIPT, 'pdf')"
-                class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-delivery-modern__receipt"
-                color="primary"
-                variant="text"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <v-icon start>download</v-icon>
-                {{ $t('process_center.modern.download_receipt') }}
-                <v-icon end>north_east</v-icon>
-              </v-btn>
-            </template>
-          </s-order-bill-card>
+          <s-order-bill-card :basket="basket" :billing="display_billing"></s-order-bill-card>
         </v-col>
       </v-row>
 
       <!-- ========================================= Tracking Code & URL ========================================= -->
-      <b-order-dashboard-tracking-details
-        v-if="modern && delivery_info && !is_pickup"
-        v-show="!modernVendorPanel || vendorDeliveryExpanded"
-        :key="basket.id"
-        :delivery-info="delivery_info"
-        :editable="trackingEditable"
-        :vendor-guidance="modernVendorPanel"
-        class="b-order-delivery-modern__tracking"
-        @set-tracking="setTracking"
-      />
       <v-expansion-panels
-        v-else-if="delivery_info && !is_pickup"
+        v-if="delivery_info && !is_pickup"
         v-model="track_expanded"
         class="my-3 max-width-field-large mx-auto"
       >
@@ -1392,210 +1180,141 @@
 
       <!-- ========================================= Delivery Timeline ========================================= -->
 
-      <section
-        v-if="hasDeliveryTimeline"
-        v-show="!modernVendorPanel || vendorDeliveryExpanded"
-        :class="{ 'b-order-delivery-modern__timeline': modern }"
-      >
-        <component
-          :is="modern ? 'delivery-timeline-transportation-order' : 'v-row'"
-          :class="{ 'my-0': !modern }"
-          v-bind="modern ? {
-            modern,
-            deliveryInfo: delivery_info,
-            shop,
-            transportationOrder: transportation_order,
-            fulfillmentState: basket.delivery_state,
-            deliverAt: basket.delivery_at,
-            pickup: !!is_pickup,
-            readonly: isRolePanel || vendorProcessingBlocked,
-          } : { align: 'center' }"
-          @refresh-service="refreshDeliveryServiceOrder"
-        >
-          <template v-if="modern && pickupAddress" #default>
-            <div class="b-order-delivery-modern__pickup-address">
-              <v-icon size="16" aria-hidden="true">location_on</v-icon>
-              <div>
-                <strong>{{ $t('process_center.modern.pickup_address') }}</strong>
-                <p><bdi>{{ pickupAddress }}</bdi></p>
-              </div>
-            </div>
-          </template>
-          <template v-if="!modern || showCourierPanel" v-slot:[courierPanelSlot]>
-            <component
-              :is="modern ? 'div' : 'v-col'"
-              :class="modern ? 'b-order-delivery-modern__courier-panel' : 'd-flex justify-center'"
-              v-bind="modern ? {} : { cols: 12, orderSm: 2, sm: 6 }"
-            >
-              <div
-                :class="modern ? 'b-order-delivery-modern__courier-actions' : 'd-flex flex-column align-center border rounded-18px overflow-hidden'"
-              >
-                <template v-if="qrcode_value">
-                  <h4 v-if="modern" class="b-order-delivery-modern__qr-title">
-                    {{ $t('process_center.modern.courier_qr_title') }}
-                  </h4>
-                  <a
-                    :href="qrcode_value"
-                    class="d-inline-block position-relative"
-                    :class="modern ? 'b-order-delivery-modern__qr-link' : 'widget-hover ma-1 mt-3 rounded-lg overflow-hidden'"
-                    style="line-height: 0"
-                    target="_blank"
-                    :aria-label="modern ? $t('process_center.modern.courier_qr_title') : undefined"
-                    :rel="modern ? 'noopener noreferrer' : undefined"
+      <section v-if="hasDeliveryTimeline">
+        <v-row class="my-0" align="center">
+          <v-col class="d-flex justify-center" cols="12" order-sm="2" sm="6">
+            <div class="d-flex flex-column align-center border rounded-18px overflow-hidden">
+              <template v-if="qrcode_value">
+                <a
+                  :href="qrcode_value"
+                  class="d-inline-block position-relative widget-hover ma-1 mt-3 rounded-lg overflow-hidden"
+                  style="line-height: 0"
+                  target="_blank"
+                >
+                  <u-qrcode
+                    :options="{ width: $vuetify.display.md ? 150 : 200 }"
+                    :value="qrcode_value"
+                    class="qrcode"
+                  />
+                  <v-avatar
+                    v-if="
+                      (transportation_order.service &&
+                        transportation_order.track) ||
+                      transportation_order.person
+                    "
+                    class="center-absolute avatar-gradient -thin -role"
+                    color="#fff"
+                    size="24"
                   >
-                    <u-qrcode
-                      :key="modern ? transportation_order.id : undefined"
-                      :options="{ width: modern ? 164 : $vuetify.display.md ? 150 : 200 }"
-                      :value="qrcode_value"
-                      class="qrcode"
-                    />
-                    <v-avatar
-                      v-if="
-                        (transportation_order.service &&
-                          transportation_order.track) ||
-                        transportation_order.person
+                    <img
+                      v-if="transportation_order.service"
+                      :src="
+                        DeliveryServiceHelper.GetDeliveryServiceIconById(
+                          transportation_order.service.service_id,
+                        )
                       "
-                      class="center-absolute avatar-gradient -thin -role"
-                      color="#fff"
-                      size="24"
-                    >
-                      <img
-                        v-if="transportation_order.service"
-                        :src="
-                          DeliveryServiceHelper.GetDeliveryServiceIconById(
-                            transportation_order.service.service_id,
-                          )
-                        "
-                      />
-                      <img
-                        v-else
-                        :src="getUserAvatar(transportation_order.person.user_id)"
-                      />
-                    </v-avatar>
-                    <v-tooltip
-                      v-if="!modern"
-                      activator="parent"
-                      content-class="text-start"
-                      :max-width="320"
-                    >
-                      Your courier can scan this QR code to get order information
-                      and take action. Also you can track the order by scanning this
-                      QR. <b>[Do not share it with customer]</b>
-                    </v-tooltip>
-                  </a>
-
-                  <v-list-subheader v-if="!modern">
-                    <v-icon class="me-1">qr_code_scanner</v-icon>
-                    Scan this QR code
-                  </v-list-subheader>
-                  <v-btn
-                    v-else
-                    class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-delivery-modern__qr-copy"
-                    color="primary"
-                    variant="text"
-                    @click="copyToClipboard(qrcode_value)"
+                    />
+                    <img
+                      v-else
+                      :src="getUserAvatar(transportation_order.person.user_id)"
+                    />
+                  </v-avatar>
+                  <v-tooltip
+                    activator="parent"
+                    content-class="text-start"
+                    :max-width="320"
                   >
-                    <v-icon start size="16" aria-hidden="true">content_copy</v-icon>
-                    {{ $t('process_center.modern.courier_qr_copy') }}
-                  </v-btn>
-                </template>
+                    Your courier can scan this QR code to get order information
+                    and take action. Also you can track the order by scanning this
+                    QR. <b>[Do not share it with customer]</b>
+                  </v-tooltip>
+                </a>
 
-                <v-btn
-                  v-if="!isRolePanel && transportation_order.person"
-                  :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }"
-                  :to="
-                    IS_VENDOR_PANEL
-                      ? {}
-                      : courierPageTo || {
-                          name: 'BPageTransportationCouriers',
-                          params: {
-                            transportation_id:
-                              transportation_order.transportation_id,
-                          },
-                        }
-                  "
-                  :block="!modern"
-                  class="tnt"
-                  color="primary"
-                  variant="text"
-                >
-                  <b-vendor-order-icon v-if="modernVendorPanel" name="user-round" :size="16" class="me-1" />
-                  <v-icon v-else class="me-1" size="small">delivery_dining</v-icon>
-                  {{ courierPageTo ? $t("courier_page.order.open_courier") : $t("order_delivery.manage_couriers") }}
-                </v-btn>
-                <v-btn
-                  v-else-if="!isRolePanel && transportation_order.service"
-                  :class="{ 'sd-modern-button sd-modern-button--compact sd-modern-button--inline': modern }"
-                  :to="
-                    IS_VENDOR_PANEL
-                      ? {
-                          name: 'VPageTransportationServiceOrders',
-                          params: {
-                            transportation_id:
-                              transportation_order.transportation_id,
-                            service_id: transportation_order.service.id,
-                          },
-                        }
-                      : {
-                          name: 'BPageTransportationServiceOrders',
-                          params: {
-                            transportation_id:
-                              transportation_order.transportation_id,
-                            service_id: transportation_order.service.id,
-                          },
-                        }
-                  "
-                  :block="!modern"
-                  class="tnt"
-                  color="primary"
-                  variant="text"
-                >
-                  <b-vendor-order-icon v-if="modernVendorPanel" name="truck" :size="16" class="v-icon--start" />
-                  <v-icon v-else start>local_shipping</v-icon>
-                  {{ $t("order_delivery.manage_service") }}
-                </v-btn>
+                <v-list-subheader>
+                  <v-icon class="me-1">qr_code_scanner</v-icon>
+                  Scan this QR code
+                </v-list-subheader>
+              </template>
 
-                <v-btn
-                  v-if="!modern && qrcode_value"
-                  class="tnt"
-                  @click="copyToClipboard(qrcode_value)"
-                >
-                  <v-icon start>content_copy</v-icon>
-                  Send the QR link to the courier.
-                </v-btn>
-                <details v-if="modern && qrcode_value" class="b-order-delivery-modern__qr-instructions">
-                  <summary>
-                    {{ $t('process_center.modern.courier_qr_instructions') }}
-                    <v-icon size="16" aria-hidden="true">expand_more</v-icon>
-                  </summary>
-                  <p>
-                    {{ $t(transportation_order.service && transportation_order.track
-                      ? 'process_center.modern.courier_qr_tracking_help'
-                      : 'process_center.modern.courier_qr_help') }}
-                  </p>
-                </details>
-              </div>
-            </component>
-            <v-col v-if="!modern" cols="12" order-sm="1" sm="6">
-              <delivery-timeline-transportation-order
-                v-if="transportation_order"
-                :delivery-info="delivery_info"
-                :shop="shop"
-                :transportation-order="transportation_order"
-                :readonly="isRolePanel || vendorProcessingBlocked"
-                @refresh-service="refreshDeliveryServiceOrder"
+              <v-btn
+                v-if="!isRolePanel && transportation_order.person"
+                :to="
+                  IS_VENDOR_PANEL
+                    ? {}
+                    : courierPageTo || {
+                        name: 'BPageTransportationCouriers',
+                        params: {
+                          transportation_id:
+                            transportation_order.transportation_id,
+                        },
+                      }
+                "
+                block
+                class="tnt"
+                color="primary"
+                variant="text"
               >
-              </delivery-timeline-transportation-order>
-            </v-col>
-          </template>
-        </component>
+                <v-icon class="me-1" size="small">delivery_dining</v-icon>
+                {{ courierPageTo ? $t("courier_page.order.open_courier") : $t("order_delivery.manage_couriers") }}
+              </v-btn>
+              <v-btn
+                v-else-if="!isRolePanel && transportation_order.service"
+                :to="
+                  IS_VENDOR_PANEL
+                    ? {
+                        name: 'VPageTransportationServiceOrders',
+                        params: {
+                          transportation_id:
+                            transportation_order.transportation_id,
+                          service_id: transportation_order.service.id,
+                        },
+                      }
+                    : {
+                        name: 'BPageTransportationServiceOrders',
+                        params: {
+                          transportation_id:
+                            transportation_order.transportation_id,
+                          service_id: transportation_order.service.id,
+                        },
+                      }
+                "
+                block
+                class="tnt"
+                color="primary"
+                variant="text"
+              >
+                <v-icon start>local_shipping</v-icon>
+                {{ $t("order_delivery.manage_service") }}
+              </v-btn>
+
+              <v-btn
+                v-if="qrcode_value"
+                class="tnt"
+                @click="copyToClipboard(qrcode_value)"
+              >
+                <v-icon start>content_copy</v-icon>
+                Send the QR link to the courier.
+              </v-btn>
+            </div>
+          </v-col>
+          <v-col cols="12" order-sm="1" sm="6">
+            <delivery-timeline-transportation-order
+              v-if="transportation_order"
+              :delivery-info="delivery_info"
+              :shop="shop"
+              :transportation-order="transportation_order"
+              :readonly="isRolePanel"
+              @refresh-service="refreshDeliveryServiceOrder"
+            >
+            </delivery-timeline-transportation-order>
+          </v-col>
+        </v-row>
       </section>
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ To Buyer ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <!-- Step 5 : Delivery to the customer > Confirmed by the customer or the transportation system -->
       <div
         v-if="basket.delivery_state === PhysicalOrderStates.SentOrder.code"
-        :class="{ 'b-order-delivery-modern__sent': modern }"
         class="pb-3"
       >
         <p
@@ -1604,79 +1323,66 @@
           v-html="$t('order_delivery.manual.message')"
         ></p>
 
-        <div :class="{ 'b-order-delivery-modern__sent-actions': modern && !modernVendorPanel }">
+        <div>
           <div class="rounded-btns m-2">
             <v-btn
-              :class="{ 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && is_current_receipt_step && !busy_toCustomer, 'sd-modern-button--primary': modernVendorPanel && is_current_receipt_step && !busy_toCustomer }"
-              :disabled="(isRolePanel || modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || busy_toCustomer)"
-              :size="modern && is_current_receipt_step && !busy_toCustomer ? 'x-large' : undefined"
+              :disabled="isRolePanel && (!is_current_receipt_step || busy_toCustomer)"
               class="m-1"
-              :color="modern ? is_current_receipt_step && !busy_toCustomer ? 'primary' : undefined : 'primary'"
+              color="primary"
               rounded
-              :variant="modern && !(is_current_receipt_step && !busy_toCustomer) ? 'outlined' : 'flat'"
+              variant="flat"
               @click.stop="
                 accept_action = false;
                 dialog_received_by_customer = true;
               "
             >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="circle-check" :size="20" class="me-1" />
-              <v-icon v-else class="mae-1">check</v-icon>
+              <v-icon class="mae-1">check</v-icon>
               {{
                 is_pickup
                   ? $t('process_center.modern.pickup_confirm')
-                  : $t(modern ? 'process_center.modern.confirm_delivered' : 'order_delivery.manual.action_received')
+                  : $t('order_delivery.manual.action_received')
               }}
             </v-btn>
 
             <v-btn
               v-if="!isRolePanel"
-              :disabled="(modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || busy_return)"
-              :class="{ 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && !modernVendorPanel && is_current_receipt_step && !busy_return }"
-              :size="modern && !modernVendorPanel && is_current_receipt_step && !busy_return ? 'x-large' : undefined"
               class="ma-1"
-              :color="modernVendorPanel ? 'error' : '#E64A19'"
+              color="#E64A19"
               rounded
-              :variant="modernVendorPanel || (modern && (!is_current_receipt_step || busy_return)) ? 'outlined' : 'flat'"
+              variant="flat"
               @click.stop="
                 accept_action = false;
                 dialog_returned_by_customer = true;
               "
             >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="package-open" :size="16" class="v-icon--start" />
-              <v-icon v-else start>close</v-icon>
+              <v-icon start>close</v-icon>
               {{
                 is_pickup
                   ? $t('process_center.modern.pickup_return')
-                  : $t(modern ? 'process_center.modern.delivery_return' : 'order_delivery.manual.action_returned')
+                  : $t('order_delivery.manual.action_returned')
               }}
             </v-btn>
           </div>
 
           <!-- Auto complete count down - 14 days after last updated_at -->
-          <s-order-delivery-auto-complete
-            v-if="!isModernFulfillment || basket.auto_complete_at"
-            class="b-order-delivery-modern__countdown"
-            :basket="basket"
-          ></s-order-delivery-auto-complete>
+          <s-order-delivery-auto-complete :basket="basket"></s-order-delivery-auto-complete>
         </div>
 
-        <p v-if="!is_pickup && (!isModernFulfillment || basket.auto_complete_at)" class="mt-2">
-          <b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" class="me-1" />
-          <i v-else class="fas fa-info-circle text-primary" />
+        <p v-if="!is_pickup" class="mt-2">
+          <i class="fas fa-info-circle text-primary" />
           {{ $t("order_delivery.auto_complete_note") }}
         </p>
       </div>
 
       <v-alert
         v-if="basket.delivery_state === PhysicalOrderStates.ToCustomer.code"
-        :class="modern ? 'sd-modern-notice b-order-delivery-modern__completed' : 'mt-2'"
+        class="mt-2"
         density="compact"
-        :icon="modernVendorPanel ? false : 'check'"
+        icon="check"
         rounded="xl"
-        :type="modern ? undefined : 'success'"
-        :variant="modern ? 'flat' : 'tonal'"
+        type="success"
+        variant="tonal"
       >
-        <template v-if="modernVendorPanel" #prepend><b-vendor-order-icon name="circle-check" :size="20" /></template>
         <b>
           <span v-if="is_pickup">
             {{ $t("global.commons.pickup") }} ·
@@ -1692,8 +1398,7 @@
           "
           class="small m-0"
         >
-          <b-vendor-order-icon v-if="modernVendorPanel" name="clock" :size="14" class="me-1" />
-          <v-icon v-else class="me-1" size="small">access_time</v-icon>
+          <v-icon class="me-1" size="small">access_time</v-icon>
 
           <b> {{ getFromNowString(basket.delivery_at) }}</b>
 
@@ -1711,10 +1416,9 @@
       max-width="98vw"
       width="640"
     >
-      <v-card class="text-start" :class="{ 'b-order-delivery-dialog-modern': modern }" rounded="t-xl">
+      <v-card class="text-start" rounded="t-xl">
         <v-card-title class="text-wrap">
-          <b-vendor-order-icon v-if="modernVendorPanel" name="circle-check" :size="20" class="me-2" />
-          <v-icon v-else class="me-2">assignment_turned_in</v-icon>
+          <v-icon class="me-2">assignment_turned_in</v-icon>
 
           {{
             is_pickup
@@ -1749,27 +1453,24 @@
         <v-card-actions>
           <div class="widget-buttons">
             <v-btn
-              :class="{ 'sd-modern-button sd-modern-button--compact': modern }"
-              :size="modern ? undefined : 'x-large'"
+              size="x-large"
               variant="text"
               @click="dialog_received_by_customer = false"
             >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="x" :size="16" class="v-icon--start" />
-              <v-icon v-else start>close</v-icon>
+              <v-icon start>close</v-icon>
               {{ $t("global.actions.cancel") }}
             </v-btn>
 
             <v-btn
-              :class="{ disabled: !accept_action, 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && is_current_receipt_step && accept_action && !busy_toCustomer, 'sd-modern-button--primary': modernVendorPanel && is_current_receipt_step && accept_action && !busy_toCustomer }"
-              :disabled="(isRolePanel || modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || !accept_action || busy_toCustomer)"
+              :class="{ disabled: !accept_action }"
+              :disabled="isRolePanel && (!is_current_receipt_step || !accept_action || busy_toCustomer)"
               :loading="busy_toCustomer"
-              :color="modern ? is_current_receipt_step && accept_action && !busy_toCustomer ? 'primary' : undefined : 'primary'"
-              :size="!modern || (is_current_receipt_step && accept_action && !busy_toCustomer) ? 'x-large' : undefined"
-              :variant="modern ? is_current_receipt_step && accept_action && !busy_toCustomer ? 'flat' : 'outlined' : 'elevated'"
+              color="primary"
+              size="x-large"
+              variant="elevated"
               @click="toCustomer()"
-              :prepend-icon="modernVendorPanel ? undefined : 'where_to_vote'"
+              prepend-icon="where_to_vote"
             >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="circle-check" :size="is_current_receipt_step && accept_action && !busy_toCustomer ? 20 : 16" class="v-icon--start" />
               {{
                 is_pickup
                 ? $t('process_center.modern.pickup_confirm')
@@ -1790,10 +1491,9 @@
       max-width="98vw"
       width="640"
     >
-      <v-card class="text-start" :class="{ 'b-order-delivery-dialog-modern': modern }" rounded="t-xl">
+      <v-card class="text-start" rounded="t-xl">
         <v-card-title class="text-wrap">
-          <b-vendor-order-icon v-if="modernVendorPanel" name="package-open" :size="20" class="me-2" />
-          <v-icon v-else class="me-2">assignment_return</v-icon>
+          <v-icon class="me-2">assignment_return</v-icon>
           {{
             is_pickup
               ? $t('process_center.modern.pickup_return')
@@ -1814,27 +1514,23 @@
         <v-card-actions>
           <div class="widget-buttons">
             <v-btn
-              :class="{ 'sd-modern-button sd-modern-button--compact': modern }"
-              :size="modern ? undefined : 'x-large'"
+              size="x-large"
               variant="text"
               @click="dialog_returned_by_customer = false"
             >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="x" :size="16" class="v-icon--start" />
-              <v-icon v-else start>close</v-icon>
+              <v-icon start>close</v-icon>
               {{ $t("global.actions.cancel") }}
             </v-btn>
 
             <v-btn
-              :class="{ disabled: !accept_action, 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && is_current_receipt_step && accept_action && !busy_return }"
+              :class="{ disabled: !accept_action }"
               :loading="busy_return"
-              :disabled="(modernVendorPanel || isModernFulfillment) && (!is_current_receipt_step || !accept_action || busy_return)"
               color="red-darken-1"
-              :size="!modern || (is_current_receipt_step && accept_action && !busy_return) ? 'x-large' : undefined"
-              :variant="modern && !(is_current_receipt_step && accept_action && !busy_return) ? 'outlined' : 'flat'"
+              size="x-large"
+              variant="flat"
               @click="returnDelivery()"
             >
-              <b-vendor-order-icon v-if="modernVendorPanel" name="package-open" :size="is_current_receipt_step && accept_action && !busy_return ? 20 : 16" class="me-1" />
-              <v-icon v-else class="me-1">airline_stops</v-icon>
+              <v-icon class="me-1">airline_stops</v-icon>
 
               {{
                 is_pickup
@@ -1881,7 +1577,6 @@ import { BEventBusMixin } from "../../../../utils/events/BEventBusMixin.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
 import { OrderExportPdfType } from "@selldone/core-js/enums/order/OrderExportPdfType.ts";
-import BVendorOrderIcon from "../../../process-center/list/icon/BVendorOrderIcon.vue";
 import { VendorMemberTypes } from "@selldone/core-js/models/shop/vendor/vendor_member.model";
 
 export default {
@@ -1891,7 +1586,6 @@ export default {
     BOrderDashboardTrackingDetails,
     BOrderProcessingIcon,
     BOrderStepStatus,
-    BVendorOrderIcon,
     UWidgetHeader,
     UMapImage,
     UMapView,
@@ -1970,7 +1664,6 @@ export default {
       busy_edit: false,
 
       accept_action: false,
-      vendor_details_expanded: null,
     };
   },
 
@@ -1993,12 +1686,9 @@ export default {
       return this.modernVendorPanel && (this.vendorReadOnly || !!this.basket.reject ||
         ![Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status));
     },
-    vendorDeliveryExpanded() {
-      return this.vendor_details_expanded ?? [
-        Basket.PhysicalOrderStates.PreparingOrder.code,
-        Basket.PhysicalOrderStates.SentOrder.code,
-        Basket.PhysicalOrderStates.ToCustomer.code,
-      ].includes(this.basket.delivery_state);
+    /** 🏭 Collective marketplaces (the default mode) receive vendor packages at their own warehouse. */
+    vendorCollective() {
+      return this.modernVendorPanel && this.shop.marketplace?.mode !== "Direct";
     },
     DeliveryServiceHelper() {
       return DeliveryServiceHelper;
@@ -2011,7 +1701,7 @@ export default {
     deliveryStepStatus() {
       if (this.basket.reject || ![Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status)) return null;
       if (this.isDelivered) return "complete";
-      if (!this.isRolePanel && !this.modernVendorPanel && !this.writeShopAccess?.("ORDERS")) return null;
+      if (this.modernVendorPanel ? this.vendorReadOnly : !this.isRolePanel && !this.writeShopAccess?.("ORDERS")) return null;
       const canSend = this.in_this_step && !this.isDeliveryActionDisabled;
       const canConfirmReceipt = this.is_current_receipt_step && !this.busy_toCustomer && !this.busy_return;
       return canSend || canConfirmReceipt ? "active" : null;
@@ -2040,7 +1730,8 @@ export default {
     shippingMethod() {
       if (this.checked) return this.transportation_order?.service ? "service" : "courier";
       if (!this.in_this_step) return null;
-      if (!this.hasShippingOptions) return "courier";
+      // A vendor who cannot act gets no service panel: it looks up carrier rates on its own.
+      if (!this.hasShippingOptions || this.vendorProcessingBlocked) return "courier";
       return this.method_choice ?? "service";
     },
     activeTransportationService() {
@@ -2257,16 +1948,6 @@ export default {
       ].includes(this.basket.delivery_state);
     },
 
-    courierPanelSlot() {
-      return this.modern ? "side" : "default";
-    },
-
-    showCourierPanel() {
-      if (this.is_pickup || !this.transportation_order) return false;
-      const { person, service } = this.transportation_order;
-      return !!this.qrcode_value || (!this.isRolePanel && !!(person || service));
-    },
-
     qrcode_value() {
       if (!this.transportation_order) return null;
 
@@ -2355,12 +2036,10 @@ export default {
 
   watch: {
     "basket.id"() {
-      this.vendor_details_expanded = null;
       this.accept_action = false;
       this.method_choice = null;
     },
     "basket.delivery_state"() {
-      this.vendor_details_expanded = null;
       this.accept_action = false;
     },
     vendorReadOnly(readonly) {
@@ -2499,49 +2178,10 @@ export default {
   &__subtitle { display: flex; align-items: center; gap: 4px; margin: 4px 0 0; font-size: 13px; line-height: 19px; }
   &__help { pointer-events: auto; }
   &__body { display: flex; flex-direction: column; container: order-delivery / inline-size; }
-  &__details {
-    order: -2;
-    display: grid;
-    grid-template-columns: minmax(0, 0.79fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 18px 24px;
-    margin: 0;
-    padding-block-start: 14px;
-    border-block-start: 1px solid var(--sd-modern-border);
-  }
-  &__details > div { width: auto; max-width: none; padding: 0; min-width: 0; overflow-wrap: anywhere; }
-  &__section-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; min-height: 34px; margin-block-end: 6px; }
-  &__group-title { display: flex; align-items: center; gap: 5px; margin: 0; font-size: 13px; font-weight: 500; line-height: 19px; }
-  &__details :deep(p) { font-size: 13px; line-height: 20px; }
-  &__details :deep(.s--value-dashed) { font-size: 12px; line-height: 18px; }
-  &__receiver-card :deep(> p > small), &__bill-card :deep(.s--value-dashed > small), &__contact small, &__eta > small, &__preferences > small { font-size: 12px; font-weight: 400; }
-  &__details :deep(.font-weight-bold), &__billing :deep(b) { font-weight: 500 !important; }
+  &__bill-card :deep(.s--value-dashed > small) { font-size: 12px; font-weight: 400; }
+  &__billing :deep(b) { font-weight: 500 !important; }
   &__billing :deep(.text-success) { color: inherit !important; font-size: 13px !important; font-weight: 500 !important; }
-  &__receiver-card { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 4px 10px; align-items: start; }
-  &__receiver-card :deep(> p) { grid-column: 2; margin: 0 !important; }
-  &__receiver-card :deep(> p:first-child) { display: none; }
-  &__receiver-card :deep(> div.text-center) { grid-column: 1; grid-row: 1 / span 3; text-align: start !important; }
-  &__receiver-card :deep(.v-avatar) { width: 38px !important; height: 38px !important; margin: 0 !important; }
-  &__receiver-card :deep(> .v-btn) { grid-column: 2; justify-self: start; margin-inline: 0 !important; }
-  &__receiver-card :deep(> .s-order-receiver-info-card__address) { grid-row: 1; font-size: 17px; font-weight: 500; line-height: 24px; }
-  &__receiver-card :deep(> .s-order-receiver-info-card__address > small) { display: none; }
-  &__receiver-card--pickup { grid-template-columns: minmax(0, 1fr); }
-  &__receiver-card--pickup :deep(> p) { grid-column: 1; }
-  &__contact { display: grid; gap: 6px; margin-block-start: 19px; padding-block-start: 16px; border-block-start: 1px solid var(--sd-modern-border); }
-  &__contact > p { margin: 0 !important; }
-  &__contact > p.b-order-delivery-modern__contact-name { font-size: 14px; line-height: 20px; font-weight: 500; margin-block-start: 4px !important; }
-  &__contact-phone { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  &__contact-actions { --sd-modern-icon-button-size: 32px; display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-block: 3px 0; }
-  &__contact-date { color: var(--sd-modern-muted); }
-  &__map { width: 100%; height: clamp(250px, 41cqi, 332px); overflow: hidden; border: 1px solid var(--sd-modern-border); border-radius: 12px; }
-  &__map--image :deep(img) { object-fit: cover; }
-  &__map--empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; background: var(--sd-modern-inset); color: var(--sd-modern-muted); }
-  &__map--empty p { margin: 0; }
-  &__handoff, &__billing { grid-column: 1 / -1; border-block-start: 1px solid var(--sd-modern-border); }
-  &__details > &__handoff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-block-start: 12px; }
-  &__handoff &__group-title { min-height: 28px; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
-  &__handoff &__empty { margin-block-start: 0; }
-  &__handoff &__eta { font-size: 13px; }
+  &__billing { grid-column: 1 / -1; border-block-start: 1px solid var(--sd-modern-border); }
   &__billing :deep(summary) {
     display: flex;
     align-items: center;
@@ -2563,104 +2203,15 @@ export default {
   &__bill-card :deep(.s--value-dashed) { padding-block: 4px; gap: 12px; }
   &__billing-heading { border-block-start: 1px solid var(--sd-modern-border); padding-block-start: 14px; margin: 14px 0 8px; }
   &__receipt { margin-block-start: 12px; }
-  &__distance { margin-block-start: 4px; color: var(--sd-modern-muted); }
-  &__distance > div { height: 1px !important; background: var(--sd-modern-border) !important; }
-  &__distance b { font-weight: 400; }
-  &__distance > .v-icon { font-size: 16px; }
-  &__eta { font-size: 12px; line-height: 20px; }
-  &__eta > small { color: var(--sd-modern-muted); }
-  &__empty { margin: 7px 0 0; color: var(--sd-modern-muted); font-size: 12px; line-height: 20px; }
-  &__preferences { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-block-start: 6px; }
-  &__preferences :deep(.v-chip) { background: transparent !important; color: inherit !important; }
-  &__preferences :deep(.v-chip__underlay) { display: none; }
-  &__tracking, &__timeline, &__sent { margin-inline: calc(-1 * var(--order-delivery-inset)); padding-inline: var(--order-delivery-inset); border-block-start: 1px solid var(--sd-modern-border); }
-  &__shipping { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 20px 24px; padding-block: 20px; border-block-start: 1px solid var(--sd-modern-border); }
-  &__shipping > .dashed-hr, &__queue > .dashed-hr { display: none; }
-  &__services { display: contents; }
-  &__courier, &__queue { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-  &__courier > .v-btn, &__queue > .v-row { margin-block-start: auto; }
-  &__queue > .v-row { width: 100%; }
-  // Keep disabled flat-button overlays from darkening the quiet neutral surface.
-  &__courier > .v-btn--disabled :deep(.v-btn__overlay),
-  &__queue > .v-row > .v-btn--disabled :deep(.v-btn__overlay) { opacity: 0; }
-  &__instant { min-width: 0; }
-  &__shipping h3 { margin: 0 !important; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 20px; }
-  &__shipping h3 > .v-icon { color: var(--sd-modern-muted); font-size: 19px; }
-  &__shipping p { margin-block: 6px 12px !important; color: var(--sd-modern-muted); font-size: 11px; line-height: 17px; }
-  &__shipping .v-btn { min-width: 0 !important; }
-  &__instant { grid-column: 1 / -1; border-block-start: 1px solid var(--sd-modern-border); padding-block-start: 20px; }
-  &__tracking { width: auto; margin-block: 0; border-radius: 0; }
-  &__tracking:last-child { margin-block-end: -20px; }
   &__service-select :deep(.v-field__input) { font-family: inherit; font-size: 13px; line-height: 20px; }
-  &__timeline { padding-block: 16px 18px; font-size: 13px; }
-  &__courier-panel { min-inline-size: 0; }
-  &__courier-actions { display: grid; justify-items: start; gap: 4px; }
-  &__qr-title { margin: 0 0 4px; font-family: inherit; font-size: 14px; font-weight: 600; line-height: 20px; }
-  &__qr-link { inline-size: min(164px, 100%); }
-  &__qr-link:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
-  &__qr-link :deep(canvas), &__qr-link :deep(img), &__qr-link :deep(.v-skeleton-loader) { max-inline-size: 100%; height: auto; }
-  &__courier-actions > .v-btn { min-inline-size: 0; max-inline-size: 100%; white-space: normal; }
-  &__courier-actions > .v-btn :deep(.v-btn__content) { white-space: normal; overflow-wrap: anywhere; }
-  &__pickup-address {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    align-items: start;
-    gap: 8px;
-    text-align: start;
-    font-size: var(--sd-modern-font-small, 13px);
-    line-height: 19px;
-    overflow-wrap: anywhere;
-  }
-  &__pickup-address > .v-icon { margin-block-start: 1px; color: var(--sd-modern-muted); }
-  &__pickup-address strong { font-weight: 600; }
-  &__pickup-address p { margin: 2px 0 0; }
-  &__qr-instructions { min-inline-size: 0; max-inline-size: 100%; color: var(--sd-modern-muted); font-size: 13px; line-height: 19px; }
-  &__qr-instructions summary {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-block-size: 36px;
-    padding-inline: 10px;
-    list-style: none;
-    cursor: pointer;
-  }
-  &__qr-instructions summary::-webkit-details-marker { display: none; }
-  &__qr-instructions summary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -2px; border-radius: 6px; }
-  &__qr-instructions[open] summary > .v-icon { rotate: 180deg; }
-  &__qr-instructions p { margin: 0; padding-inline: 10px; }
-  @media (max-width: 599px), (pointer: coarse) {
-    &__qr-instructions summary { min-block-size: 44px; }
-  }
-  &__sent { padding-block-start: 18px; border-block-start: 1px solid var(--sd-modern-border); font-size: 12px; line-height: 18px; }
-  &__sent > p { margin-block: 0 12px; }
-  @container order-delivery (min-width: 680px) {
-    &__sent-actions:has(> &__countdown) {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-    &__sent-actions > &__countdown { margin-inline-start: auto; }
-    &__sent-actions:has(> &__countdown) > .rounded-btns { margin: 0 !important; }
-  }
-  &__completed { padding: 12px; margin-block-start: 18px; background: var(--sd-modern-inset); color: rgb(var(--v-theme-on-surface)); font-size: 12px; line-height: 18px; }
-  &__completed b { font-weight: 500; }
-
-  @container order-delivery (max-width: 548px) {
-    &__details { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    &__details > &__location { padding-block-start: 10px; border-block-start: 1px solid var(--sd-modern-border); }
-    &__map { height: 242px; }
-  }
   @media (max-width: 600px) {
     --order-delivery-inset: 13px;
     &.sd-modern-widget { padding-block: 17px; }
-    &__shipping { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-    &__tracking:last-child { margin-block-end: -17px; }
     &__service-select :deep(.v-field__input) { font-size: 16px; }
   }
 }
 
-// Modern shop, fulfillment and role card. The vendor panel keeps the rules above.
+// Modern card of the shop, fulfillment, role and vendor panels.
 .b-order-delivery-modern {
   &__status { margin-inline-start: auto; white-space: nowrap; }
   &__eyebrow { display: flex; align-items: center; gap: 4px; margin: 0; color: var(--sd-modern-muted); font-family: inherit; font-size: 10px; font-weight: 400; line-height: 15px; letter-spacing: 0.65px; text-transform: uppercase; }
@@ -2783,50 +2334,4 @@ export default {
 }
 // Persian and Arabic script joins letters, so the caption spacing is dropped there.
 .v-locale--is-rtl .b-order-delivery-modern__eyebrow { font-size: 11px; letter-spacing: 0; }
-
-.b-order-delivery-vendor {
-  --order-delivery-inset: 20px;
-  &.sd-modern-widget { padding: 20px; border-radius: 16px; margin-block-end: 18px; }
-  &__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-block-end: 15px; }
-  &__heading { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-  &__heading > .b-order-processing-icon { margin-block-start: 2px; color: var(--sd-modern-muted); }
-  &__heading h2 { margin: 0; font-family: inherit; font-size: 18px; line-height: 24px; font-weight: 500; letter-spacing: -0.25px; }
-  &__heading .sd-modern-subtitle { margin-block-start: 5px; max-width: 650px; font-size: 12px; font-weight: 400; line-height: 18px; }
-  &__toggle.sd-modern-button { flex-shrink: 0; min-height: 32px; padding: 5px 0; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
-  &__toggle :deep(.v-btn__content) { gap: 6px; }
-  &__chevron--expanded { transform: rotate(180deg); }
-  &__action-note { color: var(--sd-modern-muted); font-size: 12px; line-height: 19px; }
-  .b-order-delivery-modern__shipping { display: grid; grid-template-columns: 1fr; order: 0; gap: 16px; padding-block: 0; border-block-start: 0; }
-  .b-order-delivery-modern__courier { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
-  .b-order-delivery-modern__courier > h3,
-  .b-order-delivery-modern__courier > p:not(.b-order-delivery-vendor__action-note) { flex-basis: 100%; }
-  .b-order-delivery-modern__courier > .v-btn { margin-block-start: 0; }
-  .b-order-delivery-modern__courier > .b-order-delivery-vendor__action-note { margin: 0 !important; max-width: 340px; font-size: 12px; line-height: 19px; }
-  &--compact .b-order-delivery-modern__courier > h3,
-  &--compact .b-order-delivery-modern__courier > p:not(.b-order-delivery-vendor__action-note) { display: none; }
-  .b-order-delivery-modern__details { order: 5; margin-block-start: 18px; }
-  &--compact .b-order-delivery-modern__destination { grid-column: 1 / -1; }
-  .b-order-delivery-modern__tracking { order: 1; margin-block-start: 16px; }
-  .b-order-delivery-modern__tracking:last-child { margin-block-end: 0; }
-  .b-order-delivery-modern__timeline { order: 2; }
-  .b-order-delivery-modern__sent,
-  .b-order-delivery-modern__completed { order: 3; }
-  .b-order-delivery-modern__sent .rounded-btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 !important; }
-  .b-order-delivery-modern__sent .rounded-btns > .v-btn { margin: 0 !important; }
-  @media (max-width: 600px) {
-    --order-delivery-inset: 16px;
-    &.sd-modern-widget { padding: 18px 16px; }
-    &__header { flex-wrap: wrap; gap: 10px; }
-    &__toggle.sd-modern-button { min-height: 44px; margin-inline-start: 30px; }
-  }
-}
-
-.b-order-delivery-dialog-modern {
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  :deep(.v-card-title) { font-family: inherit; font-size: 18px; font-weight: 500; line-height: 24px; }
-  :deep(.v-card-text) { font-size: 13px; line-height: 20px; }
-  :deep(.widget-buttons) { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
-}
 </style>

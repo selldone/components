@@ -18,44 +18,104 @@
     :class="{ 'b-spreadsheet-categories--modern': modern }"
     :aria-busy="converting_file"
   >
+    <template v-if="modern">
+      <!-- One hidden native picker; the drop zone and the file row open it. -->
+      <input
+        ref="picker"
+        class="b-spreadsheet-categories__picker"
+        type="file"
+        accept=".csv,.xls,.xlsx"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="pickFile"
+      />
+
+      <div v-if="!file" class="b-spreadsheet-categories__drop">
+        <b-spreadsheet-vendors-file-art />
+        <div class="b-spreadsheet-categories__drop-copy">
+          <p>{{ $t("importer.category_workspace.drop_title") }}</p>
+          <span>{{ $t("importer.category_workspace.file_formats") }}</span>
+        </div>
+        <v-btn
+          :disabled="!canSelectFile"
+          class="sd-modern-button b-spreadsheet-categories__select"
+          variant="outlined"
+          @click="openPicker"
+        >
+          <v-icon start size="16">upload_file</v-icon>
+          {{ $t("importer.category_workspace.select_file") }}
+        </v-btn>
+      </div>
+
+      <div v-else-if="!converting_file" class="b-spreadsheet-categories__file">
+        <span class="b-spreadsheet-categories__file-art">
+          <b-spreadsheet-vendors-file-art
+            :size="44"
+            :badge="parse_state === 'ready' ? 'check' : 'none'"
+          />
+          <!-- Same 52px grid as the artwork: a red badge for files that cannot be imported. -->
+          <svg
+            v-if="file_problem"
+            class="b-spreadsheet-categories__file-error"
+            viewBox="0 0 52 52"
+            width="44"
+            height="44"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <circle cx="40" cy="40" r="9" />
+            <path d="M40 35.5v5M40 43.6v.2" />
+          </svg>
+        </span>
+        <div class="b-spreadsheet-categories__file-text">
+          <bdi class="b-spreadsheet-categories__file-name" :title="display_name">{{
+            display_name
+          }}</bdi>
+          <p :role="file_problem ? 'alert' : 'status'" aria-live="polite">
+            {{ file_message }}
+          </p>
+        </div>
+        <div class="b-spreadsheet-categories__file-actions">
+          <v-btn
+            :disabled="!canSelectFile"
+            class="sd-modern-button"
+            variant="text"
+            @click="openPicker"
+          >
+            <v-icon start size="16">sync</v-icon>
+            {{ $t("importer.category_workspace.replace_file") }}
+          </v-btn>
+          <v-btn
+            :aria-label="$t('importer.category_workspace.remove_file')"
+            :title="$t('importer.category_workspace.remove_file')"
+            :disabled="!canSelectFile"
+            class="b-spreadsheet-categories__remove"
+            icon
+            variant="outlined"
+            @click="removeFile"
+          >
+            <v-icon size="17">close</v-icon>
+          </v-btn>
+        </div>
+      </div>
+    </template>
+
     <v-file-input
+      v-else
       v-model="input_files"
       :disabled="!canSelectFile"
       :loading="parse_state === 'reading'"
       accept=".csv,.xls,.xlsx"
-      :prepend-icon="modern ? '' : undefined"
       clearable
       hide-details
-      :label="
-        modern
-          ? $t('importer.category_workspace.file_label')
-          : 'Select categories .csv / .xls / .xlsx file'
-      "
-      :single-line="modern"
-      :center-affix="modern ? true : undefined"
-      :aria-label="
-        modern
-          ? `${$t('importer.category_workspace.file_label')}${file ? ': ' + file.name : ''}`
-          : undefined
-      "
-      :class="{ 'b-spreadsheet-categories__file': modern }"
+      label="Select categories .csv / .xls / .xlsx file"
       show-size
-      :variant="modern ? 'plain' : 'outlined'"
+      variant="outlined"
       @update:model-value="selectFile"
     >
-      <template v-if="modern" #selection="{ totalBytesReadable }">
-        <span class="b-spreadsheet-categories__selection">
-          <bdi class="b-spreadsheet-categories__filename" :title="file?.name">{{
-            file?.name
-          }}</bdi>
-          <bdi class="b-spreadsheet-categories__size">{{
-            totalBytesReadable
-          }}</bdi>
-        </span>
-      </template>
       <template #prepend-inner>
         <img
-          :class="{ 'me-3': !modern }"
+          class="me-3"
           height="24"
           src="../../../assets/file/excel.svg"
           width="24"
@@ -63,23 +123,6 @@
         />
       </template>
     </v-file-input>
-
-    <p
-      v-if="modern && !converting_file"
-      class="b-spreadsheet-categories__file-message"
-      :role="
-        ['error', 'invalid', 'empty'].includes(parse_state) ? 'alert' : 'status'
-      "
-      aria-live="polite"
-    >
-      <v-icon
-        v-if="['error', 'invalid', 'empty'].includes(parse_state)"
-        size="16"
-        aria-hidden="true"
-        >info_outline</v-icon
-      >
-      <span>{{ $t("importer.category_workspace." + fileMessage) }}</span>
-    </p>
 
     <b-spreadsheet-conversion-progress
 
@@ -110,6 +153,7 @@ import {
 import { ProductsCsvFormat } from "@selldone/core-js";
 import BSpreadsheet from "../BSpreadsheet.vue";
 import SpreadsheetMixin from "../mixins/SpreadsheetMixin";
+import BSpreadsheetVendorsFileArt from "../vendors/BSpreadsheetVendorsFileArt.vue";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import { TemporaryDataHelper } from "../../../utils/temporary-data/TemporaryDataHelper";
@@ -122,6 +166,7 @@ export default {
 
   components: {
     BSpreadsheet,
+    BSpreadsheetVendorsFileArt,
   },
   props: {
     modern: { type: Boolean, default: false },
@@ -133,6 +178,8 @@ export default {
     totalItems: {},
   },
 
+  emits: ["update:fileName"],
+
   data: () => ({
     styler: CategoriesCsvStyler,
     cols: CategoriesCsvHeaders,
@@ -143,32 +190,88 @@ export default {
     input_files: null,
     parse_state: "idle",
     parse_version: 0,
+    // Conversion replaces `file` with CSV text; the file row keeps the one the merchant chose.
+    source_file: null,
   }),
 
   computed: {
-    fileMessage() {
-      return {
-        idle: "file_hint",
-        reading: "reading_file",
-        ready: "file_ready",
-        empty: "empty_file",
-        invalid: "invalid_format",
-        error: "parsing_error",
-      }[this.parse_state];
+    display_name() {
+      return (
+        this.source_file?.name ||
+        this.temporary_data_pass?.name ||
+        this.file?.name ||
+        ""
+      );
+    },
+    file_problem() {
+      return ["empty", "invalid", "error"].includes(this.parse_state);
+    },
+    file_message() {
+      const copy = (key, ...args) =>
+        this.$t("importer.category_workspace." + key, ...args);
+      if (this.parse_state === "ready") {
+        const size = (this.source_file || this.file)?.size;
+        const count = this.items.length;
+        return [
+          typeof size === "number" ? this.numeralFormat(size, "0.[0] b") : null,
+          this.converted_file ? copy("converted") : null,
+          copy("categories_count", { count: this.$n(count) }, count),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      }
+      return copy(
+        {
+          empty: "empty_file",
+          invalid: "invalid_format",
+          error: "parsing_error",
+        }[this.parse_state] || "reading_file",
+      );
     },
   },
   watch: {
     items() {
       this.$emit("update:totalItems", this.items ? this.items.length : 0);
     },
+    // Runs after the mixin's watcher, which already loads the handed-over file.
+    temporary_data_pass() {
+      this.source_file = null;
+    },
+    display_name: {
+      handler(value) {
+        this.$emit("update:fileName", value || null);
+      },
+      immediate: true,
+    },
   },
 
-  created() {},
   beforeUnmount() {
     this.parse_version++;
   },
 
   methods: {
+    openPicker() {
+      if (this.canSelectFile) this.$refs.picker?.click();
+    },
+    pickFile(event) {
+      const input = event.target;
+      const file = input.files?.[0];
+      input.value = ""; // Choosing the same file again must still load it.
+      this.openFile(file);
+    },
+    /**
+     * Loads a file chosen in the picker or dropped on the importer page.
+     * Excel files go through the mixin's existing conversion.
+     */
+    openFile(file) {
+      if (!file || !this.canSelectFile) return;
+      this.selectFile(file);
+      this.source_file = file;
+    },
+    removeFile() {
+      if (this.canSelectFile) this.resetToDefault();
+    },
+
     /**
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      * 🛑 DO NOT CHANGE IT!
@@ -353,6 +456,7 @@ export default {
       this.converting_file = false;
       this.file = null;
       this.input_files = null;
+      this.source_file = null;
       this.headers = null;
       this.items = null;
       this.converted_file = false;
@@ -386,80 +490,177 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+// Categories importer canvas: the vendor importer's drop zone, file row and framed preview.
 .b-spreadsheet-categories--modern {
-  .b-spreadsheet-categories__file {
-    padding: 12px 16px;
-    border: 1px solid var(--sd-modern-border);
-    border-radius: 12px;
-    background: var(--sd-modern-inset);
-    :deep(.v-field) {
-      padding: 0;
-    }
-    :deep(.v-field__input) {
-      min-width: 0;
-      padding-block: 0;
-      font-family: inherit;
-      font-size: 14px;
-      line-height: 22px;
-    }
-    :deep(.v-field__prepend-inner),
-    :deep(.v-field__clearable) {
-      align-items: center;
-      padding-block: 0;
-    }
-    // Keep the empty prompt visible on focus without a floating label.
-    :deep(.v-field--active:not(.v-field--dirty) .v-field-label) {
-      visibility: visible;
-    }
-    :deep(.v-file-input__text) {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    &:focus-within {
-      outline: 2px solid rgb(var(--v-theme-primary));
-      outline-offset: 3px;
-    }
+  min-width: 0;
+
+  .b-spreadsheet-categories__picker {
+    display: none;
   }
-  .b-spreadsheet-categories__selection {
+
+  .b-spreadsheet-categories__drop,
+  .b-spreadsheet-categories__file {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 16px;
     min-width: 0;
-    width: 100%;
   }
-  .b-spreadsheet-categories__filename {
+
+  .b-spreadsheet-categories__drop {
+    padding: 18px;
+    padding-inline-start: 20px;
+    border: 1.5px dashed rgba(var(--v-theme-on-surface), 0.18);
+    border-radius: 16px;
+    background: var(--sd-modern-inset);
+  }
+
+  .b-spreadsheet-categories__drop-copy {
     flex: 1;
     min-width: 0;
+    p {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+    span {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 21px;
+    }
+  }
+
+  .b-spreadsheet-categories__select {
+    flex: none;
+    border-color: rgba(var(--v-theme-on-surface), 0.2);
+  }
+
+  .b-spreadsheet-categories__file {
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    padding: 12px;
+    padding-inline-start: 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 16px;
+  }
+
+  .b-spreadsheet-categories__file-art {
+    position: relative;
+    flex: none;
+  }
+
+  .b-spreadsheet-categories__file-error {
+    position: absolute;
+    inset: 0;
+    circle {
+      fill: rgb(var(--v-theme-error));
+    }
+    path {
+      fill: none;
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
+    }
+  }
+
+  .b-spreadsheet-categories__file-text {
+    flex: 1 1 160px;
+    min-width: 0;
+    // Problem messages stay ink, not red: the badge carries the state.
+    p {
+      margin: 0;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+      &[role="alert"] {
+        color: rgb(var(--v-theme-on-surface));
+      }
+    }
+  }
+
+  .b-spreadsheet-categories__file-name {
+    display: block;
     overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .b-spreadsheet-categories__size {
-    flex-shrink: 0;
-    color: var(--sd-modern-muted);
-    font-size: 13px;
-    white-space: nowrap;
-  }
-  .b-spreadsheet-categories__file-message {
+
+  .b-spreadsheet-categories__file-actions {
     display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    margin: 10px 0 16px;
-    color: var(--sd-modern-muted);
-    font-size: 13px;
-    line-height: 21px;
-    > .v-icon {
-      flex: 0 0 auto;
-      margin-top: 2px;
-    }
-    > span {
-      min-width: 0;
+    align-items: center;
+    gap: 6px;
+    > .sd-modern-button {
+      min-height: 40px;
+      padding-inline: 12px;
+      font-size: 13px;
     }
   }
-  @media (max-width: 600px) {
-    .b-spreadsheet-categories__file :deep(.v-field__input) {
-      font-size: 16px;
+
+  .b-spreadsheet-categories__remove {
+    width: 36px;
+    height: 36px;
+    border-color: var(--sd-modern-border);
+    border-radius: 10px;
+  }
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━ Data preview ━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // A framed table with compact rows. The shared modern table forces its
+  // spacing with !important, so these must too.
+  :deep(.b-spreadsheet__table) {
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  :deep(.b-spreadsheet__table thead > tr > th) {
+    height: 34px !important;
+    padding: 8px 12px !important;
+    border-block-start: 0;
+  }
+  :deep(.b-spreadsheet__table tbody > tr > td),
+  :deep(.b-spreadsheet__table tbody > tr > th) {
+    height: 36px !important;
+    padding: 9px 12px !important;
+    border-block-end-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+  // Image thumbnails (a 24px avatar) fit the 18px line at the start of the cell.
+  :deep(.b-spreadsheet__table .b--spreadsheet-value-cell .v-avatar) {
+    width: 18px !important;
+    height: 18px !important;
+    margin: 0 !important;
+  }
+  :deep(.b-spreadsheet__table .b-spreadsheet__row-number) {
+    font-size: 12px;
+    text-align: end;
+  }
+  :deep(.sd-modern-table-footer) {
+    margin-block: 12px 0 !important;
+    padding-block-start: 0;
+    border: 0;
+  }
+
+  @media (max-width: 599px) {
+    .b-spreadsheet-categories__drop {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px;
+    }
+    .b-spreadsheet-categories__select {
+      width: 100%;
+      min-height: 44px;
+    }
+    .b-spreadsheet-categories__file-actions {
+      width: 100%;
+    }
+    .b-spreadsheet-categories__remove {
+      width: 44px;
+      height: 44px;
     }
   }
 }

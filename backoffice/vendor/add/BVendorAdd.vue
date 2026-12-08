@@ -96,8 +96,8 @@
             :class="{
               'b-vendor-editor__critical-nav': section.value === 'critical',
             }"
-            :aria-current="tab === section.value ? 'location' : undefined"
-            @click="tab = section.value"
+            :aria-current="!active_resource && tab === section.value ? 'location' : undefined"
+            @click="selectSection(section.value)"
           >
             <v-icon size="17" aria-hidden="true">{{ section.icon }}</v-icon>
             <span>{{ $t(section.label) }}</span>
@@ -107,6 +107,16 @@
               aria-hidden="true"
             />
           </button>
+          <div v-if="linkedSection" class="sd-modern-section-nav b-vendor-editor__resource-nav">
+            <router-link
+              :to="linkedSection.to"
+              class="sd-modern-section-nav__item"
+              aria-current-value="location"
+            >
+              <v-icon size="17" aria-hidden="true">{{ linkedSection.icon }}</v-icon>
+              <span>{{ $t(linkedSection.label) }}</span>
+            </router-link>
+          </div>
           <div
             v-if="vendor && IS_VENDOR_PANEL"
             class="b-vendor-editor__public-page"
@@ -143,9 +153,9 @@
         <div class="b-vendor-editor__content" :class="{ 'b-vendor-editor__content--resource': active_resource }">
           <header class="b-vendor-editor__heading">
             <h2 ref="heading" tabindex="-1">
-              {{ $t(active_section?.label || "vendor_add.menu.profile") }}
+              {{ $t((active_resource || active_section)?.label || "vendor_add.menu.profile") }}
             </h2>
-            <p>{{ $t("vendor_add.editor." + tab + "_subtitle") }}</p>
+            <p>{{ $t(active_resource?.subtitle || ("vendor_add.editor." + tab + "_subtitle")) }}</p>
           </header>
 
           <v-form
@@ -1073,7 +1083,7 @@
           </v-form>
 
           <!-- Related lists stay outside the routine form and load only when selected. -->
-          <div v-if="active_resource" :key="`${shop.id}:${vendor.id}:${tab}`" class="b-vendor-editor__resource">
+          <div v-if="active_resource" :key="`${shop.id}:${vendor.id}:${active_resource.value}`" class="b-vendor-editor__resource">
             <slot :name="active_resource.value" :vendor="vendor" />
           </div>
 
@@ -1136,19 +1146,13 @@
       </div>
     </v-card-text>
 
-    <v-card-actions class="b-vendor-editor__footer">
+    <v-card-actions v-if="dialogMode || (tab !== 'critical' && !active_resource)" class="b-vendor-editor__footer">
       <s-widget-buttons
         :auto-fixed-position="!dialogMode"
         class="sd-modern-form-actions b-vendor-editor__footer-actions"
       >
-        <p v-if="tab !== 'critical' && !active_resource" class="b-vendor-editor__save-scope">
-          {{
-            $t(
-              IS_VENDOR_PANEL
-                ? "vendor_add.editor.draft"
-                : "vendor_add.editor.save_scope",
-            )
-          }}
+        <p v-if="!IS_VENDOR_PANEL && tab !== 'critical' && !active_resource" class="b-vendor-editor__save-scope">
+          {{ $t("vendor_add.editor.save_scope") }}
         </p>
         <v-btn
           v-if="dialogMode"
@@ -1342,7 +1346,7 @@ export default {
     USmartSwitch,
     SUserInput,
   },
-  emits: ["add", "update", "remove", "close"],
+  emits: ["add", "update", "remove", "close", "leave-linked-section"],
   props: {
     shop: {
       required: true,
@@ -1353,6 +1357,10 @@ export default {
       type: Object,
     },
     dialogMode: Boolean,
+    /** Open at a related resource: products, orders, wallets or payments. */
+    initialSection: String,
+    /** A routed settings item with a named content slot matching its value. */
+    linkedSection: Object,
   },
   data: () => ({
     tab: "profile",
@@ -1478,6 +1486,7 @@ export default {
       ].filter((section) => this.$slots?.[section.value]);
     },
     active_resource() {
+      if (this.linkedSection?.active) return this.linkedSection;
       return this.resource_sections.find((section) => section.value === this.tab);
     },
     field_ids() {
@@ -1588,9 +1597,16 @@ export default {
 
   created() {
     this.assign();
+    if (this.resource_sections.some((section) => section.value === this.initialSection)) {
+      this.tab = this.initialSection;
+    }
   },
 
   methods: {
+    selectSection(value) {
+      this.tab = value;
+      if (this.linkedSection?.active) this.$emit("leave-linked-section");
+    },
     openResource(value) {
       this.tab = value;
       this.$nextTick(() => {
@@ -2041,6 +2057,7 @@ export default {
   }
   &__resource-nav {
     display: grid;
+    flex-basis: 100%;
     gap: 6px;
     margin-block-start: 18px;
     padding-block-start: 18px;
@@ -2257,6 +2274,9 @@ export default {
     justify-content: flex-end;
     align-items: center;
     gap: 12px;
+  }
+  &__footer-actions :deep(.widget-buttons:not(.-fixed-bottom)),
+  &__footer-actions.widget-buttons:not(.-fixed-bottom) {
     max-width: 100%;
     width: 100%;
     padding: 0;

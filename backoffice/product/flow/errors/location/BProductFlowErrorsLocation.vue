@@ -46,6 +46,7 @@
         </v-avatar>
 
         {{ $t("product_flow.location_errors.manage_locations") }}
+        <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.product_locations.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.product_locations.body') }}</p></v-tooltip>
       </v-btn>
     </div>
   </v-row>

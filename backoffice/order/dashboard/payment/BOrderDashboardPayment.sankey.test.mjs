@@ -8,7 +8,7 @@ import { renderToString } from "vue/server-renderer";
 import { JSDOM } from "jsdom";
 import { select } from "d3-selection";
 import { parse, compileScript, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
-import createSankey from "../../../../ui/chart/sankey/svg/sankey.js";
+import createSankey, { SANKEY_ANNOTATION_HEIGHT } from "../../../../ui/chart/sankey/svg/sankey.js";
 import createChartFrame from "../../../../ui/chart/sankey/util/chartFrame.js";
 
 // Exercise the real presentation model and currency mixin without a shop connection.
@@ -93,6 +93,7 @@ const component = evaluate(descriptor.script.content, (path) => {
   if (path.endsWith("/ProductType")) return { ProductType };
   if (path.endsWith("/TransactionStatus")) return { TransactionStatus };
   if (path.endsWith("/core/sankey.js")) return { default: () => ({}) };
+  if (path.endsWith("/svg/sankey.js")) return { SANKEY_ANNOTATION_HEIGHT };
   if (path === "@selldone/core-js")
     return {
       Basket,
@@ -229,6 +230,148 @@ const paid = fixture({ delivery_price: 10, tax_shipping: 2 });
 assert.equal(node(paid.payment_sankey_chart_data, "payment").amount, 100);
 assert.equal(node(paid.payment_sankey_chart_data, "you").amount, 93);
 
+const approvedCommission = { amount: "8.35", status: "ACCEPT", affiliate: { id: 21, currency: "EUR" } };
+const withCommission = fixture({ delivery_price: 10, tax_shipping: 2, affiliate_order: approvedCommission });
+const commissionFlow = withCommission.payment_sankey_chart_data;
+const commissionLabel = "process_center.modern.payment_affiliate_payout";
+const commissionNode = commissionFlow.nodes.find(node => node.name === commissionLabel);
+const commissionLink = commissionFlow.links.find(link => link.annotation);
+assert.deepEqual([commissionLink.source, commissionLink.target, commissionLink.value], [name("you"), commissionLabel, 0]);
+assert.equal(commissionNode.amount, 8.35);
+assert.equal(commissionNode.currency, "EUR");
+assert.equal(withCommission.formatSankeyAmount(commissionNode.amount, commissionNode.currency), "€8.35 EUR");
+assert.match(node(commissionFlow, "tax").icon.path, /^M/);
+assert.notEqual(node(commissionFlow, "shipping_tax").icon.path, node(commissionFlow, "tax").icon.path);
+assert.equal(commissionFlow.size.height, paid.payment_sankey_chart_data.size.height + SANKEY_ANNOTATION_HEIGHT);
+assert.deepEqual(numericLinks({ links: commissionFlow.links.filter(link => !link.annotation) }), numericLinks(paid.payment_sankey_chart_data));
+assert.equal(node(commissionFlow, "you").amount, 93);
+for (const values of [
+  { affiliate_order: { ...approvedCommission, status: "PENDING" } },
+  { affiliate_order: { ...approvedCommission, status: "REJECT" } },
+  { affiliate_order: { ...approvedCommission, amount: 0 } },
+  { affiliate_order: { ...approvedCommission, affiliate: null } },
+  { affiliate_order: approvedCommission, payment: null },
+  { affiliate_order: approvedCommission, tax: 100 },
+]) {
+  assert.ok(!fixture(values).payment_sankey_chart_data.links.some(link => link.annotation));
+}
+assert.ok(!fixture({ affiliate_order: approvedCommission }, false).payment_sankey_chart_data.links.some(link => link.annotation));
+
+const vendorOrder = (vendorId, name, fields = {}) => ({
+  vendor_id: vendorId, vendor: { id: vendorId, name }, status: "Payed", currency: "USD",
+  price: 20, delivery_price: 0, ...fields,
+});
+const marketplacePayment = {
+  amount: 100, currency: "USD", status: "Succeeded", payment_at: "2026-01-03T12:00:00Z",
+  payment_refunds: {
+    records: [
+      { status: "succeeded", amount: 10, currency: "USD" },
+      { status: "pending", amount: 4, currency: "USD" },
+    ],
+    incomplete: false,
+  },
+};
+const marketplaceOrder = {
+  status: "Payed", delivery_price: 10, tax_shipping: 2, payment: marketplacePayment,
+  vendor_orders: [
+    vendorOrder(21, "North Studio", { transactions: [
+      { source: "ORDER", amount: "40.00", currency: "USD" },
+      { source: "ORDER", amount: -3, currency: "USD" },
+      { source: "ORDER", amount: 2, currency: "USD" },
+      { source: "PAYOUT", amount: -39, currency: "USD" },
+    ] }),
+    vendorOrder(21, "North Studio", { price: 5 }),
+    vendorOrder(22, "North Studio", { delivery_price: 5 }),
+  ],
+};
+const vendorOrdersBefore = JSON.stringify(marketplaceOrder.vendor_orders);
+const marketplaceFlow = fixture(marketplaceOrder).payment_sankey_chart_data;
+const allocation = (data) => Object.fromEntries(data.links
+  .filter(link => link.source === name("payment"))
+  .map(link => [link.target, link.value]));
+assert.deepEqual(allocation(marketplaceFlow), {
+  [name("you")]: 14, "vendor:21": 44, "vendor:22": 25,
+  "process_center.modern.progress_refunded": 10, [name("tax")]: 5, [name("shipping_tax")]: 2,
+});
+assert.equal(node(marketplaceFlow, "payment").amount, 100);
+assert.deepEqual(Array.from(marketplaceFlow.nodes.filter(node => node.key), node => node.name),
+  ["North Studio #21", "North Studio #22"], "Vendors sharing a name remain identifiable");
+assert.equal(JSON.stringify(marketplaceOrder.vendor_orders), vendorOrdersBefore);
+
+const collective = fixture({ ...marketplaceOrder, vendor_orders: [
+  ...marketplaceOrder.vendor_orders.slice(0, 2), vendorOrder(22, "North Studio"),
+] }).payment_sankey_chart_data;
+assert.equal(allocation(collective)[name("delivery")], 10);
+assert.equal(allocation(collective)[name("you")], 9);
+
+for (const [price, expected] of [[95, 0], [100, -5]]) {
+  const data = fixture({ vendor_orders: [vendorOrder(21, "North Studio", { price })] }).payment_sankey_chart_data;
+  assert.equal(data.valueNodes.find(node => node.name === name("you")).amount, expected);
+  assert.equal(data.links.find(link => link.source === name("you"))?.value, expected < 0 ? -expected : undefined);
+}
+const unresolved = fixture({ vendor_orders: [
+  vendorOrder(21, "North Studio", { currency: "EUR", transactions: [
+    { source: "ORDER", amount: 20, currency: "EUR" },
+  ] }),
+  vendorOrder(22, "South Studio"),
+] }).payment_sankey_chart_data;
+assert.equal(unresolved.valueNodes.find(node => node.name === name("you")).amount, null);
+assert.equal(allocation(unresolved)["vendor:21"], undefined);
+assert.equal(allocation(unresolved)["vendor:22"], 20);
+assert.equal(allocation(unresolved)["process_center.modern.payment_unallocated"], 75);
+assert(!fixture({ ...marketplaceOrder, payment: null }).payment_sankey_chart_data.marketplace);
+assert(!fixture(marketplaceOrder, false).payment_sankey_chart_data.marketplace);
+const denseMarketplace = { vendor_orders: Array.from({ length: 16 }, (_, index) =>
+  vendorOrder(index + 1, `Studio ${index + 1}`, { price: 2 }),
+) };
+assert(fixture(denseMarketplace).payment_sankey_chart_data.height > 420,
+  "Vendor branches retain label spacing inside the scrollable chart");
+
+const relatedResources = fixture({
+  id: 12,
+  discount_order: { amount_discount: 2, discount_code: { id: 31 } },
+  coupon_order: { amount_discount: 3, coupon: { id: 32 } },
+  club_order: { amount_discount: 4, club: { id: 33 } },
+  affiliate_order: approvedCommission,
+});
+relatedResources.shop.id = 2;
+relatedResources.$route = { params: { shop_id: 2, basket_id: 12 }, matched: [] };
+relatedResources.getShop = () => ({ id: 2 });
+const permissions = new Set(["INCENTIVES", "CUSTOMERS", "MARKETING"]);
+relatedResources.readShopAccess = region => permissions.has(region);
+assert.equal(relatedResources.incentiveRoutes.discountCode.params.discount_code_id, 31);
+assert.equal(relatedResources.incentiveRoutes.coupon.params.coupon_id, 32);
+assert.equal(relatedResources.incentiveRoutes.club.params.club_id, 33);
+assert.equal(relatedResources.affiliateDashboardRoute.params.affiliate_id, 21);
+permissions.delete("INCENTIVES");
+assert.equal(relatedResources.incentiveRoutes.discountCode, null);
+assert.equal(relatedResources.incentiveRoutes.coupon, null);
+assert.equal(relatedResources.incentiveRoutes.club.name, "BPageClubDashboard");
+relatedResources.getShop = () => ({ id: 9 });
+assert.equal(relatedResources.incentiveRoutes.club, null);
+assert.equal(relatedResources.affiliateDashboardRoute, null);
+
+relatedResources.getShop = () => ({ id: 2 });
+relatedResources.order.delivery_info = { type: "Global" };
+relatedResources.shop.transportations = [{ id: 41, type: "Post" }, { id: 42, type: "Global" }];
+permissions.add("LOGISTIC");
+assert.equal(relatedResources.shippingMethodRoute.name, "BPageTransportationRates");
+assert.equal(relatedResources.shippingMethodRoute.params.shop_id, 2);
+assert.equal(relatedResources.shippingMethodRoute.params.transportation_id, 42);
+relatedResources.isRolePanel = true;
+assert.equal(relatedResources.shippingMethodRoute, null);
+relatedResources.isRolePanel = false;
+permissions.delete("LOGISTIC");
+assert.equal(relatedResources.shippingMethodRoute, null);
+permissions.add("LOGISTIC");
+relatedResources.getShop = () => ({ id: 9 });
+assert.equal(relatedResources.shippingMethodRoute, null);
+relatedResources.getShop = () => ({ id: 2 });
+relatedResources.shop.transportations.pop();
+assert.equal(relatedResources.shippingMethodRoute, null);
+relatedResources.order.delivery_info = null;
+assert.equal(relatedResources.shippingMethodRoute, null);
+
 const advanceLabel = "global.payment_form.cod_advance.advance";
 const codLabel = name("cod");
 const splitOrder = {
@@ -265,10 +408,12 @@ assert.equal(node(split, "tax").amount, 100.96);
 
 const advanceOnly = fixture({
   ...splitOrder, tax: 250, payment: null, cod_balance_payment: { amount: 872.54, status: "RequireAction" },
+  vendor_orders: marketplaceOrder.vendor_orders,
 }).payment_sankey_chart_data;
 assert.equal(node(advanceOnly, "payment").amount, 218.14);
 assert.equal(node(advanceOnly, "cod"), undefined);
 assert(!advanceOnly.links.some(link => link.source === name("payment")));
+assert(!advanceOnly.marketplace);
 const awaitingAdvance = fixture({
   ...splitOrder, payment: null, cod_deposit: { ...splitOrder.cod_deposit, paid: false },
 }).payment_sankey_chart_data;
@@ -413,7 +558,10 @@ const flowFrame = createChartFrame().legendEnabled(false).breadcrumbsEnabled(fal
   .padding(0).chartPadding(0).size((data) => data.size);
 const flowRenderer = createSankey();
 fixture().configurePaymentSankey({ sankey: () => flowRenderer });
-for (const values of [incentives, { tax: 0 }, {}, { ...incentives, payment: null }, posMixedAmounts, zeroQuoteWithTax]) {
+for (const values of [
+  incentives, { tax: 0 }, {}, { ...incentives, payment: null }, posMixedAmounts, zeroQuoteWithTax,
+  marketplaceOrder, denseMarketplace,
+]) {
   const data = fixture(values).payment_sankey_chart_data;
   select(flowRoot).datum(data).call(flowFrame);
   const graphRoot = flowRoot.querySelector('.d2b-chart-container');
@@ -426,8 +574,10 @@ for (const values of [incentives, { tax: 0 }, {}, { ...incentives, payment: null
   for (const renderedNode of renderedNodes) {
     assert(Number.isFinite(renderedNode.__data__.y0));
     assert(renderedNode.__data__.y1 <= data.size.height + 0.001);
-    assert(renderedNode.__data__.y1 - renderedNode.__data__.y0 <= 76.001,
-      "Main bands stay compact while new branches receive their own spacing");
+    if (values !== denseMarketplace) {
+      assert(renderedNode.__data__.y1 - renderedNode.__data__.y0 <= 76.001,
+        "Main bands stay compact while new branches receive their own spacing");
+    }
   }
   const columns = Map.groupBy(renderedNodes, (node) => node.__data__.x0);
   for (const column of columns.values()) {
@@ -736,6 +886,13 @@ const visibleAmounts = await paymentScreen(roundingResidual.order);
 const amountRows = [...visibleAmounts.querySelectorAll(".b-order-payment__flow-values tbody th")].map(row => row.textContent);
 assert(!amountRows.includes(name("discount")));
 assert(amountRows.includes(name("shipping_tax")));
+const vendorAmounts = await paymentScreen(marketplaceOrder);
+assert.deepEqual(
+  [...vendorAmounts.querySelectorAll(".b-order-payment__flow-values--marketplace tbody tr")]
+    .filter(row => row.querySelector("th").textContent.startsWith("North Studio"))
+    .map(row => [row.querySelector("th").textContent, row.querySelector("td").textContent]),
+  [["North Studio #21", "$44.00"], ["North Studio #22", "$25.00"]],
+);
 
 const taxSection = ".b-order-payment__tax-documents";
 for (const type of [ProductType.PHYSICAL, ProductType.FILE, ProductType.VIRTUAL, ProductType.SERVICE, ProductType.SUBSCRIPTION]) {
@@ -776,12 +933,16 @@ const collapsedTaxRegion = taxCollapsed.getElementById(collapsedTaxSummary.getAt
 assert.equal(collapsedTaxSummary.parentElement.open, false);
 assert.equal(collapsedTaxRegion.hidden, true);
 assert.equal(collapsedTaxRegion.querySelector("table"), null);
+const collapsedTaxHint = taxCollapsed.querySelector(`${taxSection} [role="tooltip"][text$="payment_show_item_tax_details"]`);
+assert.equal(collapsedTaxHint.getAttribute("activator"), `#${collapsedTaxSummary.id}`);
 const taxExpanded = await paymentScreen(taxSnapshots, { openTaxDetails: true });
 const expandedTaxSummary = taxExpanded.querySelector(`${taxSection} details > summary`);
 const expandedTaxRegion = taxExpanded.getElementById(expandedTaxSummary.getAttribute("aria-controls"));
 assert.equal(expandedTaxSummary.parentElement.open, true);
 assert.equal(expandedTaxRegion.hidden, false);
 assert.equal(expandedTaxRegion.previousElementSibling, expandedTaxSummary.parentElement);
+const expandedTaxHint = taxExpanded.querySelector(`${taxSection} [role="tooltip"][text$="payment_hide_item_tax_details"]`);
+assert.equal(expandedTaxHint.getAttribute("activator"), `#${expandedTaxSummary.id}`);
 const cells = expandedTaxRegion.querySelectorAll("table table tbody > tr");
 assert.equal(cells[0].cells[1].textContent.trim(), "—");
 assert.equal(cells[0].cells[2].textContent.trim(), "—");

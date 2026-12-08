@@ -20,6 +20,7 @@
           <span v-if="modernVendorPanel" class="b-order-dashboard__vendor-type">
             <img :src="getProductTypeImage(type)" alt="" width="16" height="16" />
             {{ order_type }}
+            <template v-if="shop?.title"><span aria-hidden="true">·</span><span>{{ shop.title }}</span></template>
           </span>
           <router-link v-else :to="IS_VENDOR_PANEL ? {} : { name: root_baskets_name }">
             <img :src="getProductTypeImage(type)" alt="" width="16" height="16" />
@@ -42,8 +43,8 @@
           </h1>
           <h1 v-else class="sd-modern-title-text">{{ $t("process_center.modern.overview") }}</h1>
           <span class="sd-modern-status sd-modern-status--plain">
-            <span class="sd-modern-status__dot" :class="{ 'no-inv': !modernVendorPanel, 'sd-modern-status__dot--success': modernVendorPanel && isPayed, 'sd-modern-status__dot--warning': modernVendorPanel && (isCOD || isReserved), 'sd-modern-status__dot--error': modernVendorPanel && isCanceled }" :style="modernVendorPanel ? undefined : { backgroundColor: getStatusColor(basket.status) }" />
-            {{ getStatusString(basket.status) }}
+            <span class="sd-modern-status__dot" :class="{ 'no-inv': !modernVendorPanel, 'sd-modern-status__dot--success': modernVendorPanel && isPayed && !rejected, 'sd-modern-status__dot--warning': modernVendorPanel && (isCOD || isReserved) && !rejected, 'sd-modern-status__dot--error': modernVendorPanel && (isCanceled || rejected) }" :style="modernVendorPanel ? undefined : { backgroundColor: getStatusColor(basket.status) }" />
+            {{ modernVendorPanel && rejected && !isCanceled ? $t('vendor_fulfillment.cancellation_pending') : getStatusString(basket.status) }}
           </span>
         </div>
         <p v-if="modernVendorPanel" class="sd-modern-subtitle">{{ $t('vendor_fulfillment.checkout') }} · {{ basket.reserved_at ? getLocalTimeString(basket.reserved_at, false) : '—' }}</p>
@@ -76,7 +77,7 @@
         </v-tooltip>
       </v-btn-toggle>
       <v-btn
-        v-if="!isHyper && basket.delivery_state !== PhysicalOrderStates.ToCustomer.code && (isCOD || isPayed || isReserved)"
+        v-if="!isHyper && basket.delivery_state !== PhysicalOrderStates.ToCustomer.code && (isCOD || isPayed || isReserved) && !(modernVendorPanel && rejected)"
         class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-dashboard__cancel"
         variant="text"
         color="error"
@@ -181,6 +182,12 @@
       </p>
     </template>
 
+    <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Vendor panel > Progress ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+    <!-- Outside the container below: "Keep the order" stays usable while a cancellation is pending. -->
+    <div v-if="modernVendorPanel && basket && !isOpen" class="sd-modern-content">
+      <b-order-vendor-progress :shop="shop" :vendor="vendor" :basket="basket" :reject-end="basket.reject_at ? endOfRejectPeriod : null" :readonly="vendorReadOnly" :busy="busy_delete_reject" @keep="clearRejectOrder()" />
+    </div>
+
     <v-container :class="{ disabled: rejected, 'sd-modern-content': modern }" class="px-0">
       <b-order-dashboard-withdraw-notice
         v-if="basket?.withdraw"
@@ -190,24 +197,14 @@
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Delivery > State ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <s-order-delivery-state
-        v-if="!isHyper && basket"
+        v-if="!isHyper && basket && !modernVendorPanel"
         :basket="basket"
         :is-avocado="isAvocado"
         :is-fulfillment="isFulfillment"
         :modern="modern"
         :offset="inFirstCheckState ? 0 : 1"
-        :class="{ 'b-order-dashboard__vendor-progress': modernVendorPanel }"
         class="mx-auto"
-      >
-        <template v-if="modernVendorPanel" #stage-icon="{ stage }">
-          <b-vendor-order-icon :name="stage.complete ? 'check' : ({ CheckQueue: 'shopping-basket', OrderConfirm: 'circle-check', PreparingOrder: 'package', SentOrder: 'truck', ToCustomer: 'check-check' })[stage.code]" :size="14" />
-        </template>
-        <template v-if="modernVendorPanel" #stage-detail="{ stage }">
-          <small v-if="stage.code === 'CheckQueue' && basket.reserved_at">{{ getLocalTimeString(basket.reserved_at, false) }}</small>
-          <small v-else-if="stage.code === 'ToCustomer' && basket.delivery_at">{{ getLocalTimeString(basket.delivery_at, false) }}</small>
-          <span v-else hidden />
-        </template>
-      </s-order-delivery-state>
+      ></s-order-delivery-state>
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Pre Payment Slot ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <slot name="pre-payment" :openReject="openOrderRejection"></slot>
@@ -243,6 +240,7 @@
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <v-lazy
         v-if="!isAvocado && has_local_processing_items"
+        :id="modernVendorPanel ? 'vendor-order-items' : undefined"
         :options="{ threshold: 0 }"
         :class="{ 'b-order-dashboard__basket': modern }"
         :min-height="modern ? undefined : 200"
@@ -310,8 +308,20 @@
       </v-lazy>
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ 🟣 Marketplace 🟣 List orders ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
+      <!-- Modern: one Vendors card with a row per vendor; legacy keeps a card per vendor. -->
+      <b-order-dashboard-vendors
+        v-if="modern && vendor_orders && vendor_orders.length"
+        :basket="basket"
+        :shop="shop"
+        :vendor-orders="vendor_orders"
+        @update-vendor-order-status="
+          ({ vendor_order, delivery_state, callback }) =>
+            updateVendorOrderStatus(vendor_order, delivery_state, callback)
+        "
+        @fetch-order="$emit('fetch-order')"
+      ></b-order-dashboard-vendors>
       <v-lazy
-        v-if="vendor_orders && vendor_orders.length"
+        v-else-if="vendor_orders && vendor_orders.length"
         :options="{ threshold: 0 }"
         min-height="200"
       >
@@ -360,7 +370,7 @@
         {{ isModernFulfillment ? order_code : modernVendorPanel ? getVendorOrderCode(basket) : getBasketOrderCode(basket) }}</span>
 
         <v-avatar
-          v-for="item in isModernFulfillment ? [] : basket.items"
+          v-for="item in isModernFulfillment || modernVendorPanel ? [] : basket.items"
           :key="item.id"
           class="ma-1 avatar-gradient -thin -gray"
           :image="isModernAvocado ? (item.image ? getShopImagePath(item.image) : require('../../../assets/icons/product-outline.svg')) : getProductImage(item.product_id)"
@@ -384,7 +394,7 @@
           </u-widget-header>
 
           <p v-if="isModernCancellation" class="b-order-subscription-cancel__message">
-            {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_cancel_help' : isModernAvocado ? 'process_center.modern.avocado_cancel_message' : 'process_order_page_dashboard.reject_dialog.message') }}
+            {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_cancel_help' : modernVendorPanel ? 'vendor_fulfillment.cancel_message' : isModernAvocado ? 'process_center.modern.avocado_cancel_message' : 'process_order_page_dashboard.reject_dialog.message', { shop: shop.title }) }}
           </p>
           <v-list-subheader v-else>
             {{ $t("process_order_page_dashboard.reject_dialog.message") }}
@@ -461,8 +471,8 @@
             "
             true-icon="flash_on"
             false-icon="timelapse"
-            :border="isModernFulfillment"
-            :class="{ 'sd-modern-smart-select': isModernFulfillment }"
+            :border="isModernFulfillment || modernVendorPanel"
+            :class="{ 'sd-modern-smart-select': isModernFulfillment || modernVendorPanel }"
             class="my-3"
           >
           </u-smart-switch>
@@ -539,6 +549,7 @@ import BOrderDashboardSubscription from "./subscription/BOrderDashboardSubscript
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import BOrderDashboardDropshippingFulfillment from "../../order/dashboard/dropshipping/fulfillment/BOrderDashboardDropshippingFulfillment.vue";
 import BOrderDashboardVendor from "../../order/dashboard/vendor/BOrderDashboardVendor.vue";
+import BOrderDashboardVendors from "../../order/dashboard/vendor/BOrderDashboardVendors.vue";
 import USmartSelect from "../../../ui/smart/select/USmartSelect.vue";
 import BOrderConnectsList from "../../order/connect/list/BOrderConnectsList.vue";
 
@@ -558,6 +569,7 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 import BOrderDashboardWithdrawNotice from "./withdraw/BOrderDashboardWithdrawNotice.vue";
 import BVendorOrderIcon from "../../process-center/list/icon/BVendorOrderIcon.vue";
+import BOrderVendorProgress from "../vendor/progress/BOrderVendorProgress.vue";
 import BOrderProcessingIcon from "../icon/BOrderProcessingIcon.vue";
 import { VendorMemberTypes } from "@selldone/core-js/models/shop/vendor/vendor_member.model.ts";
 export default {
@@ -565,6 +577,7 @@ export default {
   mixins: [BEventBusMixin, MapMixin, OrderMixin, ProductMixin, DateMixin],
   components: {
     BVendorOrderIcon,
+    BOrderVendorProgress,
     BOrderProcessingIcon,
     BOrderDashboardSubscription,
     BOrderDashboardWithdrawNotice,
@@ -577,6 +590,7 @@ export default {
     BOrderConnectsList,
     USmartSelect,
     BOrderDashboardVendor,
+    BOrderDashboardVendors,
     BOrderDashboardDropshippingFulfillment,
     UCountDown,
     BOrderDashboardCart,
@@ -1435,51 +1449,10 @@ export default {
   .smart-invert & :deep(.sd-modern-button.text-error:not(.v-btn--disabled)) { filter: invert(1); }
   :deep(.sd-modern-button--inline) { font-weight: 400; }
   :deep(.sd-modern-button:not(.sd-modern-button--x-large, .sd-modern-button--inline, .sd-modern-button--compact)) { font-size: 13px; line-height: 20px; }
-  .b-order-dashboard__vendor-progress {
-    :deep(.b-order-delivery-state__steps) {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 0;
-      padding: 18px 12px;
-      margin-block: 0 18px;
-      border-radius: 16px;
-    }
-    :deep(.b-order-delivery-state__steps > li) {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 7px;
-      padding-inline: 5px;
-      text-align: center;
-      color: rgb(var(--v-theme-on-surface));
-    }
-    :deep(.b-order-delivery-state__steps > li:not(:last-child)::after) {
-      content: '';
-      position: absolute;
-      height: 1px;
-      inset-block-start: 14px;
-      inset-inline-start: 50%;
-      width: 100%;
-      background: var(--sd-modern-border);
-    }
-    :deep(.b-order-delivery-state__steps > li.is-complete::after) { background: rgb(var(--v-theme-on-surface)); }
-    :deep(.b-order-delivery-state__node) { position: relative; z-index: 1; flex: 0 0 28px; }
-    :deep(.b-order-delivery-state__detail) { justify-content: center; }
-    :deep(.b-order-delivery-state__detail > small) { font-size: 10px; line-height: 15px; }
-  }
   @media (max-width: 600px) {
     padding: 25px 14px 24px;
     .b-order-dashboard__header-actions { width: auto; justify-content: flex-start; }
     .b-order-dashboard__vendor-code { gap: 7px; font-size: 19px; }
-    .b-order-dashboard__vendor-progress {
-      :deep(.b-order-delivery-state__steps) { padding: 15px 6px; }
-      :deep(.b-order-delivery-state__steps > li) { padding-inline: 2px; gap: 5px; }
-      :deep(.b-order-delivery-state__title) { font-size: 11px; line-height: 16px; overflow-wrap: anywhere; }
-      :deep(.b-order-delivery-state__detail) { display: none; }
-      :deep(.b-order-delivery-state__node) { width: 26px; height: 26px; flex-basis: 26px; }
-      :deep(.b-order-delivery-state__steps > li:not(:last-child)::after) { inset-block-start: 13px; }
-    }
   }
 }
 </style>

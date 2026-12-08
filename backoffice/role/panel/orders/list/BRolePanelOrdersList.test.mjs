@@ -23,6 +23,10 @@ function evaluate(source, globals = {}) {
   vm.runInNewContext(result.outputText, { exports, ...globals });
   return exports;
 }
+const orderPageSize = evaluate(readFileSync(
+  new URL("../../../../../ui/table/order-page-size/OrderPageSize.ts", import.meta.url),
+  "utf8",
+));
 const Basket = evaluate(
   readFileSync(
     new URL(
@@ -67,7 +71,9 @@ const leaf = (name) =>
   });
 const isolated = {
   require: (name) =>
-    name === "vue"
+    name.endsWith("/OrderPageSize")
+      ? orderPageSize
+      : name === "vue"
       ? Vue
       : name === "@selldone/core-js"
         ? { Basket }

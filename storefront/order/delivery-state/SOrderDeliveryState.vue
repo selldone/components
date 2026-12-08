@@ -413,7 +413,7 @@ export default {
       let obj = Order.RejectReasons[this.basket.reject];
       return obj
         ? this.$t(obj.title)
-        : this.$t("global.basket_delivery_state.reason_not_found");
+        : this.$t("global.basket_delivery_state.reject_reason_not_found");
     },
 
     item_style() {

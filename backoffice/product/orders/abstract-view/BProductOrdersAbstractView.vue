@@ -49,7 +49,7 @@
         color="primary"
         class="sd-modern-button sd-modern-button--small"
         >{{ $t("global.commons.orders")
-        }}<v-icon size="16" class="ms-1 flip-image-rtl">arrow_forward</v-icon></v-btn
+        }}<v-icon size="16" class="ms-1 flip-image-rtl">arrow_forward</v-icon><v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.orders.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.orders.body') }}</p></v-tooltip></v-btn
       >
     </header>
     <div :class="{ 'b-product-orders-modern__total': modern }">

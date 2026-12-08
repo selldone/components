@@ -197,7 +197,17 @@
             ></u-price>
           </td>
           <td>
-            {{ discount_order.discount_code?.title }}
+            <component
+              v-if="discount_order.discount_code?.title"
+              :is="incentiveRoutes.discountCode ? 'router-link' : 'span'"
+              :to="incentiveRoutes.discountCode || undefined"
+              :target="incentiveRoutes.discountCode ? '_blank' : undefined"
+              :rel="incentiveRoutes.discountCode ? 'noopener noreferrer' : undefined"
+              :aria-label="incentiveRoutes.discountCode ? $t('process_center.modern.payment_open_resource_new_tab', { name: discount_order.discount_code.title }) : undefined"
+              :class="{ 'b-order-payment-table__resource-link': incentiveRoutes.discountCode }"
+            >
+              <span>{{ discount_order.discount_code.title }}<v-icon v-if="incentiveRoutes.discountCode" size="12" aria-hidden="true">north_east</v-icon></span>
+            </component>
           </td>
           <td class="text-start">
             <div>
@@ -255,7 +265,18 @@
           </td>
           <td>
             <template v-if="coupon_order.coupon">
-              <p class="my-1">{{ coupon_order.coupon.title }}</p>
+              <p v-if="coupon_order.coupon.title" class="my-1">
+                <component
+                  :is="incentiveRoutes.coupon ? 'router-link' : 'span'"
+                  :to="incentiveRoutes.coupon || undefined"
+                  :target="incentiveRoutes.coupon ? '_blank' : undefined"
+                  :rel="incentiveRoutes.coupon ? 'noopener noreferrer' : undefined"
+                  :aria-label="incentiveRoutes.coupon ? $t('process_center.modern.payment_open_resource_new_tab', { name: coupon_order.coupon.title }) : undefined"
+                  :class="{ 'b-order-payment-table__resource-link': incentiveRoutes.coupon }"
+                >
+                  <span>{{ coupon_order.coupon.title }}<v-icon v-if="incentiveRoutes.coupon" size="12" aria-hidden="true">north_east</v-icon></span>
+                </component>
+              </p>
               <p class="text-muted m-0">
                 {{ coupon_order.coupon.description }}
               </p>
@@ -300,10 +321,19 @@
             ></u-price>
           </td>
           <td>
-            <span v-if="modern" class="b-order-payment-table__club-tier">
+            <component
+              v-if="modern"
+              :is="incentiveRoutes.club ? 'router-link' : 'span'"
+              :to="incentiveRoutes.club || undefined"
+              :target="incentiveRoutes.club ? '_blank' : undefined"
+              :rel="incentiveRoutes.club ? 'noopener noreferrer' : undefined"
+              :aria-label="incentiveRoutes.club ? $t('process_center.modern.payment_open_resource_new_tab', { name: $t(club.name) }) : undefined"
+              class="b-order-payment-table__club-tier"
+              :class="{ 'b-order-payment-table__resource-link': incentiveRoutes.club }"
+            >
               <img :src="club.icon" width="20" height="20" alt="" />
-              {{ $t(club.name) }}
-            </span>
+              <span>{{ $t(club.name) }}<v-icon v-if="incentiveRoutes.club" size="12" aria-hidden="true">north_east</v-icon></span>
+            </component>
             <template v-else>{{ $t(club.name) }}</template>
           </td>
           <td class="text-start">
@@ -444,26 +474,50 @@
               $t("process_center.payment_widget.delivery.not_paid")
             }}</span>
           </td>
-          <td />
+          <td>
+            <div v-if="shippingMeasurements.length" class="d-flex flex-wrap ga-2">
+              <span v-for="measurement in shippingMeasurements" :key="measurement.label" class="d-inline-flex align-baseline ga-1">
+                <small class="sd-modern-muted">{{ $t(measurement.label) }}</small>
+                <bdi>{{ measurement.value }} {{ measurement.unit }}</bdi>
+              </span>
+            </div>
+          </td>
 
           <td class="text-start">
-            <div v-if="transportationTypeObject">
+            <component
+              v-if="transportationTypeObject"
+              :is="shippingMethodRoute ? 'router-link' : 'div'"
+              :to="shippingMethodRoute || undefined"
+              :target="shippingMethodRoute ? '_blank' : undefined"
+              :rel="shippingMethodRoute ? 'noopener noreferrer' : undefined"
+              :aria-label="shippingMethodRoute ? $t('process_center.modern.payment_open_resource_new_tab', { name: shippingMethodName }) : undefined"
+              :class="{ 'b-order-payment-table__resource-link ga-2': shippingMethodRoute }"
+              @keydown.esc.stop="shipping_method_help_open = false"
+            >
               <img
                 :src="
                   shop_transportation?.logo
                     ? getShopImagePath(shop_transportation.logo)
                     : transportationTypeObject.icon
                 "
-                class="me-1"
-                width="24px"
-                alt="Transportation"
+                :class="shippingMethodRoute ? 'flex-shrink-0' : 'me-1'"
+                width="24"
+                alt=""
               />
-              <b class="mx-1 small">{{
-                shop_transportation?.title
-                  ? shop_transportation?.title
-                  : $t(transportationTypeObject.name)
-              }}</b>
-            </div>
+              <span v-if="shippingMethodRoute">
+                {{ shippingMethodName }}<v-icon size="12" aria-hidden="true">north_east</v-icon>
+              </span>
+              <b v-else class="mx-1 small">{{ shippingMethodName }}</b>
+              <v-tooltip
+                v-if="shippingMethodRoute"
+                v-model="shipping_method_help_open"
+                activator="parent"
+                location="top"
+                open-on-focus
+                content-class="sd-modern-tooltip text-start"
+                :text="$t('process_center.modern.payment_shipping_rates_help')"
+              />
+            </component>
           </td>
         </tr>
 
@@ -961,57 +1015,89 @@
 
         <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ 🛕 ROW ▶ Affiliate ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
-        <tr v-if="affiliate_order" class="text-start position-relative">
+        <tr
+          v-if="affiliate"
+          class="text-start position-relative"
+          :class="{ 'b-order-payment-table__affiliate': modern }"
+        >
           <td>
-            <div class="d-flex align-center">
+            <div :class="modern ? 'b-order-payment-table__affiliate-heading' : 'd-flex align-center'">
               <img
                 class="mx-2"
                 height="24"
                 src="../../../../assets/icons/affiliate.svg"
-                alt="Affiliate"
+                :alt="modern ? '' : 'Affiliate'"
               />
-              {{ $t("process_center.payment_widget.affiliate.title") }}
-              <v-spacer></v-spacer>
-              <v-tooltip
-                color="#000"
-                content-class="rounded-lg"
-                location="bottom"
-                max-width="480px"
-              >
-                <template v-slot:activator="{ props }">
+              <template v-if="modern">
+                <div class="d-flex align-center ga-1">
+                  <span>{{ $t("process_center.payment_widget.affiliate.title") }}</span>
                   <v-btn
-                    class="ms-1"
-                    color="primary"
+                    class="sd-modern-icon-button sd-modern-info-button"
                     icon
-                    size="small"
-                    v-bind="props"
                     variant="text"
+                    :aria-label="$t('process_center.payment_widget.affiliate.title')"
+                    @click="affiliate_help_open = true"
+                    @keydown.esc.stop="affiliate_help_open = false"
                   >
-                    <v-icon>info</v-icon>
+                    <v-icon size="14" aria-hidden="true">info_outline</v-icon>
+                    <v-tooltip
+                      v-model="affiliate_help_open"
+                      activator="parent"
+                      location="top"
+                      open-on-focus
+                      content-class="sd-modern-tooltip text-start"
+                    >{{ $t("affiliate_workspace.orders.commission_notice") }}</v-tooltip>
                   </v-btn>
-                </template>
-
-                <div class="text-start">
-                  <p class="border-bottom border-white m-0 pb-1">
-                    {{
-                      $t(
-                        "process_center.payment_widget.affiliate.affiliate_message",
-                      )
-                    }}
-                  </p>
-
-                  <products-dense-images-circles
-                    v-if="
-                      affiliate_order.products &&
-                      Object.keys(affiliate_order.products).length
-                    "
-                    :ids="Object.keys(affiliate_order.products)"
-                  ></products-dense-images-circles>
-                  <span v-else>{{
-                    $t("global.commons.apply_for_all_products")
-                  }}</span>
                 </div>
-              </v-tooltip>
+                <div
+                  v-if="affiliate_product_ids.length"
+                  class="b-order-payment-table__affiliate-products d-flex align-center flex-wrap ga-1"
+                >
+                  <small class="sd-modern-muted">
+                    {{ affiliate_product_ids.length }} {{ $t("global.commons.products") }}
+                  </small>
+                  <products-dense-images-circles
+                    :ids="affiliate_product_ids"
+                    :size="22"
+                    style="padding-block: 0"
+                  />
+                </div>
+              </template>
+              <template v-else>
+                {{ $t("process_center.payment_widget.affiliate.title") }}
+                <v-spacer></v-spacer>
+                <v-tooltip
+                  color="#000"
+                  content-class="rounded-lg"
+                  location="bottom"
+                  max-width="480px"
+                >
+                  <template v-slot:activator="{ props }">
+                    <v-btn
+                      class="ms-1"
+                      color="primary"
+                      icon
+                      size="small"
+                      v-bind="props"
+                      variant="text"
+                    >
+                      <v-icon>info</v-icon>
+                    </v-btn>
+                  </template>
+
+                  <div class="text-start">
+                    <p class="border-bottom border-white m-0 pb-1">
+                      {{ $t("process_center.payment_widget.affiliate.affiliate_message") }}
+                    </p>
+
+                    <products-dense-images-circles
+                      v-if="affiliate_product_ids.length"
+                      :ids="affiliate_product_ids"
+                    ></products-dense-images-circles>
+                    <span v-else>{{ $t("global.commons.apply_for_all_products") }}</span>
+                  </div>
+                </v-tooltip>
+              </template>
             </div>
           </td>
           <td class="text-left">
@@ -1020,8 +1106,41 @@
               :currency="affiliate.currency"
             ></u-price>
           </td>
-          <td style="min-width: 300px">
-            <div class="d-flex">
+          <td :style="modern ? undefined : { minWidth: '300px' }">
+            <template v-if="modern">
+              <div class="d-flex align-center ga-2">
+                <v-avatar v-if="affiliate.user_id" class="hover-scale-small" size="26">
+                  <v-img :src="getUserAvatar(affiliate.user_id)" alt="" />
+                </v-avatar>
+                <div>
+                  <strong class="font-weight-medium">{{ affiliate.name }}</strong>
+                  <small v-if="affiliate.email" class="d-block sd-modern-muted">
+                    <bdi>{{ affiliate.email }}</bdi>
+                  </small>
+                </div>
+              </div>
+              <div class="b-order-payment-table__affiliate-terms">
+                <small v-if="affiliate.commission" class="sd-modern-muted">
+                  {{ $t("global.commons.per_product") }}
+                </small>
+                <template v-else>
+                  <span v-if="affiliate.fix != null" class="d-inline-flex align-baseline flex-wrap ga-1">
+                    <small class="sd-modern-muted">{{ $t("global.commons.fix_commission") }}</small>
+                    <u-price :amount="affiliate.fix" :currency="affiliate.currency" />
+                  </span>
+                  <span v-if="affiliate.percent != null" class="d-inline-flex align-center flex-wrap ga-1">
+                    <small class="sd-modern-muted">{{ $t("global.commons.percent") }}</small>
+                    <bdi>{{ affiliate.percent }}%</bdi>
+                    <span
+                      v-if="affiliate_rate != null"
+                      class="b-order-payment-table__affiliate-rate"
+                      aria-hidden="true"
+                    ><span :style="{ inlineSize: `${affiliate_rate}%` }" /></span>
+                  </span>
+                </template>
+              </div>
+            </template>
+            <div v-else class="d-flex">
               <v-avatar
                 v-if="affiliate.user_id"
                 class="float-start hover-scale-small me-1"
@@ -1055,34 +1174,51 @@
             </div>
           </td>
           <td :class="modern ? 'text-start' : 'text-center'">
-            <v-btn-toggle
-              v-if="!isRolePanel"
-              :mandatory="affiliate_order.status !== 'PENDING'"
-              :model-value="affiliate_order.status"
-              :selected-class="'colored-flat'"
-              class="widget-toggle mt-2"
-              rounded
-            >
-              <v-btn
-                :loading="busy_affiliate === 'ACCEPT'"
-                class="me-1 -green"
-                prepend-icon="check_circle"
-                size="small"
-                value="ACCEPT"
-                @click="updateAffiliateStatus('ACCEPT')"
-                >{{ $t("global.actions.accept") }}
-              </v-btn>
-              <v-btn
-                :loading="busy_affiliate === 'REJECT'"
-                class="ms-1 -red"
-                prepend-icon="cancel"
-                size="small"
-                value="REJECT"
-                @click="updateAffiliateStatus('REJECT')"
-                >{{ $t("global.actions.reject") }}
-              </v-btn>
-            </v-btn-toggle>
-            <span v-else>{{ affiliate_order.status }}</span>
+            <div :class="{ 'b-order-payment-table__affiliate-status': modern }">
+              <span v-if="modern" class="sd-modern-status sd-modern-status--plain" role="status">
+                <span
+                  class="sd-modern-status__dot"
+                  :class="{
+                    'sd-modern-status__dot--warning': affiliate_order.status === 'PENDING',
+                    'sd-modern-status__dot--success': affiliate_order.status === 'ACCEPT',
+                    'sd-modern-status__dot--error': affiliate_order.status === 'REJECT',
+                  }"
+                  aria-hidden="true"
+                />
+                {{ affiliate_status_label }}
+              </span>
+              <v-btn-toggle
+                v-if="!isRolePanel"
+                :mandatory="affiliate_order.status !== 'PENDING'"
+                :model-value="affiliate_order.status"
+                :selected-class="modern ? undefined : 'colored-flat'"
+                :class="modern ? 'sd-modern-segmented' : 'widget-toggle mt-2'"
+                :variant="modern ? 'text' : undefined"
+                :disabled="Boolean(busy_affiliate)"
+                :aria-label="$t('affiliate_orders.table.commission_status')"
+                role="group"
+                :rounded="modern ? undefined : true"
+                @update:model-value="updateAffiliateStatus"
+              >
+                <v-btn
+                  :loading="busy_affiliate === 'ACCEPT'"
+                  :class="modern ? 'b-order-payment-table__affiliate-accept' : 'me-1 -green'"
+                  :prepend-icon="modern ? 'check' : 'check_circle'"
+                  :aria-pressed="affiliate_order.status === 'ACCEPT'"
+                  size="small"
+                  value="ACCEPT"
+                >{{ $t("global.actions.accept") }}</v-btn>
+                <v-btn
+                  :loading="busy_affiliate === 'REJECT'"
+                  :class="modern ? 'b-order-payment-table__affiliate-reject' : 'ms-1 -red'"
+                  :prepend-icon="modern ? 'close' : 'cancel'"
+                  :aria-pressed="affiliate_order.status === 'REJECT'"
+                  size="small"
+                  value="REJECT"
+                >{{ $t("global.actions.reject") }}</v-btn>
+              </v-btn-toggle>
+              <span v-else-if="!modern">{{ affiliate_order.status }}</span>
+            </div>
           </td>
         </tr>
 
@@ -1513,7 +1649,7 @@ import BOrderPaymentRowTax from "../../../order/payment/row/tax/BOrderPaymentRow
 import { TransactionStatus } from "@selldone/core-js/enums/payment/TransactionStatus";
 import UPriceInput from "../../../../ui/price/input/UPriceInput.vue";
 import USmartVerify from "../../../../ui/smart/verify/USmartVerify.vue";
-import { Basket, Bill, PriceHelper } from "@selldone/core-js";
+import { Basket, Bill, PriceHelper, ShopOptionsHelper } from "@selldone/core-js";
 import BOrderPaymentRowWallet from "@selldone/components-vue/backoffice/order/payment/row/wallet/BOrderPaymentRowWallet.vue";
 import BOrderPaymentRowCashback from "@selldone/components-vue/backoffice/order/payment/row/cashback/BOrderPaymentRowCashback.vue";
 import BOrderPaymentRowFeeCashback from "@selldone/components-vue/backoffice/order/payment/row/fee-cashback/BOrderPaymentRowFeeCashback.vue";
@@ -1565,6 +1701,8 @@ export default {
     isFulfillment: Boolean,
     taxDetailsOutsideLedger: Boolean,
     modern: { type: Boolean, default: false },
+    incentiveRoutes: { type: Object, default: () => ({}) },
+    shippingMethodRoute: { type: Object, default: null },
     billDisplay: {
       type: String,
       default: 'inline',
@@ -1588,6 +1726,8 @@ export default {
       busy_check: false,
 
       busy_affiliate: false,
+      affiliate_help_open: false,
+      shipping_method_help_open: false,
 
       busy_pay: false,
 
@@ -1820,16 +1960,24 @@ export default {
       return this.order.delivery_info;
     },
     shop_transportation() {
-      return (
-        this.delivery_info.type &&
-        this.shop.transportations?.find(
-          (x) => x.type === this.delivery_info.type,
-        )
-      );
+      const type = this.delivery_info?.type;
+      return type ? this.shop.transportations?.find((method) => method.type === type) : null;
     },
     transportationTypeObject() {
       if (!this.delivery_info) return null;
       return ShopTransportations[this.delivery_info.type];
+    },
+    shippingMethodName() {
+      const type = this.transportationTypeObject;
+      return this.shop_transportation?.title || (type ? this.$t(type.name) : '');
+    },
+    shippingMeasurements() {
+      if (!this.modern || !this.transportationTypeObject) return [];
+      const delivery = this.delivery_info;
+      return [
+        { label: 'global.commons.weight', value: Number(delivery.weight), unit: ShopOptionsHelper.GetMassUnit(this.shop) },
+        { label: 'global.commons.distance', value: Number(delivery.distance), unit: delivery.distance_unit || ShopOptionsHelper.GetDistanceUnit(this.shop) },
+      ].filter(({ value }) => Number.isFinite(value) && value > 0);
     },
 
     offer_orders() {
@@ -1849,6 +1997,23 @@ export default {
     },
     affiliate_order() {
       return this.order.affiliate_order;
+    },
+    affiliate_product_ids() {
+      return Object.keys(this.affiliate_order?.products ?? {});
+    },
+    affiliate_rate() {
+      if (this.affiliate?.percent == null) return null;
+      const rate = Number(this.affiliate.percent);
+      return Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null;
+    },
+    affiliate_status_label() {
+      const { status } = this.affiliate_order;
+      const labels = {
+        PENDING: "affiliate_workspace.orders.pending",
+        ACCEPT: "affiliate_workspace.orders.accepted",
+        REJECT: "affiliate_workspace.orders.rejected",
+      };
+      return Object.hasOwn(labels, status) ? this.$t(labels[status]) : status;
     },
 
     discount_code_amount() {
@@ -2131,14 +2296,24 @@ export default {
     //――――――――――――――――――――――― Update Affiliate status ―――――――――――――――――――――――
 
     updateAffiliateStatus(status) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || this.busy_affiliate) return;
+      const affiliateOrder = this.affiliate_order;
+      if (
+        !this.affiliate ||
+        !affiliateOrder ||
+        (status !== "ACCEPT" && status !== "REJECT") ||
+        affiliateOrder.status === status
+      ) {
+        return;
+      }
+
       this.busy_affiliate = status;
-      axios
+      return axios
         .post(
           window.API.POST_UPDATE_AFFILIATE_STATUS(
             this.$route.params.shop_id,
             this.affiliate.id,
-            this.affiliate_order.id,
+            affiliateOrder.id,
           ),
           {
             status: status,
@@ -2148,8 +2323,8 @@ export default {
           if (data.error) {
             NotificationService.showErrorAlert(null, data.error_msg);
           } else {
-            NotificationService.showSuccessAlert(null, "Affiliate status updated.");
-            this.order.affiliate_order.status = data.status;
+            NotificationService.showSuccessAlert(null, this.$t("affiliate_orders.notifications.update_success"));
+            affiliateOrder.status = data.status;
           }
         })
         .catch((error) => {
@@ -2398,6 +2573,52 @@ export default {
     align-items: baseline;
   }
 
+  .b-order-payment-table__affiliate {
+    --payment-row-padding-block: 7px;
+  }
+
+  .b-order-payment-table__affiliate-heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .b-order-payment-table__affiliate-products { grid-column: 2; }
+
+  .b-order-payment-table__affiliate-terms,
+  .b-order-payment-table__affiliate-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+
+  .b-order-payment-table__affiliate-terms { margin-block-start: 3px; }
+
+  .b-order-payment-table__affiliate-rate {
+    display: inline-flex;
+    inline-size: 48px;
+    block-size: 4px;
+    border-radius: 2px;
+    background: var(--sd-modern-border);
+
+    > span {
+      border-radius: inherit;
+      background: rgb(var(--v-theme-primary));
+    }
+  }
+
+  .b-order-payment-table__affiliate-status {
+    .b-order-payment-table__affiliate-accept { --affiliate-selection-color: var(--v-theme-success); }
+    .b-order-payment-table__affiliate-reject { --affiliate-selection-color: var(--v-theme-error); }
+
+    :deep(.v-btn.v-btn--active[aria-pressed="true"]) {
+      background: color-mix(in srgb, rgb(var(--affiliate-selection-color)) 40%, rgb(var(--v-theme-surface)));
+    }
+
+    :deep(.v-btn__content) { white-space: normal; }
+  }
+
   :deep(> .v-table__wrapper) { overflow: visible; }
   :deep(> .v-table__wrapper > table) { table-layout: fixed; width: 100%; }
   :deep(> .v-table__wrapper > table > thead > tr > th) { min-width: 0 !important; padding-inline: 9px !important; }
@@ -2416,6 +2637,19 @@ export default {
     min-width: 0;
 
     > img { flex: none; object-fit: contain; }
+  }
+  .b-order-payment-table__resource-link {
+    display: inline-flex;
+    align-items: center;
+    max-inline-size: 100%;
+    color: inherit;
+    text-decoration: none;
+
+    > span { display: inline-flex; align-items: baseline; gap: 4px; min-inline-size: 0; border-block-end: 1px solid currentColor; }
+    :deep(.v-icon) { flex: none; }
+    &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+
+    @media (max-width: 680px), (pointer: coarse) { min-block-size: 44px; }
   }
   .b-order-payment-table__fee-account > :deep(.v-btn) {
     margin-block: 0 !important;

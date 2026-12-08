@@ -13,9 +13,83 @@
   -->
 
 <template>
-  <div :aria-busy="converting_file">
+  <div
+    :class="{ 'b-spreadsheet-customers--modern text-start': modern }"
+    :aria-busy="converting_file"
+  >
+    <template v-if="modern">
+      <!-- One hidden native picker; the drop zone and the file row open it. -->
+      <input
+        ref="picker"
+        class="b-spreadsheet-customers__picker"
+        type="file"
+        accept=".csv,.xls,.xlsx"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="pickFile"
+      />
+
+      <div v-if="!file" class="b-spreadsheet-customers__drop">
+        <b-spreadsheet-customers-file-art />
+        <div class="b-spreadsheet-customers__drop-copy">
+          <p>{{ $t("importer.customer_workspace.drop_title") }}</p>
+          <span>{{ $t("importer.customer_workspace.file_formats") }}</span>
+        </div>
+        <v-btn
+          :disabled="!canSelectFile"
+          class="sd-modern-button b-spreadsheet-customers__select"
+          variant="outlined"
+          @click="openPicker"
+        >
+          <v-icon start size="16">upload_file</v-icon>
+          {{ $t("importer.customer_workspace.select_file") }}
+        </v-btn>
+      </div>
+
+      <div v-else-if="!converting_file" class="b-spreadsheet-customers__file">
+        <b-spreadsheet-customers-file-art
+          :size="44"
+          :badge="file_problem ? 'error' : 'check'"
+        />
+        <div class="b-spreadsheet-customers__file-text">
+          <bdi class="b-spreadsheet-customers__file-name" :title="file_name">{{
+            file_name || $t("importer.customer_workspace.converted")
+          }}</bdi>
+          <p
+            :class="{ 'text-error': file_problem }"
+            :role="file_problem ? 'alert' : 'status'"
+            aria-live="polite"
+          >
+            {{ file_message }}
+          </p>
+        </div>
+        <div class="b-spreadsheet-customers__file-actions">
+          <v-btn
+            :disabled="!canSelectFile"
+            class="sd-modern-button"
+            variant="text"
+            @click="openPicker"
+          >
+            <v-icon start size="16">sync</v-icon>
+            {{ $t("importer.customer_workspace.replace_file") }}
+          </v-btn>
+          <v-btn
+            :aria-label="$t('importer.customer_workspace.remove_file')"
+            :title="$t('importer.customer_workspace.remove_file')"
+            :disabled="!canSelectFile"
+            class="b-spreadsheet-customers__remove"
+            icon
+            variant="outlined"
+            @click="removeFile"
+          >
+            <v-icon size="17">close</v-icon>
+          </v-btn>
+        </div>
+      </div>
+    </template>
+
     <v-file-input
-      v-if="!converted_file"
+      v-else-if="!converted_file"
       v-model="input_files"
       :disabled="!canSelectFile"
       accept=".csv,.xls,.xlsx"
@@ -44,12 +118,14 @@
 
     />
 
+    <!-- Modern preview: only for a usable file, on the everyday columns; "Show all columns" reveals the rest. -->
     <b-spreadsheet
-      v-show="!converting_file"
+      v-show="!converting_file && (!modern || file_state === 'ready')"
       ref="sheet"
-      :cols="cols"
+      :cols="modern ? preview_cols : cols"
       :headers="headers"
       :items="items"
+      :modern="modern"
       :styler="styler"
     ></b-spreadsheet>
 
@@ -67,6 +143,7 @@ import {
   CustomersCsvStyler,
 } from "@selldone/core-js";
 import SpreadsheetMixin from "../../spreadsheet/mixins/SpreadsheetMixin";
+import BSpreadsheetCustomersFileArt from "./BSpreadsheetCustomersFileArt.vue";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
@@ -77,10 +154,12 @@ export default {
   mixins: [SpreadsheetMixin ],
 
   components: {
+    BSpreadsheetCustomersFileArt,
     ImportInvalidCharacterErrorDialog,
     BSpreadsheet,
   },
   props: {
+    modern: { type: Boolean, default: false },
     canSelectFile: {
       type: Boolean,
       default: true,
@@ -88,25 +167,77 @@ export default {
     totalItems: {},
   },
 
+  emits: ["update:fileName"],
+
   data: () => ({
     styler: CustomersCsvStyler,
     cols: CustomersCsvHeaders,
+    // Birthday renders on two lines; it waits behind "Show all columns" with the full address.
+    preview_cols: ["Name", "Email", "Phone", "Level", "Segments", "Sex", "Currency", "Country", "City"],
 
     headers: null,
     items: null,
 
     input_files: null,
+    // A converted Excel file arrives as CSV data without a name; keep the one the merchant chose.
+    file_name: null,
   }),
 
-  computed: {},
+  computed: {
+    file_state() {
+      if (this.headers === null && this.items === null) return "reading";
+      if (!CustomersCsvFormat.CheckValidFile(this.headers)) return "invalid";
+      return this.items?.length ? "ready" : "empty";
+    },
+    file_problem() {
+      return ["invalid", "empty"].includes(this.file_state);
+    },
+    file_message() {
+      if (this.file_state === "reading") return this.$t("importer.customer_workspace.reading_file");
+      if (this.file_state === "invalid") return this.$t("importer.customer_workspace.invalid_format");
+      if (this.file_state === "empty") return this.$t("importer.customer_workspace.empty_file");
+      const size = this.file?.size;
+      return [
+        typeof size === "number" ? this.numeralFormat(size, "0.[0] b") : null,
+        this.converted_file ? this.$t("importer.customer_workspace.converted_note") : null,
+        this.$t("importer.customer_workspace.customers_count", { count: this.$n(this.items.length) }, this.items.length),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
+  },
   watch: {
     items() {
       this.$emit("update:totalItems", this.items ? this.items.length : 0);
+    },
+    file(value) {
+      if (value?.name) this.file_name = value.name;
+      else if (!value) this.file_name = null;
+    },
+    // Runs after the mixin's watcher: a dropped Excel file carries its original name here.
+    temporary_data_pass(value) {
+      if (value?.name) this.file_name = value.name;
+    },
+    file_name(value) {
+      this.$emit("update:fileName", value);
     },
   },
 
   created() {},
   methods: {
+    openPicker() {
+      if (this.canSelectFile) this.$refs.picker?.click();
+    },
+    pickFile(event) {
+      const input = event.target;
+      const file = input.files?.[0];
+      input.value = ""; // Choosing the same file again must still load it.
+      if (file && this.canSelectFile) this.selectFile(file);
+    },
+    removeFile() {
+      if (this.canSelectFile) this.resetToDefault();
+    },
+
     /**
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      * 🛑 DO NOT CHANGE IT!
@@ -270,10 +401,185 @@ export default {
 
     isValidCustomersCsv(headers) {
       return (
-        headers.includes("Name") &&
+        !!headers?.includes("Name") && // An unreadable file has no header row.
         (headers.includes("Phone") || headers.includes("Email"))
       );
     },
   },
 };
 </script>
+
+<style lang="scss" scoped>
+.b-spreadsheet-customers--modern {
+  min-width: 0;
+
+  .b-spreadsheet-customers__picker {
+    display: none;
+  }
+
+  .b-spreadsheet-customers__drop,
+  .b-spreadsheet-customers__file {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .b-spreadsheet-customers__drop {
+    padding: 18px;
+    padding-inline-start: 20px;
+    border: 1.5px dashed rgba(var(--v-theme-on-surface), 0.18);
+    border-radius: 16px;
+    background: var(--sd-modern-inset);
+  }
+
+  .b-spreadsheet-customers__drop-copy {
+    flex: 1;
+    min-width: 0;
+    p {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+    span {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 21px;
+    }
+  }
+
+  .b-spreadsheet-customers__select {
+    flex: none;
+    border-color: rgba(var(--v-theme-on-surface), 0.2);
+  }
+
+  .b-spreadsheet-customers__file {
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    padding: 12px;
+    padding-inline-start: 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 16px;
+  }
+
+  .b-spreadsheet-customers__file-text {
+    flex: 1 1 160px;
+    min-width: 0;
+    p {
+      margin: 0;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+  }
+
+  .b-spreadsheet-customers__file-name {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .b-spreadsheet-customers__file-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    > .sd-modern-button {
+      min-height: 40px;
+      padding-inline: 12px;
+      font-size: 13px;
+    }
+  }
+
+  .b-spreadsheet-customers__remove {
+    width: 36px;
+    height: 36px;
+    border-color: var(--sd-modern-border);
+    border-radius: 10px;
+  }
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━ Data preview ━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // Customer importer canvas: a framed table with compact rows. The shared
+  // modern table forces its spacing with !important, so these must too.
+  :deep(.b-spreadsheet__table) {
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  :deep(.b-spreadsheet__table thead > tr > th) {
+    height: 34px !important;
+    padding: 8px 12px !important;
+    border-block-start: 0;
+  }
+  :deep(.b-spreadsheet__table tbody > tr > td),
+  :deep(.b-spreadsheet__table tbody > tr > th) {
+    height: 36px !important;
+    padding: 9px 12px !important;
+    border-block-end-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+    font-size: 12.5px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  :deep(.b-spreadsheet__table .b-spreadsheet__row-number) {
+    font-size: 12px;
+    text-align: end;
+  }
+  // The canvas keeps the "Invalid value" marker beside the value, so rows stay one line tall.
+  :deep(.b-spreadsheet__table td.not-valid > .b--spreadsheet-value-cell) {
+    display: inline-block;
+  }
+  :deep(.b-spreadsheet__table .b-spreadsheet__invalid) {
+    display: inline-flex;
+    vertical-align: top;
+    gap: 4px;
+    margin: 0;
+    margin-inline-start: 8px;
+    font-size: 12.5px;
+    line-height: 18px;
+    .v-icon {
+      align-self: center;
+    }
+  }
+  // Level: medal and code on one line; empty levels and Sex have no picture.
+  :deep(.b-spreadsheet__table .b--spreadsheet-value-cell img) {
+    margin: 0 6px 0 0 !important;
+    vertical-align: -3px;
+    &:not([src]) {
+      display: none;
+    }
+  }
+  :deep(.b-spreadsheet__table .b--spreadsheet-value-cell small) {
+    font-size: 12px;
+  }
+  :deep(.sd-modern-table-footer) {
+    margin-block: 12px 0 !important;
+    padding-block-start: 0;
+    border: 0;
+  }
+
+  @media (max-width: 599px) {
+    .b-spreadsheet-customers__drop {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px;
+    }
+    .b-spreadsheet-customers__select {
+      width: 100%;
+      min-height: 44px;
+    }
+    .b-spreadsheet-customers__file-actions {
+      width: 100%;
+    }
+    .b-spreadsheet-customers__remove {
+      width: 44px;
+      height: 44px;
+    }
+  }
+}
+</style>

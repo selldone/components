@@ -46,6 +46,21 @@ const paths = {
   courier: "M16 7.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M5 20.5V19a4.5 4.5 0 0 1 4.5-4.5h5A4.5 4.5 0 0 1 19 19v1.5",
   selected: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M8.6 12.3l2.3 2.3 4.5-4.9",
   check: "M5 12.6l4.6 4.6L19 7.4",
+  // Vendors card (BOrderDashboardVendors): column, status and action glyphs.
+  box: "M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z M12 22V12 M3.3 7 12 12l8.7-5",
+  truck: "M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2 M15 18H9 M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14 M19 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
+  wallet: "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1 M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
+  list: "M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01",
+  steps: "M4 6h16 M4 12h10 M4 18h6 M17 15l3 3-3 3",
+  pending: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z M12 6v6l4 2",
+  external: "M7 7h10v10 M7 17 17 7",
+  copy: "M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2",
+  alert: "M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86z M12 8v4 M12 16h.01",
+  ban: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z M4.9 4.9l14.2 14.2",
+  chevron: "M6 9l6 6 6-6",
+  // Connect OS card (BOrderConnectsList): send to the provider, refresh its status.
+  send: "M12 13v8 M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.24 M8 17l4-4 4 4",
+  refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
 } as const;
 
 withDefaults(defineProps<{ name: keyof typeof paths; size?: number }>(), {

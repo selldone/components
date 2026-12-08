@@ -71,6 +71,7 @@
           <v-img :src="getShopImagePath($product.icon, 64)"></v-img>
         </v-avatar>
         {{ $t("product_flow.vendor.add_vendors") }}
+        <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.vendors.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.vendors.body') }}</p></v-tooltip>
       </v-btn>
     </div>
   </v-row>

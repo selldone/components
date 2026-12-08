@@ -69,7 +69,7 @@
         color="primary"
         class="sd-modern-button sd-modern-button--small"
         >{{ $t(isFile ? "product_flow.file_errors.manage_files" : "b_product_dashboard.identity.manage_inventory")
-        }}<v-icon size="16" class="ms-1 flip-image-rtl">arrow_forward</v-icon></v-btn
+        }}<v-icon size="16" class="ms-1 flip-image-rtl">arrow_forward</v-icon><v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t(`b_product_dashboard.link_help.${isFile ? 'files' : 'inventory'}.title`) }}</strong><p class="sd-modern-tooltip__body">{{ $t(`b_product_dashboard.link_help.${isFile ? 'files' : 'inventory'}.body`) }}</p></v-tooltip></v-btn
       >
     </header>
     <h2

@@ -670,18 +670,24 @@
         <v-avatar v-if="affiliate.user_id" class="hover-scale me-2" size="20">
           <v-img :src="getUserAvatar(affiliate.user_id)"></v-img>
         </v-avatar>
-        <router-link
-          :to="
-            isRolePanel || IS_VENDOR_PANEL
-              ? {}
-              : {
-                  name: 'BPageAffiliateDashboard',
-                  params: { affiliate_id: affiliate.id },
-                }
-          "
-          class="me-3 text-uppercase link-dash"
-          >{{ affiliate.name }}
-        </router-link>
+        <component
+          :is="affiliateDashboardRoute ? 'router-link' : 'span'"
+          :to="affiliateDashboardRoute || undefined"
+          class="me-3 text-uppercase"
+          :class="{ 'link-dash': affiliateDashboardRoute }"
+          @keydown.esc.stop="affiliate_link_help_open = false"
+        >
+          {{ affiliate.name }}
+          <v-tooltip
+            v-if="modern && affiliateDashboardRoute"
+            v-model="affiliate_link_help_open"
+            activator="parent"
+            location="top"
+            open-on-focus
+            content-class="sd-modern-tooltip text-start"
+            :text="$t('process_center.modern.payment_affiliate_dashboard_help')"
+          />
+        </component>
       </div>
 
       <!-- █████████████████████ Tips █████████████████████ -->
@@ -1143,6 +1149,8 @@
         :shop="shop"
         :modern="modern"
         :is-fulfillment="isModernFulfillment"
+        :incentive-routes="incentiveRoutes"
+        :shipping-method-route="shippingMethodRoute"
         :tax-details-outside-ledger="showTaxDocuments"
         :bill-display="modern && isSubscription ? 'none' : 'inline'"
         :class="{ 'b-order-payment-table--workspace': modern && viewMode === 'workspace' }"
@@ -1188,18 +1196,24 @@
             <h3>{{ $t(isModernFulfillment || has_payment_currency_mismatch || isAvocadoQuote ? 'process_center.modern.order_composition' : 'process_center.modern.payment_flow') }}</h3>
             <v-btn class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t(isModernFulfillment || has_payment_currency_mismatch || isAvocadoQuote ? 'process_center.modern.order_composition' : 'process_center.modern.payment_flow')">
               <v-icon size="14" aria-hidden="true">info_outline</v-icon>
-              <v-tooltip activator="parent" location="top" :open-on-focus="true" :open-on-click="true" content-class="sd-modern-tooltip text-start">{{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_payment_help' : isAvocadoQuote ? 'process_center.modern.avocado_quote_flow_help' : has_payment_currency_mismatch ? 'process_center.modern.order_composition_help' : 'process_center.modern.payment_flow_help') }}</v-tooltip>
+              <v-tooltip activator="parent" location="top" :open-on-focus="true" :open-on-click="true" content-class="sd-modern-tooltip text-start">
+                {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_payment_help' : isAvocadoQuote ? 'process_center.modern.avocado_quote_flow_help' : has_payment_currency_mismatch ? 'process_center.modern.order_composition_help' : payment_sankey_data.marketplace ? 'process_center.modern.marketplace_payment_flow_help' : 'process_center.modern.payment_flow_help') }}
+                <template v-if="payment_sankey_chart_data.links.some(link => link.annotation)">
+                  {{ $t('process_center.modern.payment_affiliate_flow_help') }}
+                </template>
+              </v-tooltip>
             </v-btn>
             <span class="b-order-payment__currency"><u-currency-icon :currency="order.currency" flag small /><bdi>{{ order.currency }}</bdi></span>
           </div>
           <div
             :class="{
-              'b-order-payment__sankey-scroll': modern && payment_sankey_data.codPaymentCount,
+              'b-order-payment__sankey-scroll': modern && (payment_sankey_data.codPaymentCount || payment_sankey_data.marketplace),
               'b-order-payment__sankey-scroll--split': modern && payment_sankey_data.codPaymentCount === 2,
+              'b-order-payment__sankey-scroll--marketplace': modern && payment_sankey_data.marketplace,
             }"
-            :tabindex="modern && payment_sankey_data.codPaymentCount && $vuetify.display.smAndDown ? 0 : undefined"
-            :role="modern && payment_sankey_data.codPaymentCount ? 'region' : undefined"
-            :aria-label="modern && payment_sankey_data.codPaymentCount ? $t('process_center.modern.payment_flow') : undefined"
+            :tabindex="modern && (payment_sankey_data.marketplace || (payment_sankey_data.codPaymentCount && $vuetify.display.smAndDown)) ? 0 : undefined"
+            :role="modern && (payment_sankey_data.codPaymentCount || payment_sankey_data.marketplace) ? 'region' : undefined"
+            :aria-label="modern && (payment_sankey_data.codPaymentCount || payment_sankey_data.marketplace) ? $t('process_center.modern.payment_flow') : undefined"
           >
             <u-chart-sankey
               :config="configurePaymentSankey"
@@ -1209,13 +1223,16 @@
               :style="modern ? { height: payment_sankey_chart_data.height + 'px' } : { height: '100px', fontSize: '11px' }"
             />
           </div>
-          <details v-if="modern" class="b-order-payment__flow-values" :class="{ 'b-order-payment__flow-values--cod-advance': payment_sankey_data.codPaymentCount }">
+          <details v-if="modern" class="b-order-payment__flow-values" :class="{ 'b-order-payment__flow-values--cod-advance': payment_sankey_data.codPaymentCount, 'b-order-payment__flow-values--marketplace': payment_sankey_data.marketplace }">
             <summary>{{ $t('process_center.modern.payment_flow_values') }} · <bdi>{{ order.currency }}</bdi></summary>
             <table class="sd-modern-table">
               <thead><tr><th scope="col">{{ $t('global.commons.title') }}</th><th scope="col">{{ $t('global.commons.amount') }}</th></tr></thead>
               <tbody>
-                <template v-for="node in payment_sankey_chart_data.valueNodes || payment_sankey_chart_data.nodes" :key="node.name">
-                  <tr v-if="node.amount != null"><th scope="row">{{ node.name }}</th><td><bdi>{{ formatSankeyAmount(node.amount) }}</bdi></td></tr>
+                <template v-for="node in payment_sankey_chart_data.valueNodes || payment_sankey_chart_data.nodes" :key="node.key ?? node.name">
+                  <tr v-if="node.amount != null || node.allocation">
+                    <th scope="row">{{ node.fullName ?? node.name }}</th>
+                    <td><bdi v-if="node.amount != null">{{ formatSankeyAmount(node.amount, node.currency) }}</bdi><span v-else>—</span></td>
+                  </tr>
                 </template>
               </tbody>
             </table>
@@ -1287,7 +1304,11 @@
             class="b-order-payment__tax-details"
             @toggle="tax_details_open = $event.currentTarget.open"
           >
-            <summary :aria-controls="`b-order-payment-tax-details-${$.uid}`">
+            <summary
+              :id="`b-order-payment-tax-toggle-${$.uid}`"
+              :aria-controls="`b-order-payment-tax-details-${$.uid}`"
+              @keydown.esc.stop="tax_details_help_open = false"
+            >
               <v-icon class="b-order-payment__tax-caret" size="14" aria-hidden="true">expand_more</v-icon>
               {{ $t('process_center.modern.payment_item_tax_details') }}
             </summary>
@@ -1304,6 +1325,14 @@
               <tbody><b-order-payment-row-tax :order="order" :shop="shop" modern /></tbody>
             </table>
           </div>
+          <v-tooltip
+            v-model="tax_details_help_open"
+            :activator="`#b-order-payment-tax-toggle-${$.uid}`"
+            location="top"
+            open-on-focus
+            content-class="sd-modern-tooltip text-start"
+            :text="$t(tax_details_open ? 'process_center.modern.payment_hide_item_tax_details' : 'process_center.modern.payment_show_item_tax_details')"
+          />
         </template>
       </div>
 
@@ -1490,6 +1519,7 @@ import BOrderCreditNotes from "../../../order/payment/credit-notes/BOrderCreditN
 import BProcessCenterPrintReceiptButton from "../../../process-center/print/receipt/BProcessCenterPrintReceiptButton.vue";
 import UChartSankey from "../../../../ui/chart/sankey/UChartSankey.vue";
 import chartSankey from "../../../../ui/chart/sankey/core/sankey.js";
+import { SANKEY_ANNOTATION_HEIGHT } from "../../../../ui/chart/sankey/svg/sankey.js";
 import { orderPaymentProgress } from "./orderPaymentProgress";
 import { CurrencyHelper } from "@selldone/core-js/helper/currency/CurrencyHelper";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
@@ -1504,6 +1534,20 @@ import type {
   ApiDocFlowBlock,
   ApiDocFlowOutcome,
 } from "@selldone/components-vue/article/add-on/flowchart/flow-content";
+
+// Simple 16px outlines for the payment chart's small labels.
+const PAYMENT_FLOW_ICONS = {
+  tax: "M3.5 2.5h9v11l-2.25-1.6L8 13.5l-2.25-1.6L3.5 13.5zM6 6h4M6 8.75h4",
+  shipping_tax: "M2.5 5.5 4 2.5h8l1.5 3v8h-11zM2.5 5.5h11M6 11.5l4-4M6 7.5h.01M10 11.5h.01",
+  delivery: "M2 10.5v-6h7v6H6M9 6.5h2.5l2.5 2.5v1.5h-1.5M9 10.5h1.5M2 10.5h1.5M6 11.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0zm7 0a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0z",
+  discount: "M2.5 8.5 8.5 2.5h5v5l-6 6zM10.75 5.25h.01",
+  discount_code: "M2 4.5h12v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3zM6 9.5l4-3M6 6.5h.01M10 9.5h.01",
+  coupon: "M2 4.5h12v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3zM6 8h4",
+  club: "M5 2.5h6L9.5 7h-3zM11 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  lottery: "M2.5 6h11v2.5h-11zM4 8.5v5h8v-5M8 6v7.5M8 6C4 6 4 2.5 6 2.5c1.2 0 2 2 2 3.5 0-1.5.8-3.5 2-3.5 2 0 2 3.5-2 3.5",
+  cross_sell: "M2.5 6H10v7.5H2.5zM6 6V2.5h7.5V10H10",
+};
+const AFFILIATE_PAYOUT_ICON = "M6.5 5.5 8 4a2.8 2.8 0 0 1 4 4l-1.5 1.5m-1 1L8 12a2.8 2.8 0 0 1-4-4l1.5-1.5M6 10l4-4";
 
 export default {
   name: "BOrderDashboardPayment",
@@ -1594,6 +1638,8 @@ export default {
 
       //---------------------------------------------
       tax_details_open: false,
+      tax_details_help_open: false,
+      affiliate_link_help_open: false,
       // Keep this order's presentation settings out of other shared chart instances.
       modern_sankey_generator: chartSankey(),
     };
@@ -1622,6 +1668,28 @@ export default {
         !!this.order?.id &&
         String(this.order.id) === String(basket_id)
       );
+    },
+
+    incentiveRoutes() {
+      return {
+        discountCode: this.getMerchantResourceRoute('BPageDiscountCodeDashboard', 'discount_code_id', this.order.discount_order?.discount_code, 'INCENTIVES'),
+        coupon: this.getMerchantResourceRoute('BPageCouponDashboard', 'coupon_id', this.order.coupon_order?.coupon, 'INCENTIVES'),
+        club: this.getMerchantResourceRoute('BPageClubDashboard', 'club_id', this.order.club_order?.club, 'CUSTOMERS'),
+      };
+    },
+
+    shippingMethodRoute() {
+      const type = this.order.delivery_info?.type;
+      const method = type && this.shop?.transportations?.find((method) => method.type === type);
+      return this.getMerchantResourceRoute('BPageTransportationRates', 'transportation_id', method, 'LOGISTIC');
+    },
+
+    affiliateDashboardRoute() {
+      if (this.modern) {
+        return this.getMerchantResourceRoute('BPageAffiliateDashboard', 'affiliate_id', this.affiliate, 'MARKETING');
+      }
+      if (this.isRolePanel || this.IS_VENDOR_PANEL || !this.affiliate?.id) return null;
+      return { name: 'BPageAffiliateDashboard', params: { affiliate_id: this.affiliate.id } };
     },
 
     showCreditNotes() {
@@ -2115,36 +2183,104 @@ export default {
       return out;
     },
 
+    marketplace_payment_vendors() {
+      // The merchant order response includes these relations only for marketplace orders.
+      if (!this.modern || !this.order.vendor_orders?.length) return null;
+
+      const { currency } = this.order;
+      const shares = new Map();
+      const vendorLabel = this.$t('global.commons.vendor');
+      const validAmount = (value) => value != null && value !== '' && Number.isFinite(Number(value));
+      let includesVendorShipping = false;
+      for (const order of this.order.vendor_orders) {
+        const vendorId = Number(order.vendor_id ?? order.vendor?.id);
+        const key = `vendor:${vendorId}`;
+        const fullName = order.vendor?.name?.trim() || `${vendorLabel} #${vendorId}`;
+        const shipping = Math.max(0, Number(order.delivery_price ?? 0));
+        includesVendorShipping ||= shipping > 0;
+        const entries = (order.transactions ?? []).filter(({ source }) => source === 'ORDER');
+        let amount = null;
+        if (entries.length) {
+          if (entries.every(entry => entry.currency === currency && validAmount(entry.amount))) {
+            const net = Number(entries.reduce((sum, entry) => sum + Number(entry.amount), 0).toFixed(8));
+            if (net >= 0) amount = net;
+          }
+        } else if (order.currency === currency && order.status === Basket.Status.Payed.code &&
+          validAmount(order.price) && Number.isFinite(shipping) && Number(order.price) >= 0) {
+          // Older paid orders can still have the same item and delivery values used for wallet credit.
+          amount = Number(order.price) + shipping;
+        } else if (order.currency === currency && order.status === Basket.Status.Canceled.code) {
+          amount = 0;
+        }
+
+        const previous = shares.get(key);
+        const avatar = order.vendor?.icon;
+        const icon = previous?.icon ?? (avatar ? { image: this.getShopImagePath(avatar, 96) } : undefined);
+        if (previous) {
+          previous.amount = previous.amount == null || amount == null ? null : previous.amount + amount;
+          previous.icon = icon;
+        } else {
+          const characters = Array.from(fullName);
+          const name = characters.length > 22 ? `${characters.slice(0, 21).join('')}…` : fullName;
+          shares.set(key, { key, vendorId, name, fullName, amount, icon, allocation: true, color: '#6752a2', tooltip: '' });
+        }
+      }
+      const vendors = [...shares.values()];
+      const labelCounts = new Map();
+      for (const { name } of vendors) labelCounts.set(name, (labelCounts.get(name) ?? 0) + 1);
+      for (const vendor of vendors) {
+        if (labelCounts.get(vendor.name) <= 1) continue;
+        const suffix = ` #${vendor.vendorId}`;
+        vendor.name = Array.from(vendor.name).slice(0, 22 - suffix.length).join('').trimEnd() + suffix;
+        vendor.fullName += suffix;
+      }
+      return { vendors, includesVendorShipping };
+    },
+
     payment_sankey_chart_data() {
       const data = this.payment_sankey_data;
       if (!this.modern) return data;
 
-      const currencyCode = this.order.currency;
-      const currency = this.GetCurrency(currencyCode);
-      const zero = this.FormatNumberCurrency(0, currencyCode);
-      const hasVisibleAmount = (value) => {
+      const hasVisibleAmount = (value, currencyCode = this.order.currency) => {
         const magnitude = Math.abs(value);
         return Number.isFinite(magnitude) && magnitude > 0 &&
-          (!currency || this.FormatNumberCurrency(magnitude, currencyCode) !== zero);
+          (!this.GetCurrency(currencyCode) || this.FormatNumberCurrency(magnitude, currencyCode) !== this.FormatNumberCurrency(0, currencyCode));
       };
       // A sub-cent arithmetic residual can be truthy but display as zero.
       const visibleLinks = data.links.filter((link) => hasVisibleAmount(link.value));
-      const connected = new Set(visibleLinks.flatMap(({ source, target }) => [source, target]));
       const label = (key) => this.$t(`global.commons.${key}`);
+      const payment = label('payment');
+      const you = label('you');
+      const incentives = label('incentives');
+      const chartNodes = [...data.nodes];
+      const commission = this.order.affiliate_order;
+      const commissionCurrency = commission?.affiliate?.currency;
+      const commissionAmount = Number(commission?.amount);
+      if (commission?.status === 'ACCEPT' && commissionCurrency && this.GetCurrency(commissionCurrency) &&
+          commissionAmount > 0 && hasVisibleAmount(commissionAmount, commissionCurrency) &&
+          visibleLinks.some((link) => link.target === you)) {
+        const name = this.$t('process_center.modern.payment_affiliate_payout');
+        chartNodes.splice(chartNodes.findIndex((node) => node.name === you) + 1, 0, {
+          name, amount: commissionAmount, currency: commissionCurrency, color: '#3565a4', icon: { path: AFFILIATE_PAYOUT_ICON },
+        });
+        visibleLinks.push({ source: you, target: name, value: 0, annotation: true });
+      }
+      const connected = new Set(visibleLinks.flatMap(({ source, target }) => [source, target]));
       const colors = {
         [label("order")]: "#85828b",
         [label("items")]: this.isAvocadoQuote ? "#268754" : "#85828b",
         [label("delivery")]: this.isAvocadoQuote ? "#ba8b3f" : undefined,
-        [label("payment")]: "#3565a4",
-        [label("you")]: "#268754",
+        [payment]: "#3565a4",
+        [you]: "#268754",
         [label("tax")]: "#ba8b3f",
         [label("shipping_tax")]: "#ba8b3f",
-        [label("incentives")]: "#a16420",
+        [incentives]: "#a16420",
         [label("discount")]: "#147e85",
         [label("discount_code")]: "#9d3e48",
         [label("coupon")]: "#c2185b",
         [label("club")]: "#7548aa",
       };
+      const icons = Object.fromEntries(Object.entries(PAYMENT_FLOW_ICONS).map(([key, path]) => [label(key), { path }]));
       // Display recorded amounts, not D3's max(inflow,outflow) or layout epsilon.
       const amounts = {
         [label("items")]: Math.max(
@@ -2153,7 +2289,7 @@ export default {
           this.delivery_price_in_total,
         ),
         [label("payment")]: this.total_payed,
-        [label("you")]: data.links.find((link) => link.target === label("you"))?.value,
+        [you]: data.links.find((link) => link.target === you)?.value,
         [label("tax")]: Math.abs(this.tax),
         [label("shipping_tax")]: Math.abs(this.tax_shipping),
         [label("delivery")]: Math.abs(this.order.delivery_price),
@@ -2176,39 +2312,45 @@ export default {
           .filter(link => link.source === order || link.target === order)
           .reduce((sum, link) => sum + amounts[link.source === order ? link.target : link.source], 0);
       }
-      const valueNodes = data.nodes.filter((node) => connected.has(node.name)).map((node) => {
-        const amount = node.amount ?? amounts[node.name];
+      const valueNodes = chartNodes.filter((node) => connected.has(node.key ?? node.name) || node.allocation).map((node) => {
+        const key = node.key ?? node.name;
+        const amount = node.allocation ? node.amount : node.amount ?? amounts[key];
         return {
           ...node,
-          color: colors[node.name] || node.color,
-          amount: hasVisibleAmount(amount) ? amount : undefined,
+          color: colors[key] || node.color,
+          icon: node.icon || icons[key],
+          amount: node.allocation || hasVisibleAmount(amount, node.currency) ? amount : undefined,
         };
       });
       const coloredLinks = visibleLinks.map((link) => {
-        const color = valueNodes.find((node) => node.name === link.target)?.color;
+        const color = valueNodes.find((node) => (node.key ?? node.name) === link.target)?.color;
         return { ...link, sourceColor: color, targetColor: color };
       });
-      const incentives = label("incentives");
       const incentiveSource = this.has_payment_currency_mismatch && this.$vuetify.display.xs &&
         coloredLinks.some((link) => link.source === incentives)
         ? coloredLinks.find((link) => link.target === incentives)?.source
         : null;
       // Two columns keep the narrow composition legible; exact values retain the subtotal.
-      const nodes = incentiveSource ? valueNodes.filter((node) => node.name !== incentives) : valueNodes;
+      const nodes = valueNodes.filter((node) => connected.has(node.key ?? node.name) &&
+        (!incentiveSource || node.name !== incentives));
       const links = incentiveSource
         ? coloredLinks.filter((link) => link.target !== incentives).map((link) =>
             link.source === incentives ? { ...link, source: incentiveSource } : link,
           )
         : coloredLinks;
-      const sources = new Set(links.map((link) => link.source));
-      const targets = new Set(links.map((link) => link.target));
+      const flowLinks = links.filter((link) => !link.annotation);
+      const sources = new Set(flowLinks.map((link) => link.source));
+      const targets = new Set(flowLinks.map((link) => link.target));
       // Unpaid orders fan in; paid orders fan out. Count the busier outer column.
       const branches = Math.max(
         data.codPaymentCount === 2 ? 3 : 1,
-        nodes.filter(({ name }) => sources.has(name) && !targets.has(name)).length,
-        nodes.filter(({ name }) => targets.has(name) && !sources.has(name)).length,
+        nodes.filter(({ key, name }) => sources.has(key ?? name) && !targets.has(key ?? name)).length,
+        nodes.filter(({ key, name }) => targets.has(key ?? name) && !sources.has(key ?? name)).length,
       );
-      const height = Math.min(420, 112 + (branches - 1) * 32) + (this.$vuetify.display.xs ? 24 : 0);
+      const annotationHeight = (links.length - flowLinks.length) * SANKEY_ANNOTATION_HEIGHT;
+      const branchHeight = 112 + (branches - 1) * 32;
+      const height = (data.marketplace ? branchHeight : Math.min(420, branchHeight)) +
+        (this.$vuetify.display.xs ? 24 : 0) + annotationHeight;
       // Give D3 the target size before its data watcher reads the old DOM height.
       return { ...data, padding: 0, height, size: { height: height - 44 }, valueNodes, nodes, links };
     },
@@ -2444,9 +2586,15 @@ export default {
       }
       // The advance alone has no recorded allocation for the rest of the order.
       const paidAdvanceOnly = codParts.length === 1;
+      const marketplace = paidAdvanceOnly ? null : this.marketplace_payment_vendors;
+      // Vendor wallet credits already include shipping assigned to vendors.
+      const delivery = marketplace?.includesVendorShipping ? 0 : Math.max(0, Number(this.order.delivery_price ?? 0));
+      const tax = marketplace ? Math.max(0, this.tax || 0) : Math.abs(this.tax);
+      const shippingTax = marketplace ? Math.max(0, this.tax_shipping) : Math.abs(this.tax_shipping);
 
       const out = {
         codPaymentCount: codParts.length,
+        marketplace: !!marketplace,
         nodes: [
           {
             name: _ORDER,
@@ -2455,41 +2603,65 @@ export default {
           ...codParts,
           { name: _PAYMENT, color: "#689F38" },
 
-          ...(paidAdvanceOnly ? [] : [{ name: _YOU, color: "#689F38" }]),
+          ...(paidAdvanceOnly || marketplace ? [] : [{ name: _YOU, color: "#689F38" }]),
         ],
         links: [
           ...(codParts.length ? codParts.flatMap(({ name, amount }) => [
             { source: _ORDER, target: name, value: amount },
             { source: name, target: _PAYMENT, value: amount },
           ]) : [{ source: _ORDER, target: _PAYMENT, value: this.total_payed }]),
-          ...(paidAdvanceOnly ? [] : [{ source: _PAYMENT, target: _YOU, value: payment_to_you }]),
+          ...(paidAdvanceOnly || marketplace ? [] : [{ source: _PAYMENT, target: _YOU, value: payment_to_you }]),
         ],
       };
 
+      if (marketplace) {
+        const { vendors } = marketplace;
+        const refunded = this.paymentProgress?.refunded ?? 0;
+        const complete = vendors.every(vendor => vendor.amount != null) && !this.paymentProgress?.refundIncomplete;
+        const vendorTotal = vendors.reduce((sum, vendor) => sum + (vendor.amount ?? 0), 0);
+        const remainder = Number((this.total_payed - tax - shippingTax - delivery - refunded - vendorTotal).toFixed(8));
+        out.nodes.push({ name: _YOU, amount: complete ? remainder : null, allocation: true }, ...vendors);
+        if (complete && remainder < 0) {
+          out.links.push({ source: _YOU, target: _PAYMENT, value: -remainder });
+        } else if (remainder > 0) {
+          const recipient = complete ? _YOU : this.$t('process_center.modern.payment_unallocated');
+          if (!complete) out.nodes.push({ name: recipient, amount: remainder, color: "#85828b" });
+          out.links.push({ source: _PAYMENT, target: recipient, value: remainder });
+        }
+        for (const vendor of vendors) {
+          if (vendor.amount > 0) out.links.push({ source: _PAYMENT, target: vendor.key, value: vendor.amount, tooltip: '' });
+        }
+        if (refunded > 0) {
+          const refund = this.$t('process_center.modern.progress_refunded');
+          out.nodes.push({ name: refund, amount: refunded, color: "#9d3e48" });
+          out.links.push({ source: _PAYMENT, target: refund, value: refunded });
+        }
+      }
+
       if (!paidAdvanceOnly) {
-        if (this.tax) {
+        if (tax) {
           out.nodes.push({ name: _TAX, color: "#000000" });
           out.links.push({
             source: _PAYMENT,
             target: _TAX,
-            value: Math.abs(this.tax),
+            value: tax,
           });
         }
-        if (this.tax_shipping) {
+        if (shippingTax) {
           out.nodes.push({ name: _SHIPPING_TAX, color: "#000000" });
           out.links.push({
             source: _PAYMENT,
             target: _SHIPPING_TAX,
-            value: Math.abs(this.tax_shipping),
+            value: shippingTax,
           });
         }
 
-        if (this.order.delivery_price > 0) {
+        if (delivery > 0) {
           out.nodes.push({ name: _DELIVERY, color: "#000000" });
           out.links.push({
             source: _PAYMENT,
             target: _DELIVERY,
-            value: Math.abs(this.order.delivery_price),
+            value: delivery,
           });
         }
       }
@@ -2727,9 +2899,18 @@ export default {
   watch: {
     "order.id"() {
       this.tax_details_open = false;
+      this.tax_details_help_open = false;
+      this.affiliate_link_help_open = false;
     },
   },
   methods: {
+    getMerchantResourceRoute(name, parameter, resource, region) {
+      if (!this.modern || !this.isMerchantOrderContext || !resource?.id || resource.deleted_at) return null;
+      // 🔏 The read permission must belong to the same shop as the order.
+      if (String(this.getShop?.()?.id) !== String(this.shop.id) || !this.readShopAccess?.(region)) return null;
+      return { name, params: { shop_id: this.shop.id, [parameter]: resource.id } };
+    },
+
     getGatewayDashboardRoute(code) {
       if (!this.modern || !code || !this.isMerchantOrderContext) return null;
 
@@ -2753,19 +2934,26 @@ export default {
       sankey.nodeDraggableY(true);
       if (!this.modern) return;
       sankey.sankey().nodeWidth(7).nodeSort(null);
+      sankey.nodeKey((node) => node.key ?? node.name);
       // Signed tax adjustments still need a positive band width in the layout.
       sankey.linkValue((link) => Math.abs(link.value));
+      sankey.linkAnnotation((link) => link.annotation);
+      sankey.nodeIcon((node) => node.icon);
+      sankey.nodeLabelSide((node, width) =>
+        width < 320 && node.name === this.$t('global.commons.incentives') ? 'left' : null,
+      );
       sankey.nodeValueLabel((node) =>
-        node.amount == null ? null : this.formatSankeyAmount(node.amount),
+        node.amount == null ? null : this.formatSankeyAmount(node.amount, node.currency),
       );
     },
 
-    formatSankeyAmount(amount) {
-      const value = this.FormatNumberCurrency(amount, this.order.currency);
-      const sign = this.GetUserSelectedCurrencyName(this.order.currency, true);
+    formatSankeyAmount(amount, currency = this.order.currency) {
+      const value = this.FormatNumberCurrency(amount, currency);
+      const sign = this.GetUserSelectedCurrencyName(currency, true);
       const atEnd = this.shop?.theme?.reverse_currency ||
-        CurrencyHelper.GetUserSelectedCurrencySignAtEnd(this.GetUserSelectedCurrency(), this.order.currency);
-      return atEnd ? `${value} ${sign}` : `${sign}${value}`;
+        CurrencyHelper.GetUserSelectedCurrencySignAtEnd(this.GetUserSelectedCurrency(), currency);
+      const formatted = atEnd ? `${value} ${sign}` : `${sign}${value}`;
+      return currency === this.order.currency ? formatted : `${formatted} ${currency}`;
     },
 
     //――――――――――――――――――――――― Check payment status ―――――――――――――――――――――――
@@ -3131,29 +3319,44 @@ export default {
   .b-order-payment__tax-table { width: 100%; min-width: 540px; table-layout: fixed; border-collapse: collapse; }
   .b-order-payment__sankey-scroll { overflow-x: auto; direction: ltr; }
   .b-order-payment__sankey-scroll > .b-order-payment__sankey { min-width: 360px; }
+  .b-order-payment__sankey-scroll--marketplace { max-height: 444px; overflow: auto; }
+  .b-order-payment__sankey-scroll--marketplace > .b-order-payment__sankey { min-width: 300px; }
   .b-order-payment__sankey-scroll--split > .b-order-payment__sankey { min-width: 520px; }
   .b-order-payment__sankey-scroll:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
   .b-order-payment__sankey :deep(svg.d2b-chart) { overflow: visible; }
   .b-order-payment__sankey :deep(text) { fill: rgb(var(--v-theme-on-surface)); font-family: inherit; font-size: 11px; font-weight: 400; }
   .b-order-payment__sankey--cod-advance :deep(text) { direction: ltr; }
   .b-order-payment__sankey :deep(.d2b-sankey-node-value) { opacity: .7; direction: ltr; unicode-bidi: isolate; }
+  .b-order-payment__sankey :deep(.d2b-sankey-node-icon) { color: rgb(var(--v-theme-on-surface)); pointer-events: none; }
+  .b-order-payment__sankey :deep(.d2b-sankey-node-icon--avatar) { overflow: visible; }
+  .b-order-payment__sankey :deep(.d2b-sankey-node-icon--avatar > image) {
+    clip-path: circle(50%);
+    pointer-events: auto;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .b-order-payment__sankey :deep(.d2b-sankey-node--annotation > text:first-of-type) { font-weight: 500; }
   .b-order-payment__sankey :deep(.d2b-sankey-nodes rect) { stroke: none; opacity: 1; }
   .b-order-payment__sankey :deep(.d2b-sankey-link path),
   .b-order-payment__sankey :deep(.d2b-sankey-link rect) { opacity: .24; transition: opacity .15s; }
   .b-order-payment__sankey :deep(.d2b-sankey-link:hover path),
   .b-order-payment__sankey :deep(.d2b-sankey-link:hover rect) { opacity: .55; }
+  .b-order-payment__sankey :deep(.d2b-sankey-link--annotation path) { opacity: .8; }
   // Counter-invert chart ink without changing the theme-aware node labels.
   .smart-invert .s--card-window-content & .b-order-payment__sankey :deep(.d2b-sankey-nodes rect),
   .smart-invert .s--card-window-content & .b-order-payment__sankey :deep(.d2b-sankey-link path),
   .smart-invert .s--card-window-content & .b-order-payment__sankey :deep(.d2b-sankey-link rect) { filter: invert(1); }
   .b-order-payment__flow-values { display: none; font-size: 11px; line-height: 17px; }
+  .b-order-payment__flow-values--marketplace { display: block; }
   .b-order-payment__flow-values summary { display: list-item; min-height: 44px; padding-block: 12px; color: rgb(var(--v-theme-primary)); cursor: pointer; }
   .b-order-payment__flow-values table { width: 100%; border-collapse: collapse; }
   .b-order-payment__flow-values th, .b-order-payment__flow-values td { padding: 7px 3px; border-block-end: 1px solid var(--sd-modern-border); text-align: start; font-weight: 400; }
+  .b-order-payment__flow-values--marketplace th { overflow-wrap: anywhere; }
   .b-order-payment__flow-values th:last-child, .b-order-payment__flow-values td:last-child { text-align: end; }
 
   @container (max-width: 295px) {
     .b-order-payment__sankey :deep(.d2b-sankey-node-value) { display: none; }
+    .b-order-payment__sankey :deep(.d2b-sankey-node--annotation > .d2b-sankey-node-value),
     .b-order-payment__sankey-scroll .b-order-payment__sankey :deep(.d2b-sankey-node-value) { display: inline; }
     .b-order-payment__flow-values { display: block; }
   }
@@ -3165,6 +3368,7 @@ export default {
   @media (prefers-reduced-motion: reduce) {
     .b-order-payment__sankey :deep(.d2b-sankey-link path),
     .b-order-payment__sankey :deep(.d2b-sankey-link rect) { transition: none; }
+    .b-order-payment__sankey :deep(.d2b-sankey-node-icon--avatar > image) { --duration: 0s; }
   }
   @media (max-width: 580px) { .b-order-payment__sankey { padding-inline: 8px; } }
 

@@ -126,6 +126,7 @@
           <v-img :src="getShopImagePath($shop.icon, 64)"></v-img>
         </v-avatar>
         {{ $t("product_flow.location.shop_locations") }}
+        <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.shop_locations.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.shop_locations.body') }}</p></v-tooltip>
       </v-btn>
       <v-btn
         :to="{
@@ -142,6 +143,7 @@
         </v-avatar>
         {{ modern ? $t("global.actions.edit") : $t("product_flow.location.product_locations") }}
         <v-icon v-if="modern" end size="15" class="flip-image-rtl">arrow_forward</v-icon>
+        <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.product_locations.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.product_locations.body') }}</p></v-tooltip>
       </v-btn>
     </div>
   </v-row>

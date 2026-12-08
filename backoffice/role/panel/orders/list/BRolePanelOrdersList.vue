@@ -67,7 +67,7 @@
       :mobile="$vuetify.display.xs"
       :row-props="rowProps"
       :loading="busy_fetch"
-      class="bg-transparent"
+      class="bg-transparent s-order-list-table"
       :class="{
         'sd-modern-data-table sd-modern-data-table--compact b-role-orders-list__table':
           modern,
@@ -292,12 +292,12 @@
 
       <template v-slot:bottom>
         <footer
-          :class="{
-            'sd-modern-table-footer b-role-orders-list__footer': modern,
-          }"
+          v-if="!load_error"
+          class="sd-modern-table-footer"
+          :class="{ 'b-role-orders-list__footer': modern }"
         >
           <span
-            v-if="modern && !busy_fetch && !load_error"
+            v-if="modern && !busy_fetch"
             class="sd-modern-page-summary"
             >{{
               $t("role_workspace.page_range", {
@@ -307,13 +307,13 @@
               })
             }}</span
           >
+          <u-order-page-size v-model="itemsPerPage" @update:model-value="page = 1" />
           <v-pagination
-            v-if="!load_error"
             v-model="page"
             :length="pageCount"
-            :total-visible="modern ? 4 : undefined"
+            :total-visible="$vuetify.display.xs ? 3 : 4"
             :disabled="busy_fetch"
-            :class="{ 'sd-modern-pagination': modern }"
+            class="sd-modern-pagination"
             rounded
           />
         </footer>
@@ -323,6 +323,8 @@
 </template>
 
 <script lang="ts">
+import UOrderPageSize from "@selldone/components-vue/ui/table/order-page-size/UOrderPageSize.vue";
+import { readOrderPageSize } from "@selldone/components-vue/ui/table/order-page-size/OrderPageSize";
 import BListEmptyState from "@selldone/components-vue/backoffice/empty-state/BListEmptyState.vue";
 import BListLoadingState from "@selldone/components-vue/backoffice/loading-state/BListLoadingState.vue";
 import SOrderStatusesSelect from "../../../../../storefront/order/status-select/SOrderStatusesSelect.vue";
@@ -339,6 +341,7 @@ export default {
   name: "BRolePanelOrdersList",
   mixins: [DateMixin, OrderMixin],
   components: {
+    UOrderPageSize,
     BListLoadingState,
     BListEmptyState,
     ULoadingEllipsis,
@@ -383,7 +386,7 @@ export default {
 
       // Pagination:
       page: 1,
-      itemsPerPage: 10,
+      itemsPerPage: readOrderPageSize(),
       totalItems: 0,
       sortBy: [{ key: null, order: "desc" }],
 
@@ -533,6 +536,7 @@ export default {
       const scope = JSON.stringify([
         this.roleScope,
         page,
+        this.itemsPerPage,
         sortBy,
         sortDesc,
         this.status,

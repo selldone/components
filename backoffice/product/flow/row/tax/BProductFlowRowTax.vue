@@ -64,6 +64,7 @@
 
         {{ $t("product_flow.tax.tax_profiles") }}
         <v-icon v-if="modern" end size="15" class="flip-image-rtl">arrow_forward</v-icon>
+        <v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.tax_profiles.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.tax_profiles.body') }}</p></v-tooltip>
       </v-btn>
     </div>
   </v-row>

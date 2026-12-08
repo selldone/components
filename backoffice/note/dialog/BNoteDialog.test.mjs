@@ -35,6 +35,7 @@ const render = new Function(
 )({
   ...Vue,
   resolveComponent: (name) => ({ name }),
+  resolveDynamicComponent: (name) => ({ name }),
   renderSlot: (slots, name) => slots[name]?.() || null,
 });
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -71,6 +72,7 @@ const note = (body, user = 1) => ({
 });
 function fixture(
   initial = [note("First saved note"), note("Second saved note", 2)],
+  phone = false,
 ) {
   const requests = [],
     notifications = [],
@@ -113,6 +115,7 @@ function fixture(
       return `/local/notes/${index}`;
     },
     $t: (key) => key,
+    $vuetify: { display: { xs: phone } },
     $slots: {
       "pre-messages": () =>
         Vue.h("p", "Caller-owned request and contact details"),
@@ -139,7 +142,7 @@ function fixture(
       String(button.props?.onClick).includes(name);
     return {
       tree,
-      sheet: nodes(tree, "v-bottom-sheet")[0],
+      sheet: nodes(tree, phone ? "v-bottom-sheet" : "v-dialog")[0],
       textarea: nodes(tree, "v-textarea")[0],
       add: buttons.find((button) => handles(button, "addNote")),
       deletes: buttons.filter((button) => handles(button, "deleteMessage")),
@@ -430,4 +433,35 @@ test("add and delete loading states stay independent", async () => {
   await settle();
   assert.ok(!f.state.busy_add);
   assert.equal(f.state.body_input, "Still pending");
+});
+
+test("desktop opens a centered dialog and phones a bottom sheet with the same contract", () => {
+  for (const phone of [false, true]) {
+    const f = fixture(undefined, phone),
+      view = f.view();
+    assert.ok(view.sheet, phone ? "bottom sheet" : "dialog");
+    assert.equal(view.sheet.props["max-width"] ?? view.sheet.props.maxWidth, "600");
+    assert.ok(enabled(view.sheet.props.scrollable));
+    assert.ok(view.textarea && view.add && view.closes.length);
+  }
+});
+
+test("the empty state explains notes with a hidden, inert artwork and readable copy", () => {
+  const f = fixture([]),
+    copy = text(f.view().tree);
+  assert.ok(copy.includes("notes.empty_title"));
+  assert.ok(copy.includes("notes.empty_message"));
+  const source = readFileSync(file, "utf8");
+  const stage = source.slice(source.indexOf('class="b-note-dialog__stage'), source.indexOf("</svg>"));
+  assert.match(stage, /aria-hidden="true"/);
+  assert.match(stage, /focusable="false"/);
+  assert.doesNotMatch(stage, /<(button|a|input|textarea|v-btn)\b|@click|href=/);
+  assert.match(source, /prefers-reduced-motion: reduce/);
+  // The story plays once: every step ends by 4s (delay + duration).
+  const art = source.slice(source.indexOf(".b-note-dialog__art {"), source.indexOf("@keyframes b-note-in"));
+  const steps = [...art.matchAll(/animation: [\w-]+ ([\d.]+)s(?: ([\d.]+)s)?/g)].map(([, duration, delay = 0]) => Number(duration) + Number(delay));
+  const late = [...art.matchAll(/animation-delay: ([\d.]+)s/g)].map(([, delay]) => Number(delay) + 0.7);
+  assert.ok(steps.length >= 4);
+  assert.ok(Math.max(...steps, ...late) <= 4);
+  assert.doesNotMatch(art, /infinite/);
 });

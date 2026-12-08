@@ -24,7 +24,7 @@ const exports = {};
 vm.runInNewContext(transpile(`${constants};export default ${options}`), {
   exports, URL, ProductEmbedHelper: helperExports.ProductEmbedHelper,
   DateMixin: {}, ProductMixin: {}, UChipDiscount: {}, UAvatarFolder: {}, BProductBreadcrumbs: {}, SFilesGroup: {},
-  BProductTagsInput: {}, BNoteDialog: {}, SCountrySelect: {}, BProductVariantsTable: {}, UTimeProgressBar: {}, SWidgetBox: {},
+  BProductTagsDialog: {}, BNoteDialog: {}, SCountrySelect: {}, BProductVariantsTable: {}, UTimeProgressBar: {}, SWidgetBox: {},
   BProductLocationsSummary: {}, BProductOverviewTitle: {},
   ArrowRight, Barcode, QrCode,
   ProductType: { FILE: { code: "FILE" } }, ProductStatus: {}, MapHelper: {}, defineAsyncComponent: (loader) => loader,

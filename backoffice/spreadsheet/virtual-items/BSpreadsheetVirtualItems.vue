@@ -13,50 +13,117 @@
   -->
 
 <template>
-  <div :class="{ 'b-spreadsheet-virtual-items--modern': modern }" :aria-busy="converting_file">
-    <div :class="{ 'b-spreadsheet-virtual-items__picker': modern }">
-      <div v-if="modern" class="b-spreadsheet-virtual-items__description">
-        <v-icon size="22" aria-hidden="true">upload_file</v-icon>
-        <div>
-          <strong>{{ $t('add_virtual_item.modern.file_title') }}</strong>
-          <p>{{ $t('add_virtual_item.modern.file_formats') }}</p>
+  <div
+    :class="{ 'b-spreadsheet-virtual-items--modern text-start': modern }"
+    :aria-busy="converting_file"
+  >
+    <template v-if="modern">
+      <!-- One hidden native picker; the drop zone and the file row open it. -->
+      <input
+        ref="picker"
+        class="b-spreadsheet-virtual-items__picker"
+        type="file"
+        accept=".csv,.xls,.xlsx"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="pickFile"
+      />
+
+      <div
+        v-if="!file"
+        class="b-spreadsheet-virtual-items__drop"
+        :class="{ '-disabled': !canSelectFile }"
+      >
+        <b-spreadsheet-virtual-items-file-art />
+        <div class="b-spreadsheet-virtual-items__drop-copy">
+          <p>{{ $t("importer.virtual_items_workspace.drop_title") }}</p>
+          <span>{{ $t("importer.virtual_items_workspace.file_formats") }}</span>
+        </div>
+        <v-btn
+          :disabled="!canSelectFile"
+          class="sd-modern-button b-spreadsheet-virtual-items__select"
+          variant="outlined"
+          @click="openPicker"
+        >
+          <v-icon start size="16">upload_file</v-icon>
+          {{ $t("importer.virtual_items_workspace.select_file") }}
+        </v-btn>
+      </div>
+
+      <div v-else-if="!converting_file" class="b-spreadsheet-virtual-items__file">
+        <b-spreadsheet-virtual-items-file-art
+          :size="44"
+          :badge="file_problem ? 'alert' : 'check'"
+        />
+        <div class="b-spreadsheet-virtual-items__file-text">
+          <bdi class="b-spreadsheet-virtual-items__file-name" :title="file_name">{{
+            file_name || $t("importer.virtual_items_workspace.converted")
+          }}</bdi>
+          <p v-if="file_problem" class="-problem" role="alert">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
+              <path d="M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 1 1 17 0z" />
+              <path d="M12 7.8v5M12 16v.2" />
+            </svg>
+            <span>{{ file_message }}</span>
+          </p>
+          <p v-else role="status" aria-live="polite">{{ file_message }}</p>
+        </div>
+        <div class="b-spreadsheet-virtual-items__file-actions">
+          <v-btn
+            :disabled="!canSelectFile"
+            class="sd-modern-button"
+            variant="text"
+            @click="openPicker"
+          >
+            <v-icon start size="16">sync</v-icon>
+            {{ $t("importer.virtual_items_workspace.replace_file") }}
+          </v-btn>
+          <v-btn
+            :aria-label="$t('importer.virtual_items_workspace.remove_file')"
+            :title="$t('importer.virtual_items_workspace.remove_file')"
+            :disabled="!canSelectFile"
+            class="b-spreadsheet-virtual-items__remove"
+            icon
+            variant="outlined"
+            @click="removeFile"
+          >
+            <v-icon size="17">close</v-icon>
+          </v-btn>
         </div>
       </div>
-      <v-file-input
-        v-if="modern || !converted_file"
-        v-model="input_files"
-        :class="modern ? 'b-spreadsheet-virtual-items__input' : 'mb-6'"
-        :disabled="!canSelectFile"
-        :density="modern ? 'compact' : undefined"
-        accept=".csv,.xls,.xlsx"
-        prepend-icon=""
-        hide-details
-        :label="modern ? $t('importer.product_workspace.select_file') : 'Select virtual items .csv / .xls / .xlsx file'"
-        show-size
-        :variant="modern ? 'outlined' : 'solo'"
-        @update:model-value="selectFile"
-      >
-        <template v-if="!modern" v-slot:prepend-inner>
-          <img
-            class="me-3"
-            height="24"
-            src="../../../assets/file/excel.svg"
-            width="24"
-          />
-        </template>
-      </v-file-input>
-    </div>
+    </template>
+
+    <v-file-input
+      v-else-if="!converted_file"
+      v-model="input_files"
+      class="mb-6"
+      :disabled="!canSelectFile"
+      accept=".csv,.xls,.xlsx"
+      prepend-icon=""
+      hide-details
+      label="Select virtual items .csv / .xls / .xlsx file"
+      show-size
+      variant="solo"
+      @update:model-value="selectFile"
+    >
+      <template v-slot:prepend-inner>
+        <img
+          class="me-3"
+          height="24"
+          src="../../../assets/file/excel.svg"
+          width="24"
+        />
+      </template>
+    </v-file-input>
 
     <b-spreadsheet-conversion-progress
-
       v-if="converting_file"
-
-      :filename="file?.name"
-
+      :filename="file_name || file?.name"
     />
 
+    <!-- Modern: the preview appears once the file matches the output form and has rows. -->
     <b-spreadsheet
-      v-show="!converting_file"
+      v-show="!converting_file && (!modern || file_state === 'ready')"
       ref="sheet"
       :cols="cols"
       :headers="headers"
@@ -70,6 +137,11 @@
 <script lang="ts">
 import BSpreadsheet from "../BSpreadsheet.vue";
 import SpreadsheetMixin from "../../spreadsheet/mixins/SpreadsheetMixin";
+import BSpreadsheetVirtualItemsFileArt from "./BSpreadsheetVirtualItemsFileArt.vue";
+import {
+  isBlankRow,
+  missingColumns,
+} from "../../product/virtual/item/importer/VirtualItemsImport.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
@@ -80,6 +152,7 @@ export default {
   mixins: [SpreadsheetMixin ],
 
   components: {
+    BSpreadsheetVirtualItemsFileArt,
     BSpreadsheet,
   },
   props: {
@@ -95,16 +168,22 @@ export default {
     },
   },
 
+  emits: ["update:fileName", "update:headers"],
+
   data: () => ({
     headers: null,
     items: null,
 
     input_files: null,
+    // A converted Excel file arrives as CSV data without a name; keep what the merchant chose.
+    file_name: null,
+    file_size: null,
+    skipped_rows: 0,
   }),
 
   computed: {
     outputs() {
-      return this.product.outputs;
+      return this.product.outputs ?? [];
     },
     styler() {
       let out = {};
@@ -124,12 +203,75 @@ export default {
 
       return out;
     },
+
+    missing_columns() {
+      return missingColumns(this.outputs, this.headers);
+    },
+    file_state() {
+      if (this.headers === null) return "reading";
+      if (this.missing_columns.length) return "invalid";
+      return this.items?.length ? "ready" : "empty";
+    },
+    file_problem() {
+      return ["invalid", "empty"].includes(this.file_state);
+    },
+    file_message() {
+      const copy = "importer.virtual_items_workspace.";
+      if (this.file_state === "reading") return this.$t(copy + "reading_file");
+      if (this.file_state === "invalid") {
+        const count = this.missing_columns.length;
+        return this.$t(copy + "missing_columns", { columns: this.missing_columns.join(", ") }, count);
+      }
+      if (this.file_state === "empty") return this.$t(copy + "empty_file");
+      return [
+        typeof this.file_size === "number" ? this.numeralFormat(this.file_size, "0.[0] b") : null,
+        this.converted_file ? this.$t(copy + "converted_from_excel") : null,
+        this.$t(copy + "items_count", { count: this.$n(this.items.length) }, this.items.length),
+        this.skipped_rows
+          ? this.$t(copy + "blank_rows_skipped", { count: this.$n(this.skipped_rows) }, this.skipped_rows)
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
   },
-  watch: {},
+  watch: {
+    items() {
+      this.$emit("update:totalItems", this.items ? this.items.length : 0);
+    },
+    headers(value) {
+      this.$emit("update:headers", value);
+    },
+    file(value) {
+      if (value?.name) {
+        this.file_name = value.name;
+        this.file_size = value.size ?? null;
+      } else if (!value) {
+        this.file_name = null;
+        this.file_size = null;
+      }
+    },
+    file_name(value) {
+      this.$emit("update:fileName", value);
+    },
+  },
 
   created() {},
 
   methods: {
+    openPicker() {
+      if (this.canSelectFile) this.$refs.picker?.click();
+    },
+    pickFile(event) {
+      const input = event.target;
+      const file = input.files?.[0];
+      input.value = ""; // Choosing the same file again must still load it.
+      if (file && this.canSelectFile) this.selectFile(file);
+    },
+    removeFile() {
+      if (this.canSelectFile) this.resetToDefault();
+    },
+
     /**
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      * 🛑 DO NOT CHANGE IT!
@@ -172,8 +314,6 @@ export default {
           is_end = true;
           end = dataset_size /*- 1*/;
         }
-
-        console.log("i", i, "start", start, "end", end);
 
         await callback(
           [this.headers, ...this.items.slice(start, end)],
@@ -236,6 +376,10 @@ export default {
           }
           NotificationService.showErrorAlert(null, "Parsing error!");
           this.$emit("update:valid", false);
+
+          // Back to the picker instead of an endless "Reading…" row.
+          this.file = null;
+          this.converted_file = false;
         },
       };
 
@@ -244,6 +388,7 @@ export default {
     loadCsvToSheet({ data, errors, meta }) {
       this.headers = null;
       this.items = null;
+      this.skipped_rows = 0;
 
       this.$nextTick(() => {
         this.$refs.sheet.goFirst();
@@ -253,12 +398,16 @@ export default {
         NotificationService.showErrorAlert(null, "Can not read this file!");
       }
 
-      const sheet = data;
+      const sheet = data || [];
 
-      if (sheet.length > 0) this.headers = sheet[0];
-      if (sheet.length > 1) {
-        this.items = sheet.slice(1);
-      }
+      // An empty file has no header row: every column is reported missing.
+      this.headers = sheet.length > 0 ? sheet[0] : [];
+
+      // Blank rows would become empty items that could be sold. A bare line break
+      // (one empty cell) is not counted as a skipped row, so a trailing newline stays quiet.
+      const rows = sheet.slice(1);
+      this.items = rows.filter((row) => !isBlankRow(row));
+      this.skipped_rows = rows.filter((row) => isBlankRow(row) && row?.length > 1).length;
 
       // Update after change prop:
       this.$nextTick(() => {
@@ -274,39 +423,162 @@ export default {
   min-width: 0;
 
   .b-spreadsheet-virtual-items__picker {
+    display: none;
+  }
+
+  .b-spreadsheet-virtual-items__drop,
+  .b-spreadsheet-virtual-items__file {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 10px 12px;
-    padding: 13px;
-    border: 1px dashed rgba(var(--v-theme-on-surface), 0.26);
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .b-spreadsheet-virtual-items__drop {
+    padding: 18px;
+    padding-inline-start: 20px;
+    border: 1.5px dashed rgba(var(--v-theme-on-surface), 0.18);
+    border-radius: 16px;
+    background: var(--sd-modern-inset);
+    &.-disabled {
+      opacity: 0.55;
+    }
+  }
+
+  .b-spreadsheet-virtual-items__drop-copy {
+    flex: 1;
+    min-width: 0;
+    p {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+    span {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 21px;
+    }
+  }
+
+  .b-spreadsheet-virtual-items__select {
+    flex: none;
+    border-color: rgba(var(--v-theme-on-surface), 0.2);
+  }
+
+  .b-spreadsheet-virtual-items__file {
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    padding: 12px;
+    padding-inline-start: 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 16px;
+  }
+
+  .b-spreadsheet-virtual-items__file-text {
+    flex: 1 1 160px;
+    min-width: 0;
+    p {
+      margin: 0;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+    // A problem reads in the body color with an error mark, as on the canvas.
+    p.-problem {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      color: rgb(var(--v-theme-on-surface));
+      > svg {
+        flex: none;
+        margin-block-start: 2px;
+        fill: none;
+        stroke: rgb(var(--v-theme-error));
+        stroke-width: 1.8;
+        stroke-linecap: round;
+      }
+    }
+  }
+
+  .b-spreadsheet-virtual-items__file-name {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .b-spreadsheet-virtual-items__file-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    > .sd-modern-button {
+      min-height: 40px;
+      padding-inline: 12px;
+      font-size: 13px;
+    }
+  }
+
+  .b-spreadsheet-virtual-items__remove {
+    width: 36px;
+    height: 36px;
+    border-color: var(--sd-modern-border);
     border-radius: 10px;
   }
 
-  .b-spreadsheet-virtual-items__description {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-
-    .v-icon,
-    p {
-      color: var(--sd-modern-muted);
-    }
-
-    strong {
-      font-weight: 600;
-    }
-
-    p {
-      margin: 0;
-      font-size: var(--sd-modern-font-small);
-    }
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━ Data preview ━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // Importer canvas: a framed table with compact rows. The shared modern
+  // table forces its spacing with !important, so these must too.
+  :deep(.b-spreadsheet__table) {
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  :deep(.b-spreadsheet__table thead > tr > th) {
+    height: 34px !important;
+    padding: 8px 12px !important;
+    border-block-start: 0;
+  }
+  :deep(.b-spreadsheet__table tbody > tr > td),
+  :deep(.b-spreadsheet__table tbody > tr > th) {
+    height: 36px !important;
+    padding: 9px 12px !important;
+    border-block-end-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+  :deep(.b-spreadsheet__table .b-spreadsheet__row-number) {
+    font-size: 12px;
+    text-align: end;
+  }
+  :deep(.sd-modern-table-footer) {
+    margin-block: 12px 0 !important;
+    padding-block-start: 0;
+    border: 0;
   }
 
-  .b-spreadsheet-virtual-items__input {
-    flex: 1 1 180px;
-    min-width: 0;
-    --v-input-control-height: 44px;
+  @media (max-width: 599px) {
+    .b-spreadsheet-virtual-items__drop {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px;
+    }
+    .b-spreadsheet-virtual-items__select {
+      width: 100%;
+      min-height: 44px;
+    }
+    .b-spreadsheet-virtual-items__file-actions {
+      width: 100%;
+    }
+    .b-spreadsheet-virtual-items__remove {
+      width: 44px;
+      height: 44px;
+    }
   }
 }
 </style>

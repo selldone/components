@@ -165,6 +165,13 @@
                 >
                 {{ $t("importer.spreadsheet.invalid_value") }}
               </span>
+              <span
+                v-else-if="isParentOutsideFile(col, val)"
+                class="b-spreadsheet__note"
+              >
+                <v-icon size="12" aria-hidden="true">info_outline</v-icon>
+                {{ $t("importer.spreadsheet.parent_outside_file") }}
+              </span>
             </td>
           </tr>
         </tbody>
@@ -439,16 +446,29 @@ export default {
         return style.list.some((it) => it.code === val);
       }
 
+      // Modern previews accept any parent: the server finds it in the shop or
+      // creates it, so a parent outside the file gets a note, not an error.
       if (style.is_parent && val) {
-        const index_name = this.headers.indexOf("Name");
-        const index_title = this.headers.indexOf("Title");
-
-        return this.items.some((it) => {
-          return it[index_name] === val || it[index_title] === val;
-        });
+        return this.modern || this.isParentInFile(val);
       }
 
       return true;
+    },
+    isParentInFile(val) {
+      const index_name = this.headers.indexOf("Name");
+      const index_title = this.headers.indexOf("Title");
+
+      return this.items.some((it) => {
+        return it[index_name] === val || it[index_title] === val;
+      });
+    },
+    isParentOutsideFile(col, val) {
+      return (
+        this.modern &&
+        !!val &&
+        !!this.styler[this.headers[col]]?.is_parent &&
+        !this.isParentInFile(val)
+      );
     },
     showStructureData({ structure_data, row, col }) {
       this.selected_row = row;
@@ -619,6 +639,25 @@ export default {
     color: rgb(var(--v-theme-on-surface));
     font-size: 13px;
     line-height: 20px;
+  }
+  // Informational, inline after the value: the row keeps its height.
+  td:has(> .b-spreadsheet__note) > .b--spreadsheet-value-cell {
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .b-spreadsheet__note {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 20px;
+    margin-inline-start: 8px;
+    padding: 0 6px;
+    vertical-align: middle;
+    color: var(--sd-modern-muted);
+    background: rgba(var(--v-theme-on-surface), 0.045);
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 16px;
   }
 }
 </style>

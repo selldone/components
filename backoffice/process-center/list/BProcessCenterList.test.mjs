@@ -62,6 +62,13 @@ const { DateConverter } = evaluate(readFileSync(new URL('../../../../core-js/hel
 const DateMixin = evaluate(readFileSync(new URL('../../../mixin/date/DateMixin.ts', import.meta.url), 'utf8'), {
   require: () => ({ DateConverter }), window: dateWindow,
 }).default;
+const orderStorage = new Map();
+const orderPageSize = evaluate(readFileSync(new URL('../../../ui/table/order-page-size/OrderPageSize.ts', import.meta.url), 'utf8'), {
+  window: { localStorage: {
+    getItem: key => orderStorage.get(key) ?? null,
+    setItem: (key, value) => orderStorage.set(key, value),
+  } },
+});
 const OrderMixin = evaluate(readFileSync(new URL('../../../mixin/order/OrderMixin.ts', import.meta.url), 'utf8'), {
   require: () => ({ Basket, BasketItemReturn: { States: {} } }),
 }).default;
@@ -77,6 +84,7 @@ function dependency(name) {
   if (name.endsWith("BListEmptyState.vue")) return { default: BListEmptyState };
   if (name.endsWith("BListLoadingState.vue")) return { default: BListLoadingState };
   if (name.includes('ProcessCenterPresentation')) return presentation;
+  if (name.endsWith('/OrderPageSize')) return orderPageSize;
   if (name.endsWith("BProcessCenterCustomer.vue")) return { default: Vue.defineComponent({
     props: ["item", "shop", "isAffiliatePos", "posReturn"],
     setup(props) {
@@ -135,10 +143,10 @@ async function render(component, props, rows = [], data = {}) {
   calls.length = 0;
   const focusedPos = component === List && props.modern && props.isPos && route.name === 'BPagePosOrders';
   const app = Vue.createSSRApp(component === List ? { ...List, mixins: focusedPos ? List.mixins : [], watch: {}, created: focusedPos ? () => {} : undefined, data: () => ({ ...List.data(), orders: rows, emptyStateLoaded: true, ...data }) } : component, props);
-  for (const name of ["v-row", "v-text-field", "v-data-table-server", "v-img", "v-avatar", "v-icon", "v-btn", "v-btn-toggle", "v-spacer", "v-chip", "v-tooltip", "v-progress-linear", "v-badge", "v-pagination", "v-menu", "v-list", "v-list-item", "v-list-item-title", "v-sheet", "v-dialog", "v-card", "v-card-title", "v-card-text", "v-card-actions", "u-loading-progress", "u-price", "flag"]) app.component(name, leaf(name));
+  for (const name of ["v-row", "v-text-field", "v-data-table-server", "v-img", "v-avatar", "v-icon", "v-btn", "v-btn-toggle", "v-spacer", "v-chip", "v-tooltip", "v-progress-linear", "v-badge", "v-pagination", "v-select", "v-menu", "v-list", "v-list-item", "v-list-item-title", "v-sheet", "v-dialog", "v-card", "v-card-title", "v-card-text", "v-card-actions", "u-loading-progress", "u-price", "flag"]) app.component(name, leaf(name));
   app.component("router-link", leaf("RouterLink"));
   Object.assign(app.config.globalProperties, {
-    $t: (key) => key, $vuetify: { display, locale: { isRtl: false } }, $route: route, HIGHLIGHT_ID: null,
+    $t: (key) => key, $n: String, $vuetify: { display, locale: { isRtl: false } }, $route: route, HIGHLIGHT_ID: null,
     USER: () => ({ preferences: chatAppearance }),
     getShopImagePath: (path) => `/fixture/shop-image/${path || "default"}`,
     IMAGE_SIZE_SMALL: 128,
@@ -473,6 +481,82 @@ test("both presentations retain capture/card, basket previews, five stages and a
     assert.ok(calls.some((call) => call.name === "ReturnRequestButtonBadge"));
     assert.ok(calls.some((call) => call.name === "ConnectOrderChip"));
     assert.match(html, /Sample Customer/);
+  }
+});
+
+test("order lists share a bounded page size and restart server paging with the current filter and sort", async () => {
+  const props = { modern: true, shop: { id: 7 }, type: ProductType.PHYSICAL };
+  for (const modern of [true, false]) {
+    await render(List, { ...props, modern });
+    const select = calls.find(call => call.name === "UOrderPageSize").attrs;
+    assert.equal(select["model-value"], 10);
+    assert.equal(select.limit, 100);
+  }
+
+  const state = fixture(true);
+  Object.assign(state, {
+    page: 3,
+    search: "sample",
+    sortBy: [{ key: "price", order: "asc" }],
+  });
+  const originalGet = isolated.axios.get;
+  const pending = [];
+  isolated.axios.get = (_, { params }) => new Promise(resolve => pending.push({ params, resolve }));
+
+  try {
+    List.watch.page.call(state);
+    assert.equal(pending[0].params.offset, 20);
+    state.setPageSize(100);
+    assert.equal(state.page, 1);
+    assert.equal(pending[1].params.offset, 0);
+    assert.equal(pending[1].params.limit, 100);
+    assert.equal(pending[1].params.search, "sample");
+    assert.equal(pending[1].params.sortBy, "price");
+    assert.equal(pending[1].params.sortDesc, false);
+
+    pending[1].resolve({ data: { total: 145, orders: [{ id: 1 }] } });
+    pending[0].resolve({ data: { total: 145, orders: [{ id: 21 }] } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.pageCount, 2);
+    assert.equal(state.orders[0].id, 1);
+
+    state.setPageSize(100);
+    state.setPageSize(25);
+    assert.equal(pending.length, 2);
+
+    state.page = 2;
+    List.watch.page.call(state);
+    assert.equal(pending[2].params.offset, 100);
+    assert.equal(pending[2].params.limit, 100);
+    pending[2].resolve({ data: { total: 145, orders: [{ id: 101 }] } });
+    await new Promise(resolve => setImmediate(resolve));
+  } finally {
+    isolated.axios.get = originalGet;
+  }
+});
+
+test("the first request restores a valid saved order page size and honors the current endpoint limit", async () => {
+  try {
+    orderPageSize.saveOrderPageSize(100);
+    for (const [mode, expected] of [[{}, 100], [{ isAvocado: true }, 10], [{ isHyper: true }, 10]]) {
+      const state = Object.assign(fixture(true), mode);
+      List.created.call(state);
+      assert.equal(state.itemsPerPage, expected);
+      assert.equal(requests.at(-1)[1].params.limit, expected);
+    }
+
+    orderPageSize.saveOrderPageSize(50);
+    const state = Object.assign(fixture(true), { isAvocado: true });
+    List.created.call(state);
+    assert.equal(state.itemsPerPage, 50);
+    assert.equal(requests.at(-1)[1].params.limit, 50);
+    state.setPageSize(100);
+    assert.equal(state.itemsPerPage, 50);
+
+    for (const key of orderStorage.keys()) orderStorage.set(key, "020");
+    assert.equal(orderPageSize.readOrderPageSize(), 10);
+  } finally {
+    orderStorage.clear();
   }
 });
 

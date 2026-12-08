@@ -35,8 +35,12 @@
         <b-order-step-status :status="stepStatus" />
       </template>
       <template v-slot:append-actions>
+        <span v-if="vendorItemsStatus" class="sd-modern-status sd-modern-status--plain b-order-cart-modern__date">
+          <span class="sd-modern-status__dot" :class="'sd-modern-status__dot--' + vendorItemsStatus.tone" aria-hidden="true"></span>
+          {{ $t(vendorItemsStatus.label) }}
+        </span>
         <time
-          v-if="inlineItems && basket.reserved_at"
+          v-else-if="inlineItems && basket.reserved_at"
           :datetime="basket.reserved_at"
           :title="getLocalTimeString(basket.reserved_at)"
           class="b-order-cart-modern__date"
@@ -510,6 +514,13 @@ export default {
     },
     modernVendorPanel() {
       return this.modern && !!this.IS_VENDOR_PANEL;
+    },
+    /** Vendor panel: the checkout date is in the page header, so the card shows where the items stand. */
+    vendorItemsStatus() {
+      if (!this.modernVendorPanel || this.basket.reject || !this.isPayedOrCOD) return null;
+      return this.checked
+        ? { tone: "success", label: "vendor_fulfillment.items_confirmed" }
+        : { tone: "warning", label: "vendor_fulfillment.items_needs_confirmation" };
     },
     cartReadonly() {
       if (!this.inlineItems) return this.readonly;

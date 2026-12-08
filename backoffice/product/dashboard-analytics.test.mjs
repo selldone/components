@@ -281,7 +281,8 @@ test("compact date help stays open on the first tap after hover or focus, and Es
     }
     visit(render.call(state, state, []));
     const trigger = nodes.find((node) => node.type === "button" && node.props?.["aria-label"]);
-    const tooltip = nodes.find((node) => node.type === "v-tooltip");
+    // The date help is the controlled tooltip; header link tooltips are uncontrolled.
+    const tooltip = nodes.find((node) => node.type === "v-tooltip" && node.props?.["onUpdate:modelValue"]);
     assert.equal(trigger.props.type, "button");
     assert.equal(tooltip.props["open-on-click"], false);
     assert.equal(tooltip.props.location, "top");

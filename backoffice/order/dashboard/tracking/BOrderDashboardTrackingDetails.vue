@@ -136,9 +136,6 @@
       </v-btn>
     </div>
     </template>
-    <p v-if="vendorGuidance" class="b-order-tracking-details__guidance">
-      {{ $t('vendor_fulfillment.delivery.tracking_warning') }}
-    </p>
   </component>
 </template>
 
@@ -150,7 +147,6 @@ export default {
     deliveryInfo: { type: Object, required: true },
     editable: Boolean,
     row: Boolean,
-    vendorGuidance: Boolean,
   },
   data() {
     return {
@@ -288,7 +284,6 @@ export default {
   &__footer { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; padding-block: 12px; }
   &__form &__footer { border-block-start: 1px solid var(--sd-modern-border); }
   &__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
-  &__guidance { margin: 0 0 12px; color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
 
   &--row { border-block-start: 0; }
   &__line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; min-block-size: 44px; }

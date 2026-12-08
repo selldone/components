@@ -16,7 +16,7 @@
   <div>
     <component
       :is="modern ? 'details' : 'div'"
-      :class="modern ? 'b-product-tags-input--modern b-product-edit-features__panel sd-modern-widget sd-modern-disclosure' : 'widget-box mb-5'"
+      :class="dialog ? 'b-product-tags-input--dialog' : modern ? 'b-product-tags-input--modern b-product-edit-features__panel sd-modern-widget sd-modern-disclosure' : 'widget-box mb-5'"
     >
       <summary v-if="modern" class="sd-modern-disclosure__summary b-product-edit-features__summary">
         <b-product-edit-info-icon name="Tags" />
@@ -29,36 +29,38 @@
       </summary>
       <div :class="{ 'b-product-edit-features__panel-content': modern }">
       <u-widget-header
-        v-if="!modern"
+        v-if="!refined"
         icon="label"
         :title="$t('product_tags.title')"
       ></u-widget-header>
 
       <p v-if="modern" class="b-product-edit-features__intro">{{ $t('add_product.features_modern.tags_intro') }}</p>
 
-      <ul v-if="!modern" class="small text-muted ps-5 pa-2">
+      <ul v-if="!refined" class="small text-muted ps-5 pa-2">
         <li v-for="(tip, index) in $tm('product_tags.tips')" :key="index" v-html="tip"></li>
       </ul>
 
-      <u-loading-progress v-if="busy"></u-loading-progress>
+      <!-- The tags dialog reports saving in its footer instead. -->
+      <u-loading-progress v-if="busy && !dialog"></u-loading-progress>
       <!-- ▂▂▂▂▂▂▂▂▂▂▂▂▂ Tags ▂▂▂▂▂▂▂▂▂▂▂▂▂ -->
       <v-combobox
         v-model="tags"
-        :class="{ 'sd-modern-underlined-field': modern }"
+        :class="{ 'sd-modern-underlined-field': refined }"
         :items="cache_items"
-        :label="modern ? $t('add_product.features_modern.tags_title') : undefined"
-        :hide-details="modern ? 'auto' : false"
+        :label="refined ? $t('add_product.features_modern.tags_title') : undefined"
+        :hide-details="dialog ? true : modern ? 'auto' : false"
+        :persistent-placeholder="dialog"
         chips
         clearable
         closable-chips
         multiple
-        :placeholder="$t('product_tags.inputs.tags.placeholder')"
+        :placeholder="$t(dialog ? 'product_tags.dialog.placeholder' : 'product_tags.inputs.tags.placeholder')"
         variant="underlined"
-        @update:model-value="change = true"
+        @update:model-value="markChanged"
       >
         <template v-slot:chip="{ props, internalItem: item }">
           <v-chip
-            v-if="modern"
+            v-if="refined"
             v-bind="props"
             class="b-product-tags-input__chip"
             variant="outlined"
@@ -71,6 +73,23 @@
           <u-chip-tag v-else :tag="item.raw" v-bind="props"></u-chip-tag>
         </template>
       </v-combobox>
+      <template v-if="dialog">
+        <p class="b-product-tags-input__hint">{{ $t('product_tags.dialog.hint') }}</p>
+        <!-- Recently used tags across products (local cache), one tap to add. -->
+        <div v-if="recent_tags.length" class="b-product-tags-input__recent" role="group" :aria-label="$t('product_tags.dialog.recent')">
+          <span class="b-product-tags-input__recent-label" aria-hidden="true">{{ $t('product_tags.dialog.recent') }}</span>
+          <button
+            v-for="tag in recent_tags"
+            :key="tag"
+            type="button"
+            class="b-product-tags-input__recent-tag"
+            :aria-label="$t('product_tags.dialog.add_recent', { tag })"
+            @click="addTag(tag)"
+          >
+            <v-icon size="14" aria-hidden="true">add</v-icon><bdi>{{ tag }}</bdi>
+          </button>
+        </div>
+      </template>
       <details v-if="modern" class="b-product-tags-input__help">
         <summary>{{ $t('add_product.features_modern.tags_help') }}</summary>
         <ul>
@@ -93,8 +112,11 @@ import BProductEditInfoIcon from "../../edit/info/BProductEditInfoIcon.vue";
 export default {
   name: "BProductTagsInput",
   components: { BProductEditInfoIcon, UChipTag },
+  emits: ["status"],
   props: {
     modern: { type: Boolean, default: false },
+    /** Field, hint and recently used tags for BProductTagsDialog; saving is reported through `status`. */
+    dialog: { type: Boolean, default: false },
     product: {
       required: true,
       type: Object,
@@ -109,6 +131,12 @@ export default {
   }),
 
   computed: {
+    refined() {
+      return this.modern || this.dialog;
+    },
+    recent_tags() {
+      return this.cache_items.filter((tag) => !this.tags?.includes(tag)).slice(0, 6);
+    },
     IS_VENDOR_PANEL() {
       /*🟢 Vendor Panel 🟢*/
       return (
@@ -132,11 +160,27 @@ export default {
       this.setTags();
     },
 
+    markChanged() {
+      this.change = true;
+      this.$emit("status", "saving");
+    },
+
+    addTag(tag) {
+      this.markChanged();
+      this.tags = [...(this.tags || []), tag];
+    },
+
+    /** Sends a pending (debounced) change now. */
+    saveNow() {
+      this.onChange.flush();
+    },
+
     setTags() {
       if (!this.change) return;
       this.change = false;
 
       this.busy = true;
+      this.$emit("status", "saving");
       this.tags = (this.tags || [])
         .filter((i) => !!i)
         .map((i) => i.toLowerCase())
@@ -166,9 +210,11 @@ export default {
             null,
             this.$t("product_tags.notifications.tags_updated"),
           );
+          this.$emit("status", "saved");
         })
         .catch((error) => {
           NotificationService.showLaravelError(error);
+          this.$emit("status", "idle");
         })
         .finally(() => {
           this.busy = false;
@@ -194,7 +240,8 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.b-product-tags-input--modern {
+.b-product-tags-input--modern,
+.b-product-tags-input--dialog {
   :deep(.v-combobox__selection) { height: auto; min-height: 32px; align-self: flex-start; }
   @media (max-width: 600px), (pointer: coarse) {
     :deep(.v-combobox__selection) { min-height: 44px; }
@@ -233,6 +280,55 @@ export default {
     > summary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
     ul { padding-inline-start: 20px; margin-top: 8px; }
     li + li { margin-top: 7px; }
+  }
+}
+
+.b-product-tags-input--dialog {
+  .b-product-tags-input__hint {
+    margin: 6px 0 0;
+    color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .b-product-tags-input__recent {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .b-product-tags-input__recent-label {
+    margin-inline-end: 4px;
+    color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .b-product-tags-input__recent-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding-block: 0;
+    padding-inline: 7px 10px;
+    border: 1px dashed rgba(var(--v-theme-on-surface), 0.24);
+    border-radius: 8px;
+    background: transparent;
+    color: rgb(var(--v-theme-on-surface));
+    font: inherit;
+    font-size: 13px;
+    line-height: 20px;
+    cursor: pointer;
+    &:hover {
+      border-color: rgba(var(--v-theme-on-surface), 0.45);
+      background: rgba(var(--v-theme-on-surface), 0.04);
+    }
+    &:focus-visible {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 2px;
+    }
+    @media (max-width: 600px), (pointer: coarse) {
+      min-height: 44px;
+    }
   }
 }
 </style>

@@ -13,7 +13,19 @@
   -->
 
 <template>
+  <!-- ███████████████████ Modern bulk: fullscreen importer ███████████████████ -->
+  <v-card v-if="show_importer" class="virtual-item-importer sd-modern-canvas" rounded="0">
+    <b-product-virtual-items-importer
+      :product="product"
+      @close="$emit('close')"
+      @manual="bulk = false"
+      @refresh="$emit('refresh')"
+      @update:busy="$emit('update:busy', $event)"
+    ></b-product-virtual-items-importer>
+  </v-card>
+
   <v-card
+    v-else
     class="text-start"
     :class="{
       'virtual-item-sheet sd-modern-widget': modern,
@@ -70,7 +82,7 @@
     </v-card-title>
 
     <v-card-text :class="{ 'virtual-item-sheet__content sd-modern-form': modern }">
-      <div v-if="!modern || (!virtualItem && !show_report)" :class="{ 'text-center': !modern }">
+      <div v-if="!modern || !virtualItem" :class="{ 'text-center': !modern }">
         <v-btn-toggle
           v-model="bulk"
           :selected-class="modern ? undefined : 'black-flat'"
@@ -88,7 +100,6 @@
             :size="modern ? undefined : 'small'"
             :width="modern ? undefined : 260"
             :max-width="modern ? undefined : 400"
-            :disabled="modern && busy_send"
             height="auto"
             rounded="lg"
           >
@@ -163,7 +174,7 @@
           style="width: 80%"
         ></v-progress-linear>
 
-        <div v-if="product.product_variants?.length && (!modern || !show_report)" :class="{ 'virtual-item-sheet__field': modern }">
+        <div v-if="product.product_variants?.length" :class="{ 'virtual-item-sheet__field': modern }">
           <label v-if="modern" :for="`${fieldId}-variant`">{{ $t('global.commons.variant') }}</label>
           <b-product-variant-input
             :id="modern ? `${fieldId}-variant` : undefined"
@@ -182,66 +193,48 @@
         </div>
 
         <v-scroll-y-reverse-transition hide-on-leave>
-          <!-- ███████████████████ Add bulk ███████████████████ -->
+          <!-- ███████████████████ Add bulk (legacy; modern bulk is the importer above) ███████████████████ -->
 
           <div
             v-if="bulk && !virtualItem"
             key="1"
-            :class="{ disabled: !modern && busy_send }"
-            :inert="modern && busy_send ? true : undefined"
+            :class="{ disabled: busy_send }"
           >
-            <section v-if="!show_report || !modern" :class="modern ? 'virtual-item-sheet__section' : 'mb-4'">
-              <div :class="modern ? 'virtual-item-sheet__section-head' : 'd-flex align-items-center mb-2'">
-                <div v-if="modern">
-                  <h3>{{ $t('add_virtual_item.modern.import_title') }}</h3>
-                  <p class="virtual-item-sheet__import-guidance">{{ $t('add_virtual_item.modern.import_guidance') }}</p>
-                </div>
-                <strong v-else>Csv file template:</strong>
+            <section class="mb-4">
+              <div class="d-flex align-items-center mb-2">
+                <strong>Csv file template:</strong>
                 <v-btn
-                  :class="modern ? 'sd-modern-button sd-modern-button--inline virtual-item-sheet__download' : 'ms-2'"
+                  class="ms-2"
                   size="small"
-                  :color="modern ? 'primary' : 'black'"
-                  :variant="modern ? 'text' : 'outlined'"
-                  :prepend-icon="modern ? undefined : 'download'"
+                  color="black"
+                  variant="outlined"
+                  prepend-icon="download"
                   @click="downloadSampleCsv"
                 >
-                  <span v-if="modern">
-                    <v-icon size="14" aria-hidden="true">download</v-icon>
-                    {{ $t('product_panel.excel_import.download_sample') }}
-                  </span>
-                  <template v-else>Download Sample</template>
+                  Download Sample
                 </v-btn>
               </div>
-              <component
-                :is="modern ? 'details' : 'div'"
-                :class="{ 'virtual-item-sheet__template': modern }"
-                :open="modern && output_header_fields.some((field) => !field.name) ? true : undefined"
-              >
-                <summary v-if="modern">{{ $t('add_virtual_item.modern.csv_template') }}</summary>
-                <v-table
-                  :class="modern ? 'sd-modern-table sd-modern-table--compact' : 'rounded-lg overflow-hidden mt-2'"
-                  density="compact"
-                >
-                  <thead>
-                    <tr>
-                      <th v-for="(out, i) in output_header_fields" :key="i" :title="out.title" scope="col">
-                        <span v-if="!out.name" :class="{ 'text-red small': !modern }">
-                          <v-icon :color="modern ? 'warning' : undefined" size="small" aria-hidden="true">warning</v-icon>
-                          {{ modern ? $t('add_virtual_item.modern.csv_field_name_required') : 'Field Needs Name!' }}
-                        </span>
-                        <b v-copy>{{ out.name }}</b>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in 3" :key="row">
-                      <td v-for="(out, i) in output_header_fields" :key="i" class="text-muted">
-                        {{ modern ? $t('add_virtual_item.modern.sample_value') : 'your value' }}
-                      </td>
-                    </tr>
-                  </tbody>
-                </v-table>
-              </component>
+              <!-- Every output field is a required column, notes included. -->
+              <v-table class="rounded-lg overflow-hidden mt-2" density="compact">
+                <thead>
+                  <tr>
+                    <th v-for="(out, i) in outputs" :key="i" :title="out.title" scope="col">
+                      <span v-if="!out.name" class="text-red small">
+                        <v-icon size="small" aria-hidden="true">warning</v-icon>
+                        Field Needs Name!
+                      </span>
+                      <b v-copy>{{ out.name }}</b>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in 3" :key="row">
+                    <td v-for="(out, i) in outputs" :key="i" class="text-muted">
+                      your value
+                    </td>
+                  </tr>
+                </tbody>
+              </v-table>
             </section>
             <b-spreadsheet-virtual-items
               v-if="!show_report && product.outputs"
@@ -249,8 +242,7 @@
               :can-select-file="!busy_send"
               @update:converting="converting_file = $event"
               :product="product"
-              :modern="modern"
-              :class="{ 'mb-3': !modern }"
+              class="mb-3"
               @update:valid="(val) => (is_valid = val)"
             ></b-spreadsheet-virtual-items>
 
@@ -258,24 +250,7 @@
 
             <div v-if="show_report">
               <!-- Results -->
-              <div v-if="modern" class="virtual-item-sheet__report" role="status">
-                <h3>{{ $t('add_virtual_item.modern.import_result') }}</h3>
-                <dl>
-                  <div>
-                    <dt>{{ $t('global.commons.added') }}</dt>
-                    <dd>{{ $n(result_add) }}</dd>
-                  </div>
-                  <div>
-                    <dt>{{ $t('global.commons.updated') }}</dt>
-                    <dd>{{ $n(result_update) }}</dd>
-                  </div>
-                  <div>
-                    <dt>{{ $t('global.commons.fail') }}</dt>
-                    <dd>{{ $n(result_fails) }}</dd>
-                  </div>
-                </dl>
-              </div>
-              <v-container v-else class="text-center">
+              <v-container class="text-center">
                 <v-row>
                   <v-col cols="12" sm="4">
                     <p class="m-0 small">
@@ -305,15 +280,10 @@
               </v-container>
 
               <!-- Errors list -->
-              <div v-if="errors.length" :class="modern ? 'virtual-item-sheet__errors' : 'border-between-vertical my-3'">
-                <div
-                  v-for="(error, i) in errors"
-                  :key="i"
-                  :class="modern ? 'sd-modern-notice sd-modern-notice--compact' : 'px-x py-1 small'"
-                >
-                  <v-icon :class="{ 'me-1': !modern }" :color="modern ? 'error' : 'red'" size="small" aria-hidden="true">error</v-icon>
-                  <span v-if="modern" class="sd-modern-notice__content">{{ error }}</span>
-                  <template v-else>{{ error }}</template>
+              <div v-if="errors.length" class="border-between-vertical my-3">
+                <div v-for="(error, i) in errors" :key="i" class="px-x py-1 small">
+                  <v-icon class="me-1" color="red" size="small" aria-hidden="true">error</v-icon>
+                  {{ error }}
                 </div>
               </div>
             </div>
@@ -368,35 +338,17 @@
             </div>
           </div>
         </v-scroll-y-reverse-transition>
-        <div v-if="modern && !virtualItem && bulk && !show_report">
-          <router-link :to="outputFormRoute" class="virtual-item-sheet__link">
-            <span>{{ $t('add_virtual_item.edit_outputs') }}</span>
-          </router-link>
-          <p v-if="!outputs.length" class="sd-modern-notice sd-modern-notice--compact" role="status">
-            <v-icon aria-hidden="true">info_outline</v-icon>
-            <span class="sd-modern-notice__content">{{ $t('add_virtual_item.modern.missing_output') }}</span>
-          </p>
-        </div>
       </div>
     </v-card-text>
 
     <v-card-actions :class="{ 'virtual-item-sheet__actions': modern }">
-      <div v-if="!virtualItem && bulk" :class="modern ? 'virtual-item-sheet__buttons' : 'widget-buttons'">
-        <v-btn
-          v-if="modern && !show_report"
-          class="sd-modern-button sd-modern-button--form"
-          variant="outlined"
-          @click="$emit('close')"
-        >
-          {{ $t('global.actions.cancel') }}
-        </v-btn>
+      <div v-if="!virtualItem && bulk" class="widget-buttons">
         <v-btn
           v-if="!show_report"
           :disabled="!is_valid || converting_file"
           :loading="busy_send"
-          :class="{ 'sd-modern-button sd-modern-button--form sd-modern-button--primary': modern }"
           color="primary"
-          :size="modern ? undefined : 'x-large'"
+          size="x-large"
           variant="flat"
           @click="addBulk"
         >
@@ -405,9 +357,8 @@
         </v-btn>
         <v-btn
           v-else
-          :class="{ 'sd-modern-button sd-modern-button--form sd-modern-button--primary': modern }"
           color="primary"
-          :size="modern ? undefined : 'x-large'"
+          size="x-large"
           variant="flat"
           @click="endBulk"
         >
@@ -459,6 +410,8 @@
 <script lang="ts">
 import { useId } from "vue";
 import BSpreadsheetVirtualItems from "../../../../spreadsheet/virtual-items/BSpreadsheetVirtualItems.vue";
+import BProductVirtualItemsImporter from "../importer/BProductVirtualItemsImporter.vue";
+import { templateCsv } from "../importer/VirtualItemsImport.ts";
 
 import BProductVariantInput from "../../../../product/variants/input/BProductVariantInput.vue";
 import VariantItemViewMicro from "../../../../../storefront/product/variant/VariantItemViewMicro.vue";
@@ -473,7 +426,9 @@ export default {
     BProductVariantInput,
 
     BSpreadsheetVirtualItems,
+    BProductVirtualItemsImporter,
   },
+  emits: ["add", "close", "edit", "refresh", "update:busy", "update:expand"],
   props: {
     product: {
       required: true,
@@ -518,17 +473,19 @@ export default {
 
     //-----------------
     selected_variant: null,
+    expand_before_bulk: null, // Sheet size to restore when the fullscreen importer closes.
   }),
 
   computed: {
+    // Modern bulk import runs as its own fullscreen workspace.
+    show_importer() {
+      return this.modern && this.bulk && !this.virtualItem;
+    },
     outputs() {
       return this.product.outputs ?? [];
     },
     editableOutputs() {
       return this.outputs.filter((field) => !field.type || field.type === "select");
-    },
-    output_header_fields() {
-      return this.outputs.filter((o) => o.type !== "note");
     },
     outputFormRoute() {
       return {
@@ -543,12 +500,30 @@ export default {
     virtualItem() {
       this.reAssignData();
     },
+    show_importer(value) {
+      if (value) {
+        if (this.expand_before_bulk === null) this.expand_before_bulk = this.expand;
+        this.$emit("update:expand", true);
+      } else {
+        this.restoreExpand();
+      }
+    },
   },
   created() {
     this.reAssignData();
   },
+  // The sheet content unmounts after its close transition: give the host back its sheet size.
+  beforeUnmount() {
+    this.restoreExpand();
+  },
 
   methods: {
+    restoreExpand() {
+      if (this.expand_before_bulk === null) return;
+      if (this.expand !== this.expand_before_bulk) this.$emit("update:expand", this.expand_before_bulk);
+      this.expand_before_bulk = null;
+    },
+
     reAssignData() {
       if (this.virtualItem) {
         this.new_virtual_product_data = this.virtualItem.data;
@@ -630,10 +605,8 @@ export default {
               this.$t("add_virtual_item.notifications.edit_success"),
             );
             this.$emit("edit", data.virtual_item);
-            this.$emit("close"); // CLose after edit completed!
-            const selected_variant = this.selected_variant; // Keep last selected variant
-            this.resetToDefault(); // 🞇 Reset to default
-            this.selected_variant = selected_variant;
+            // Close after edit. The sheet content unmounts once closed, so the next open starts fresh.
+            this.$emit("close");
           }
         })
         .catch((error) => {
@@ -715,30 +688,13 @@ export default {
     },
 
     endBulk() {
-      this.$emit("close"); // Close after edit completed!
-      this.resetToDefault(); // 🞇 Reset to default
+      // The sheet content unmounts once closed, so the next open starts fresh.
+      this.$emit("close");
     },
 
     downloadSampleCsv() {
-      // Create header row from output names
-      const headers = this.output_header_fields
-        .map((out) => out.name)
-        .join(",");
-
-      // Create 3 sample rows with dummy data
-      const sampleRows = [];
-      for (let i = 0; i < headers.length; i++) {
-        const row = this.output_header_fields
-          .map(() => "sample_value")
-          .join(",");
-        sampleRows.push(row);
-      }
-
-      // Combine headers and rows
-      const csvContent = [headers, ...sampleRows].join("\n");
-
-      // Create a blob and download
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      // Every column the import checks (notes included), then three sample rows.
+      const blob = new Blob([templateCsv(this.outputs)], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
 
@@ -979,79 +935,8 @@ export default {
 </style>
 
 <style lang="scss" scoped>
-.virtual-item-sheet {
-  .virtual-item-sheet__import-guidance,
-  .virtual-item-sheet__template,
-  .virtual-item-sheet__report dt {
-    font-size: var(--sd-modern-font-small);
-    color: var(--sd-modern-muted);
-  }
-
-  .virtual-item-sheet__import-guidance {
-    margin: 3px 0 0;
-  }
-
-  .virtual-item-sheet__download > :deep(.v-btn__content > span) {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    border-block-end: 1px solid currentColor;
-  }
-
-  .virtual-item-sheet__template {
-    margin-block-end: 12px;
-
-    summary {
-      padding-block: 10px;
-      font-weight: 500;
-    }
-
-    :deep(thead th) {
-      overflow-wrap: anywhere;
-    }
-  }
-
-  .virtual-item-sheet__report {
-    h3 {
-      margin: 0;
-      font-size: 15px;
-      font-weight: 650;
-      line-height: 1.4;
-    }
-
-    dl {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-      margin: 10px 0 0;
-    }
-
-    dl > div {
-      padding: 8px;
-      border-block-start: 1px solid var(--sd-modern-border);
-      overflow-wrap: anywhere;
-    }
-
-    dd {
-      margin: 0;
-      font-size: 20px;
-      font-weight: 600;
-      line-height: 1.4;
-    }
-  }
-
-  .virtual-item-sheet__errors {
-    display: grid;
-    gap: 6px;
-    margin-block-start: 12px;
-    overflow-wrap: anywhere;
-  }
-
-  @media (pointer: coarse) {
-    .virtual-item-sheet__download,
-    .virtual-item-sheet__template summary {
-      min-block-size: 44px;
-    }
-  }
+// Fullscreen frame for the bulk importer; the sheet scrolls inside it.
+.virtual-item-importer.v-card {
+  overflow-y: auto;
 }
 </style>

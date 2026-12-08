@@ -191,7 +191,7 @@
       v-show="modernPos ? !fetch_error || orders.length > 0 : !(modernMarketplace || modernVendorPanel) || !fetch_error"
       v-model:page="page"
       v-model:sort-by="sortBy"
-      :class="{ 'disabled-no-filter': busy_fetch && !HIGHLIGHT_ID, 'sd-modern-data-table b-process-center-list__table': modern }"
+      :class="{ 'disabled-no-filter': busy_fetch && !HIGHLIGHT_ID, 'sd-modern-data-table': modern }"
       :header-props="{ sortByText: $t('global.commons.sort_by') }"
       :headers="headers"
       :items="orders"
@@ -207,7 +207,7 @@
           };
         }
       "
-      class="bg-transparent min-height-60vh"
+      class="bg-transparent min-height-60vh b-process-center-list__table s-order-list-table"
       density="compact"
       hide-default-footer
       item-key="id"
@@ -1072,12 +1072,23 @@
       </template>
 
       <template v-slot:bottom>
-        <div :class="{ 'sd-modern-table-footer b-process-center-list__footer': modern }">
+        <div class="sd-modern-table-footer b-process-center-list__footer">
           <span v-if="modernPos" role="status">{{ $t('cash_register.orders.range', marketplaceRange) }}</span>
           <span v-else-if="modernVendorPanel" role="status">{{ $t('vendor_orders.range', marketplaceRange) }}</span>
           <span v-else-if="modernMarketplace">{{ $t('marketplace_fulfillments.range', marketplaceRange) }}</span>
-          <span v-else-if="modern">{{ $t('global.commons.orders') }} · {{ totalItems }}</span>
-          <v-pagination v-model="page" :length="pageCount" :class="{ 'sd-modern-pagination': modern }" :total-visible="modern ? 7 : undefined" rounded />
+          <span v-else>{{ $t('global.commons.orders') }} · {{ $n(totalItems) }}</span>
+          <u-order-page-size
+            :model-value="itemsPerPage"
+            :limit="pageSizeLimit"
+            @update:model-value="setPageSize"
+          />
+          <v-pagination
+            v-model="page"
+            :length="pageCount"
+            class="sd-modern-pagination"
+            :total-visible="$vuetify.display.xs ? 3 : 7"
+            rounded
+          />
         </div>
       </template>
     </v-data-table-server>
@@ -1201,6 +1212,8 @@ import {TransactionStatus} from "@selldone/core-js/enums/payment/TransactionStat
 import { getOrderAttention, getPaymentDetailRows } from "./ProcessCenterPresentation";
 import BProcessCenterFilters from "./BProcessCenterFilters.vue";
 import BVendorOrderIcon from "./icon/BVendorOrderIcon.vue";
+import UOrderPageSize from "../../../ui/table/order-page-size/UOrderPageSize.vue";
+import { ORDER_PAGE_SIZES, readOrderPageSize } from "../../../ui/table/order-page-size/OrderPageSize";
 
 const modernPhysicalIcons = {
   CheckQueue: 'shopping_basket',
@@ -1215,6 +1228,7 @@ export default {
   mixins: [RouteMixin, DateMixin, OrderMixin ],
 
   components: {
+    UOrderPageSize,
     BListLoadingState,
     BListEmptyState,
     BVendorOrderIcon,
@@ -1401,6 +1415,9 @@ export default {
       return filters;
     },
 
+    pageSizeLimit() {
+      return this.isAvocado || this.isHyper ? 50 : 100;
+    },
     pageCount() {
       return Math.ceil(this.totalItems / this.itemsPerPage);
     },
@@ -1805,6 +1822,12 @@ export default {
     }, window.SERACH_THROTTLE),
   },
   created() {
+    const savedPageSize = readOrderPageSize(this.pageSizeLimit);
+    if (savedPageSize !== this.itemsPerPage) {
+      this.itemsPerPage = savedPageSize;
+      this.page = 1;
+    }
+
     if (this.modernWholesale) {
       this.status = [Basket.Status.Payed.code];
     } else if (this.isService) {
@@ -1921,6 +1944,15 @@ export default {
       };
     },
 
+    setPageSize(size) {
+      if (size === this.itemsPerPage || size > this.pageSizeLimit || !ORDER_PAGE_SIZES.includes(size)) return;
+
+      this.itemsPerPage = size;
+      // Invalidate the previous page while the new request is debounced.
+      this.ordersRequestId++;
+      this.refreshOrders();
+    },
+
     refreshOrders() {
       this.page = 1;
 
@@ -1955,7 +1987,6 @@ export default {
       if (this.modernMarketplace || this.modernVendorPanel || this.modernPos) this.fetch_error = false;
       // A late response must not replace the currently applied modern filters.
       const requestId = ++this.ordersRequestId;
-      const modernRequest = this.modern;
 
       axios
         .get(
@@ -2026,7 +2057,7 @@ export default {
           },
         )
         .then(({ data }) => {
-          if (modernRequest && requestId !== this.ordersRequestId) return;
+          if (requestId !== this.ordersRequestId) return;
           if (data.error) {
             if (this.modernMarketplace || this.modernVendorPanel || this.modernPos) this.fetch_error = true;
             return NotificationService.showErrorAlert(null, data.error_msg);
@@ -2037,12 +2068,12 @@ export default {
           this.emptyStateLoaded = Array.isArray(data.orders) && typeof data.total === 'number';
         })
         .catch((e) => {
-          if (modernRequest && requestId !== this.ordersRequestId) return;
+          if (requestId !== this.ordersRequestId) return;
           if (this.modernMarketplace || this.modernVendorPanel || this.modernPos) this.fetch_error = true;
           NotificationService.showLaravelError(e);
         })
         .finally(() => {
-          if (modernRequest && requestId !== this.ordersRequestId) return;
+          if (requestId !== this.ordersRequestId) return;
           this.busy_fetch = false;
         });
     },
@@ -2235,6 +2266,35 @@ export default {
     max-block-size: 100dvh;
   }
 }
+.b-process-center-list__footer {
+  padding: 17px 18px;
+  gap: 12px;
+  color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
+  font-size: 11px;
+  line-height: 16px;
+}
+
+@media (min-width: 1000px) and (pointer: fine) {
+  .b-process-center-list--modern:not(.b-process-center-list--marketplace, .b-process-center-list--vendor) {
+    .b-process-center-list__products {
+      flex-basis: auto;
+      padding-inline-start: 0 !important;
+    }
+
+    .b-process-center-list__attribution { order: 3; }
+    .b-process-center-list__attribution:empty { display: none; }
+
+    // Let thumbnails zoom without rewrapping the inline order identity.
+    .b-process-center-list__products :deep(.circles-container .citm:hover) {
+      margin-inline-end: 0;
+    }
+
+    .b-process-center-list__products :deep(.circles-container .citm:not(:first-child):hover) {
+      margin-inline-start: -12px;
+    }
+  }
+}
+
 .b-process-center-list--modern {
   font-family: inherit;
   font-size: 13px;
@@ -2501,8 +2561,6 @@ export default {
   }
   .b-process-center-list__chat { width: 22px; height: 22px; color: var(--sd-modern-muted) !important; :deep(.v-icon) { font-size: 15px; } }
   .b-process-center-list__attention { width: 28px; height: 20px; padding: 0; vertical-align: middle; }
-  .b-process-center-list__footer { padding: 17px 18px; gap: 12px; color: var(--sd-modern-muted); font-size: 11px; line-height: 16px; }
-
   @media (min-width: 1000px) {
     .b-process-center-list__amount,
     .b-process-center-list__checkout { padding-block: 0 !important; }

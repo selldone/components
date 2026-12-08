@@ -13,7 +13,11 @@
   -->
 
 <template>
-  <section v-if="modern" class="b-shop-quota-importer text-start">
+  <section
+    v-if="modern"
+    class="b-shop-quota-importer text-start"
+    :class="{ 'b-shop-quota-importer--framed': framed }"
+  >
     <header class="b-shop-quota-importer__header">
       <h3>
         <v-icon :icon="quotaKey.icon" size="18" aria-hidden="true" />
@@ -272,6 +276,13 @@ export default defineComponent({
       type: Boolean,
       default: false,
     },
+    /**
+     * Modern only: one framed card with boxed figures and two-column limits (vendor importer).
+     */
+    framed: {
+      type: Boolean,
+      default: false,
+    },
     shop: {
       type: Object,
       required: true,
@@ -428,6 +439,108 @@ export default defineComponent({
     &__fraction {
       flex-basis: 100%;
       margin-inline-start: 0;
+    }
+  }
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━ Framed card ━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Boxed figures, limits in two columns and a tinted status strip.
+.b-shop-quota-importer--framed {
+  padding: 16px 18px 18px;
+  border: 1px solid var(--sd-modern-border);
+  border-radius: 16px;
+
+  .b-shop-quota-importer__shop {
+    font-size: 12px;
+  }
+
+  .b-shop-quota-importer__stats {
+    gap: 10px;
+    margin-block-start: 14px;
+    padding: 0;
+    border: 0;
+    > div {
+      min-width: 0;
+      padding: 14px 16px;
+      border: 1px solid var(--sd-modern-border);
+      border-radius: 14px;
+    }
+    dt {
+      font-size: 12px;
+      line-height: 18px;
+    }
+    dd {
+      margin-block-start: 4px;
+      font-size: 22px;
+      font-weight: 600;
+      line-height: 28px;
+      letter-spacing: -0.3px;
+      > p {
+        margin-block-start: 2px;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 18px;
+        letter-spacing: 0;
+      }
+    }
+  }
+
+  .b-shop-quota-importer__limits {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 24px;
+    margin-block-start: 12px;
+    > div,
+    > div:last-child {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding-block: 9px;
+      border: 0;
+      border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+      font-size: 13px;
+      line-height: 20px;
+    }
+    dt {
+      color: var(--sd-modern-muted);
+    }
+    dd {
+      flex: none;
+      font-weight: 500;
+    }
+  }
+  // The license stays beside the batch limit it explains.
+  .b-shop-quota-importer__license {
+    display: inline-block;
+    margin-block-start: 0;
+    margin-inline-start: 4px;
+    font-size: 12px;
+    vertical-align: baseline;
+  }
+
+  .b-shop-quota-importer__usage {
+    margin-block-start: 12px;
+    padding: 12px 14px;
+    background: rgba(var(--v-theme-on-surface), 0.03);
+    border: 0;
+    border-radius: 12px;
+  }
+  .b-shop-quota-importer__status {
+    margin-block-end: 8px;
+    line-height: 20px;
+    > .v-icon + span {
+      font-weight: 500;
+    }
+  }
+  .b-shop-quota-importer__fraction {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 599px) {
+    padding: 14px;
+    .b-shop-quota-importer__limits {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

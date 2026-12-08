@@ -13,24 +13,100 @@
   -->
 
 <template>
-  <div :class="{ 'b-spreadsheet-inventory--modern text-start': modern, 'b-spreadsheet-inventory--empty': modern && !items?.length }" :aria-busy="converting_file">
-    <div class="b-spreadsheet-inventory__file-area">
-      <template v-if="modern && !items?.length">
-        <v-icon class="b-spreadsheet-inventory__upload-icon" size="28" aria-hidden="true">upload_file</v-icon>
-        <h3>{{ $t('importer.inventory.drop_title') }}</h3>
-        <p>{{ $t('importer.inventory.drop_message') }}</p>
-      </template>
+  <div
+    :class="{ 'b-spreadsheet-inventory--modern text-start': modern }"
+    :aria-busy="converting_file"
+  >
+    <template v-if="modern">
+      <!-- One hidden native picker; the drop zone and the file row open it. -->
+      <input
+        ref="picker"
+        class="b-spreadsheet-inventory__picker"
+        type="file"
+        accept=".csv,.xls,.xlsx"
+        tabindex="-1"
+        aria-hidden="true"
+        @change="pickFile"
+      />
+
+      <div v-if="!file" class="b-spreadsheet-inventory__drop">
+        <b-spreadsheet-inventory-file-art />
+        <div class="b-spreadsheet-inventory__drop-copy">
+          <p>{{ $t("importer.inventory_workspace.drop_title") }}</p>
+          <span>{{ $t("importer.inventory_workspace.file_formats") }}</span>
+        </div>
+        <v-btn
+          :disabled="!canSelectFile"
+          class="sd-modern-button b-spreadsheet-inventory__select"
+          variant="outlined"
+          @click="openPicker"
+        >
+          <v-icon start size="16">upload_file</v-icon>
+          {{ $t("importer.inventory_workspace.select_file") }}
+        </v-btn>
+      </div>
+
+      <div
+        v-else-if="!converting_file"
+        class="b-spreadsheet-inventory__file"
+        :class="{ '-problem': file_problem }"
+      >
+        <b-spreadsheet-inventory-file-art
+          :size="44"
+          :badge="file_problem ? 'error' : file_state === 'ready' ? 'check' : 'none'"
+        />
+        <div class="b-spreadsheet-inventory__file-text">
+          <bdi class="b-spreadsheet-inventory__file-name" :title="file_name">{{
+            file_name || $t("importer.inventory_workspace.converted")
+          }}</bdi>
+          <p
+            :class="{ 'text-error': file_problem }"
+            :role="file_problem ? 'alert' : 'status'"
+            aria-live="polite"
+          >
+            {{ file_message }}
+          </p>
+        </div>
+        <!-- The format is found from the header row, never chosen. -->
+        <span v-if="file_state === 'ready'" class="b-spreadsheet-inventory__format">
+          <span>{{ $t("importer.inventory_workspace.format") }}</span>
+          <b>{{
+            $t("importer.inventory_workspace.formats." + inventory_import_type.code + ".name")
+          }}</b>
+        </span>
+        <div class="b-spreadsheet-inventory__file-actions">
+          <v-btn
+            :disabled="!canSelectFile"
+            class="sd-modern-button"
+            variant="text"
+            @click="openPicker"
+          >
+            <v-icon start size="16">sync</v-icon>
+            {{ $t("importer.inventory_workspace.replace_file") }}
+          </v-btn>
+          <v-btn
+            :aria-label="$t('importer.inventory_workspace.remove_file')"
+            :title="$t('importer.inventory_workspace.remove_file')"
+            :disabled="!canSelectFile"
+            class="b-spreadsheet-inventory__remove"
+            icon
+            variant="outlined"
+            @click="removeFile"
+          >
+            <v-icon size="17">close</v-icon>
+          </v-btn>
+        </div>
+      </div>
+    </template>
+
     <v-file-input
-      v-if="!converted_file"
+      v-else-if="!converted_file"
       v-model="input_files"
       :disabled="!canSelectFile"
       accept=".csv,.xls,.xlsx"
       append-icon="attach"
       hide-details
-      :label="modern ? $t(items?.length ? 'importer.inventory.file_input_label' : 'importer.inventory.choose_file') : 'Select inventory .csv / .xlsx file...'"
-      :aria-label="modern ? $t(items?.length ? 'importer.inventory.file_input_label' : 'importer.inventory.choose_file') : undefined"
-      :prepend-icon="modern ? '' : undefined"
-      :single-line="modern"
+      label="Select inventory .csv / .xlsx file..."
       show-size
       variant="outlined"
       @update:model-value="selectFile"
@@ -38,15 +114,13 @@
       <template v-slot:prepend-inner>
         <img
           class="me-3"
-          :height="modern && !items?.length ? 16 : 24"
+          height="24"
           src="../../../assets/file/excel.svg"
-          :width="modern && !items?.length ? 16 : 24"
+          width="24"
           alt=""
         />
-        <span v-if="modern && !items?.length" class="b-spreadsheet-inventory__choose-label">{{ $t('importer.inventory.choose_file') }}</span>
       </template>
     </v-file-input>
-    </div>
 
     <b-spreadsheet-conversion-progress
 
@@ -56,8 +130,9 @@
 
     />
 
+    <!-- Modern mode previews only a usable file; problems stay on the file row. -->
     <b-spreadsheet
-      v-show="!converting_file && (!modern || !!headers?.length)"
+      v-show="!converting_file && (!modern || file_state === 'ready')"
       ref="sheet"
       :cols="cols"
       :headers="headers"
@@ -76,10 +151,12 @@ import {
   InventoryCsvFormat,
   InventoryCsvHeaders,
   InventoryCsvStyler,
+  InventoryImportType,
 } from "@selldone/core-js";
 import BSpreadsheet from "../BSpreadsheet.vue";
 import ImportInvalidCharacterErrorDialog from "../../spreadsheet/dialog/ImportInvalidCharacterErrorDialog.vue";
 import SpreadsheetMixin from "../../spreadsheet/mixins/SpreadsheetMixin";
+import BSpreadsheetInventoryFileArt from "./BSpreadsheetInventoryFileArt.vue";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 
@@ -89,8 +166,9 @@ export default {
   name: "BSpreadsheetInventory",
   mixins: [SpreadsheetMixin ],
 
-  emits: ["update:valid", "update:totalItems", "update:importType"],
+  emits: ["update:valid", "update:totalItems", "update:importType", "update:fileName", "update:fileState"],
   components: {
+    BSpreadsheetInventoryFileArt,
     ImportInvalidCharacterErrorDialog,
     BSpreadsheet,
   },
@@ -113,18 +191,124 @@ export default {
     inventory_import_type: null,
 
     input_files: null,
+    // A converted Excel file arrives as CSV data without a name or size; keep the chosen file's.
+    file_name: null,
+    file_size: null,
+    read_done: false,
   }),
 
-  computed: {},
+  computed: {
+    // null (no file) | converting | reading | invalid | empty | ready
+    file_state() {
+      if (this.converting_file) return "converting";
+      if (!this.file) return null;
+      // A file with no header text has nothing to match: call it empty, not "missing columns".
+      if (!this.headers?.some((header) => String(header).trim())) {
+        return this.read_done ? "empty" : "reading";
+      }
+      if (!this.inventory_import_type) return "reading";
+      // Same rule as parseFile(): every required column of the detected format.
+      if (this.inventory_import_type.permanent_headers.some((header) => !this.headers.includes(header))) {
+        return "invalid";
+      }
+      return this.items?.length ? "ready" : "empty";
+    },
+    file_problem() {
+      return ["invalid", "empty"].includes(this.file_state);
+    },
+    // A rejected header row falls back to the full format, which lists 19 columns. Name the
+    // format it was closest to instead: fewest missing columns, then fewest unknown ones.
+    header_issue() {
+      const headers = this.headers || [];
+      return Object.values(InventoryImportType)
+        .map((type) => ({
+          missing: type.permanent_headers.filter((header) => !headers.includes(header)),
+          extra: headers.filter(
+            (header) => !type.permanent_headers.includes(header) && !type.optional_header.includes(header),
+          ),
+        }))
+        .sort((a, b) => a.missing.length - b.missing.length || a.extra.length - b.extra.length)[0];
+    },
+    file_message() {
+      const copy = (key, ...args) => this.$t("importer.inventory_workspace." + key, ...args);
+      if (this.file_state === "reading") return copy("reading_file");
+      if (this.file_state === "empty") return copy("empty_file");
+      if (this.file_state === "invalid") {
+        const { missing, extra } = this.header_issue;
+        const columns = missing.length ? missing : extra;
+        return copy(missing.length ? "missing_columns" : "extra_columns", { columns: this.columnList(columns) }, columns.length);
+      }
+      if (this.file_state !== "ready") return "";
+      return [
+        typeof this.file_size === "number" ? this.numeralFormat(this.file_size, "0.[0] b") : null,
+        this.converted_file ? copy("converted") : null,
+        copy("rows_count", { count: this.$n(this.items.length) }, this.items.length),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
+  },
   watch: {
     items() {
       this.$emit("update:totalItems", this.items ? this.items.length : 0);
     },
+    file(value) {
+      if (value?.name) {
+        this.file_name = value.name;
+        this.file_size = value.size ?? null;
+      } else if (!value) {
+        this.file_name = null;
+        this.file_size = null;
+      }
+    },
+    // Runs after the mixin's watcher: a dropped Excel file carries its original name here.
+    temporary_data_pass(value) {
+      if (value?.name) {
+        this.file_name = value.name;
+        this.file_size = value.size ?? null;
+      }
+    },
+    file_name(value) {
+      this.$emit("update:fileName", value);
+    },
+    file_state: {
+      handler(value) {
+        this.$emit("update:fileState", value);
+      },
+      immediate: true,
+    },
   },
 
-  created() {},
+  created() {
+    const { name, size } = this.temporary_data_pass || {};
+    if (name) {
+      this.file_name = name;
+      this.file_size = size ?? null;
+    }
+  },
 
   methods: {
+    openPicker() {
+      if (this.canSelectFile) this.$refs.picker?.click();
+    },
+    pickFile(event) {
+      const input = event.target;
+      const file = input.files?.[0];
+      input.value = ""; // Choosing the same file again must still load it.
+      if (file && this.canSelectFile) this.selectFile(file);
+    },
+    removeFile() {
+      if (this.canSelectFile) this.resetToDefault();
+    },
+    columnList(columns) {
+      const names = columns.map(
+        (column) => String(column).trim() || this.$t("importer.inventory_workspace.blank_column"),
+      );
+      return names.length > 3
+        ? `${names.slice(0, 3).join(", ")} +${this.$n(names.length - 3)}`
+        : names.join(", ");
+    },
+
     /**
      * ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      * 🛑 DO NOT CHANGE IT!
@@ -225,19 +409,28 @@ export default {
      * file content and format.
      */
     parseFile() {
+      // An Excel file dropped on the inventory list arrives here unconverted: convert it first.
+      if (!this.converted_file && /\.xlsx?$/i.test(this.file?.name || "")) {
+        return this.parseOrConvertFile();
+      }
+
       const selectedFile = this.file;
       const version = this.conversion_version;
+      this.read_done = false;
       const config = {
         complete: (results, file) => {
           if (this.file !== selectedFile || this.conversion_version !== version) {
             return;
           }
+          this.read_done = true;
           //  console.log("Parsing complete:", results, file);
           NotificationService.showSuccessAlert(null, "Load CSV file completed.");
           this.loadCsvToSheet(results);
 
-          this.inventory_import_type =
-            InventoryCsvFormat.GetInventoryImportType(this.headers);
+          // A file without a header row has no format.
+          this.inventory_import_type = this.headers
+            ? InventoryCsvFormat.GetInventoryImportType(this.headers)
+            : null;
           this.$emit("update:importType", this.inventory_import_type);
 
           let valid = InventoryCsvFormat.CheckValidFile(
@@ -310,49 +503,173 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+// Inventory importer canvas: drop zone, file row and a framed preview (same as the vendor importer).
 .b-spreadsheet-inventory--modern {
   min-width: 0;
-  --sd-modern-font-body: 12px;
 
-  .b-spreadsheet-inventory__file-area { min-width: 0; }
-  :deep(.s--spreadsheet) { min-width: 0; }
-  :deep(.v-file-input .v-field) { font-family: inherit; font-size: 13px; }
-}
+  .b-spreadsheet-inventory__picker {
+    display: none;
+  }
 
-.b-spreadsheet-inventory--empty {
-  .b-spreadsheet-inventory__file-area {
-    border: 1px dashed var(--sd-modern-border);
+  .b-spreadsheet-inventory__drop,
+  .b-spreadsheet-inventory__file {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .b-spreadsheet-inventory__drop {
+    padding: 18px;
+    padding-inline-start: 20px;
+    border: 1.5px dashed rgba(var(--v-theme-on-surface), 0.18);
+    border-radius: 16px;
+    background: var(--sd-modern-inset);
+  }
+
+  .b-spreadsheet-inventory__drop-copy {
+    flex: 1;
+    min-width: 0;
+    p {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 22px;
+    }
+    span {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 21px;
+    }
+  }
+
+  .b-spreadsheet-inventory__select {
+    flex: none;
+    border-color: rgba(var(--v-theme-on-surface), 0.2);
+  }
+
+  .b-spreadsheet-inventory__file {
+    flex-wrap: wrap;
+    gap: 12px 14px;
+    padding: 12px;
+    padding-inline-start: 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 16px;
+    &.-problem {
+      border-color: rgba(var(--v-theme-error), 0.35);
+    }
+  }
+
+  .b-spreadsheet-inventory__file-text {
+    flex: 1 1 160px;
+    min-width: 0;
+    p {
+      margin: 0;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+  }
+
+  .b-spreadsheet-inventory__file-name {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 22px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .b-spreadsheet-inventory__format {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    > span {
+      color: var(--sd-modern-muted);
+    }
+    > b {
+      font-weight: 500;
+    }
+  }
+
+  .b-spreadsheet-inventory__file-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    > .sd-modern-button {
+      min-height: 40px;
+      padding-inline: 12px;
+      font-size: 13px;
+    }
+  }
+
+  .b-spreadsheet-inventory__remove {
+    width: 36px;
+    height: 36px;
+    border-color: var(--sd-modern-border);
+    border-radius: 10px;
+  }
+
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━ Data preview ━━━━━━━━━━━━━━━━━━━━━━━━━━
+  // The shared modern table forces its spacing with !important, so these must too.
+  :deep(.s--spreadsheet) {
+    min-width: 0;
+  }
+  :deep(.b-spreadsheet__table) {
+    border: 1px solid var(--sd-modern-border);
     border-radius: 12px;
-    padding: 30px 20px;
-    text-align: center;
+    overflow: hidden;
+  }
+  :deep(.b-spreadsheet__table thead > tr > th) {
+    height: 34px !important;
+    padding: 8px 12px !important;
+    border-block-start: 0;
+  }
+  :deep(.b-spreadsheet__table tbody > tr > td),
+  :deep(.b-spreadsheet__table tbody > tr > th) {
+    height: 36px !important;
+    padding: 9px 12px !important;
+    border-block-end-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+    font-size: 12.5px;
+    line-height: 18px;
+  }
+  :deep(.b-spreadsheet__table .b-spreadsheet__row-number) {
+    font-size: 12px;
+    text-align: end;
+  }
+  :deep(.sd-modern-table-footer) {
+    margin-block: 12px 0 !important;
+    padding-block-start: 0;
+    border: 0;
   }
 
-  .b-spreadsheet-inventory__upload-icon { display: block; margin: 0 auto 10px; color: var(--sd-modern-muted); }
-  h3 { margin: 0; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1.5; }
-  p { margin: 4px 0 0; color: var(--sd-modern-muted); font-size: 13px; line-height: 1.5; }
-
-  :deep(.v-file-input) { display: inline-flex; max-width: 100%; margin-block-start: 15px; }
-  :deep(.v-file-input .v-field) {
-    min-height: 36px;
-    background: rgb(var(--v-theme-primary));
-    color: rgb(var(--v-theme-on-primary));
-    border-radius: 9px;
-    --v-field-padding-start: 13px;
-    --v-field-padding-end: 13px;
-  }
-  :deep(.v-file-input .v-field__input) { width: 0; min-width: 0; min-height: 36px; padding: 0; }
-  :deep(.v-file-input .v-field-label) { display: none; }
-  :deep(.v-file-input .v-field__prepend-inner) { align-items: center; padding: 0; }
-  :deep(.v-file-input .v-field__prepend-inner img) { margin-inline-end: 7px !important; }
-  .b-spreadsheet-inventory__choose-label { font-family: inherit; font-size: 12px; font-weight: 500; line-height: 20px; white-space: nowrap; }
-  :deep(.v-file-input .v-field__outline) { display: none; }
-  :deep(.v-file-input .v-field--focused) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
-}
-
-@media (max-width: 599px), (pointer: coarse) {
-  .b-spreadsheet-inventory--empty {
-    .b-spreadsheet-inventory__file-area { padding-inline: 14px; }
-    :deep(.v-file-input .v-field), :deep(.v-file-input .v-field__input) { min-height: 44px; }
+  @media (max-width: 599px) {
+    .b-spreadsheet-inventory__drop {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 16px;
+    }
+    .b-spreadsheet-inventory__select {
+      width: 100%;
+      min-height: 44px;
+    }
+    .b-spreadsheet-inventory__file-actions {
+      width: 100%;
+    }
+    .b-spreadsheet-inventory__remove {
+      width: 44px;
+      height: 44px;
+    }
   }
 }
 </style>

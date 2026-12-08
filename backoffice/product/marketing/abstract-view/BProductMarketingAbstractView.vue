@@ -48,7 +48,8 @@
         variant="outlined"
         class="sd-modern-button sd-modern-button--small"
         ><v-icon size="16" class="me-1">download</v-icon
-        >{{ $t("b_product_dashboard.analytics.download_list") }}</v-btn
+        >{{ $t("b_product_dashboard.analytics.download_list")
+        }}<v-tooltip activator="parent" location="top" content-class="sd-modern-tooltip text-start"><strong class="sd-modern-tooltip__title">{{ $t('b_product_dashboard.link_help.download_list.title') }}</strong><p class="sd-modern-tooltip__body">{{ $t('b_product_dashboard.link_help.download_list.body') }}</p></v-tooltip></v-btn
       >
     </div>
   </section>

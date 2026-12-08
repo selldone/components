@@ -13,20 +13,24 @@
   -->
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
-  <!-- █████████████████████ Dialog > Note Messages █████████████████████ -->
-
-  <v-bottom-sheet
+  <!-- █████████████████████ Dialog > Team notes █████████████████████ -->
+  <!-- Centered dialog on desktop; a bottom sheet with square bottom corners on phones. -->
+  <component
+    :is="phone ? 'v-bottom-sheet' : 'v-dialog'"
     :model-value="modelValue"
     :aria-labelledby="`${$.uid}-note-title`"
     :aria-describedby="title ? `${$.uid}-note-resource` : undefined"
     max-width="600"
-    width="calc(100% - 32px)"
+    :width="phone ? '100%' : 'calc(100% - 32px)'"
     scrollable
     @update:model-value="(v) => $emit('update:modelValue', v)"
   >
-    <v-card class="b-note-dialog sd-modern-widget text-start">
-      <v-card-title class="b-note-dialog__heading">
-        <v-avatar class="b-note-dialog__identity" rounded size="38">
+    <v-card
+      class="b-note-dialog text-start"
+      :class="{ 'b-note-dialog--sheet': phone }"
+    >
+      <header class="b-note-dialog__heading">
+        <v-avatar class="b-note-dialog__identity" rounded size="40">
           <v-img v-if="icon" :src="icon" />
           <v-icon v-else aria-hidden="true">sticky_note_2</v-icon>
         </v-avatar>
@@ -60,11 +64,14 @@
             {{ $t("global.actions.close") }}
           </v-tooltip>
         </v-btn>
-      </v-card-title>
+      </header>
+
       <v-card-text class="b-note-dialog__content">
         <div v-if="$slots['pre-messages']" class="b-note-dialog__preface">
           <slot name="pre-messages"></slot>
         </div>
+
+        <!-- ⬬⬬⬬⬬ Thread · original order, newest last ⬬⬬⬬⬬ -->
         <ol
           v-if="notes?.length"
           class="b-note-dialog__history"
@@ -76,101 +83,135 @@
             :aria-busy="busy_delete_message === i"
             class="b-note-dialog__note"
           >
-            <div class="b-note-dialog__note-heading">
-              <v-avatar
-                :size="32"
-                class="b-note-dialog__avatar avatar-gradient -thin -staff"
-              >
-                <v-img :src="getUserAvatar(message.user_id)" />
-              </v-avatar>
-              <div class="b-note-dialog__author-copy">
-                <span class="b-note-dialog__author">{{
-                  message.user_name
-                }}</span>
-                <span class="b-note-dialog__date">
-                  {{ getFromNowString(message.date) }} ·
-                  {{ getLocalTimeString(message.date) }}
-                </span>
-              </div>
-              <v-btn
-                class="b-note-dialog__icon-button b-note-dialog__delete sd-modern-icon-button"
-                :disabled="busy_delete_message !== null"
-                :loading="busy_delete_message === i"
-                :aria-label="`${$t('notes.delete_action')} · ${message.user_name}`"
-                icon
-                variant="text"
-                @click="deleteMessage(i)"
-              >
-                <v-icon aria-hidden="true">delete_outline</v-icon>
-                <v-tooltip
-                  class="b-note-dialog__tooltip"
-                  activator="parent"
-                  location="top"
-                  content-class="sd-modern-tooltip text-start"
-                >
-                  {{ $t("notes.delete_action") }}
-                </v-tooltip>
-              </v-btn>
+            <v-avatar
+              :size="32"
+              class="b-note-dialog__avatar avatar-gradient -thin -staff"
+            >
+              <v-img :src="getUserAvatar(message.user_id)" />
+            </v-avatar>
+            <div class="b-note-dialog__author-copy">
+              <span class="b-note-dialog__author">{{ message.user_name }}</span>
+              <span class="b-note-dialog__date">
+                {{ getFromNowString(message.date) }} ·
+                {{ getLocalTimeString(message.date) }}
+              </span>
             </div>
+            <v-btn
+              class="b-note-dialog__icon-button b-note-dialog__delete sd-modern-icon-button"
+              :disabled="busy_delete_message !== null"
+              :loading="busy_delete_message === i"
+              :aria-label="`${$t('notes.delete_action')} · ${message.user_name}`"
+              icon
+              variant="text"
+              @click="deleteMessage(i)"
+            >
+              <v-icon aria-hidden="true">delete_outline</v-icon>
+              <v-tooltip
+                class="b-note-dialog__tooltip"
+                activator="parent"
+                location="top"
+                content-class="sd-modern-tooltip text-start"
+              >
+                {{ $t("notes.delete_action") }}
+              </v-tooltip>
+            </v-btn>
             <p class="b-note-dialog__body" dir="auto">{{ message.body }}</p>
           </li>
         </ol>
+
+        <!-- ⬬⬬⬬⬬ Empty · write → pinned to the item → team sees it, the storefront does not ⬬⬬⬬⬬ -->
         <div v-else class="b-note-dialog__empty">
-          <v-icon aria-hidden="true">chat_bubble_outline</v-icon>
-          <div>
-            <p class="b-note-dialog__empty-title">
-              {{ $t("notes.empty_title") }}
-            </p>
-            <p class="b-note-dialog__empty-help">
-              {{ $t("notes.empty_message") }}
-            </p>
-          </div>
-        </div>
-        <div class="b-note-dialog__composer">
-          <h3 class="b-note-dialog__composer-title">
-            {{ $t("notes.add_title") }}
-          </h3>
-          <div class="b-note-dialog__self">
-            <v-avatar
-              :size="28"
-              class="b-note-dialog__avatar avatar-gradient -thin -user"
+          <div class="b-note-dialog__stage sd-modern-illustration" aria-hidden="true">
+            <svg
+              class="b-note-dialog__art"
+              viewBox="0 0 556 150"
+              focusable="false"
             >
-              <v-img :src="getUserAvatar(USER_ID())" />
-            </v-avatar>
-            <div class="b-note-dialog__self-copy">
-              <span class="b-note-dialog__self-name">{{ USER().name }}</span>
-              <span class="b-note-dialog__now">{{
-                $t("global.commons.now")
-              }}</span>
-            </div>
+              <g class="na-in">
+                <rect class="na-card" x="6" y="20" width="176" height="112" rx="18" />
+                <circle class="na-accent" cx="28" cy="42" r="9" />
+                <rect class="na-bar" x="44" y="37" width="44" height="9" rx="4.5" />
+                <rect class="na-bar na-bar--soft" x="22" y="60" width="140" height="7" rx="3.5" />
+                <rect class="na-bar na-bar--soft" x="22" y="74" width="104" height="7" rx="3.5" />
+                <g class="na-press">
+                  <rect class="na-action" x="96" y="98" width="70" height="22" rx="9" />
+                  <path class="na-action-ink" d="M108 109h8M112 105v8" />
+                  <rect class="na-action-fill" x="122" y="106" width="34" height="6" rx="3" />
+                </g>
+              </g>
+              <path class="na-wire na-wire--1" d="M186 76 C 204 76, 206 76, 224 76" />
+              <g>
+                <rect class="na-card" x="228" y="20" width="150" height="112" rx="14" />
+                <rect class="na-accent" x="244" y="36" width="40" height="40" rx="10" />
+                <path class="na-symbol" d="M256 50l8-4 8 4v10l-8 4-8-4zM256 50l8 4 8-4M264 54v10" />
+                <rect class="na-bar" x="294" y="40" width="68" height="8" rx="4" />
+                <rect class="na-bar na-bar--soft" x="294" y="54" width="48" height="7" rx="3.5" />
+                <rect class="na-bar na-bar--soft" x="244" y="90" width="118" height="7" rx="3.5" />
+                <rect class="na-bar na-bar--soft" x="244" y="104" width="84" height="7" rx="3.5" />
+                <g class="na-pin">
+                  <rect class="na-paper" x="320" y="72" width="62" height="50" rx="8" />
+                  <path class="na-paper-lines" d="M330 86h40M330 96h30M330 106h22" />
+                </g>
+              </g>
+              <path class="na-wire na-wire--2" d="M384 76 C 400 76, 402 50, 420 50" />
+              <g class="na-in na-team">
+                <rect class="na-card" x="424" y="22" width="126" height="56" rx="14" />
+                <circle class="na-person" cx="448" cy="50" r="12" />
+                <circle class="na-person na-person--2" cx="468" cy="50" r="12" />
+                <path class="na-check" d="M494 51l4 4 8-9" />
+                <rect class="na-bar" x="514" y="46" width="24" height="8" rx="4" />
+              </g>
+              <g class="na-in na-hidden">
+                <rect class="na-card na-card--dashed" x="424" y="88" width="126" height="44" rx="14" />
+                <path class="na-symbol na-symbol--muted" d="M440 104l2-6h16l2 6M440 104h20v14h-20zM446 118v-6h8v6M436 96l28 28" />
+                <rect class="na-bar" x="474" y="106" width="62" height="8" rx="4" />
+              </g>
+            </svg>
           </div>
-          <label :for="`${$.uid}-note-body`" class="b-note-dialog__label">{{
-            $t("notes.body")
-          }}</label>
-          <v-textarea
-            :id="`${$.uid}-note-body`"
-            v-model="body_input"
-            class="b-note-dialog__input"
-            :counter="1024"
-            :rows="3"
-            :aria-label="$t('notes.body')"
-            :placeholder="$t('notes.placeholder')"
-            auto-grow
-            persistent-counter
-            density="compact"
-            variant="outlined"
-          ></v-textarea>
+          <h3 class="b-note-dialog__empty-title">{{ $t("notes.empty_title") }}</h3>
+          <p class="b-note-dialog__empty-help">{{ $t("notes.empty_message") }}</p>
         </div>
-        <span class="b-note-dialog__announcement" role="status">
-          {{
-            busy_add
-              ? $t("notes.adding")
-              : busy_delete_message !== null
-                ? $t("notes.deleting")
-                : ""
-          }}
-        </span>
       </v-card-text>
+
+      <!-- ⬬⬬⬬⬬ Composer · stays visible under a long thread ⬬⬬⬬⬬ -->
+      <div class="b-note-dialog__composer">
+        <label :for="`${$.uid}-note-body`" class="b-note-dialog__composer-title">
+          <v-avatar :size="26" class="b-note-dialog__avatar avatar-gradient -thin -user">
+            <v-img :src="getUserAvatar(USER_ID())" />
+          </v-avatar>
+          {{ $t("notes.add_title") }}
+          <span class="b-note-dialog__now">{{ $t("notes.author_now", { name: USER().name }) }}</span>
+        </label>
+        <v-textarea
+          :id="`${$.uid}-note-body`"
+          v-model="body_input"
+          class="b-note-dialog__input"
+          :counter="1024"
+          :rows="3"
+          :aria-label="$t('notes.body')"
+          :placeholder="$t('notes.placeholder')"
+          :hint="$t('notes.private_hint')"
+          persistent-hint
+          auto-grow
+          persistent-counter
+          density="compact"
+          variant="outlined"
+        >
+          <template #message="{ message }">
+            <span class="b-note-dialog__private"><v-icon size="15" aria-hidden="true">lock_outline</v-icon>{{ message }}</span>
+          </template>
+        </v-textarea>
+      </div>
+      <span class="b-note-dialog__announcement" role="status">
+        {{
+          busy_add
+            ? $t("notes.adding")
+            : busy_delete_message !== null
+              ? $t("notes.deleting")
+              : ""
+        }}
+      </span>
+
       <v-card-actions class="b-note-dialog__actions">
         <v-btn
           class="b-note-dialog__button sd-modern-button"
@@ -192,7 +233,7 @@
         </v-btn>
       </v-card-actions>
     </v-card>
-  </v-bottom-sheet>
+  </component>
 </template>
 
 <script lang="ts">
@@ -226,6 +267,9 @@ export default {
   computed: {
     notes() {
       return this.target && this.target.note;
+    },
+    phone() {
+      return !!this.$vuetify?.display?.xs;
     },
   },
 
@@ -294,32 +338,37 @@ export default {
     rgba(var(--v-theme-on-surface), 0.09)
   );
   --b-note-muted: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
+  --b-note-inset: rgba(var(--v-theme-on-surface), 0.04);
+  --b-note-pad: 22px;
   min-height: 0;
   padding: 0 !important;
   color: rgb(var(--v-theme-on-surface));
   background: rgb(var(--v-theme-surface));
   border: 1px solid var(--b-note-border);
-  border-radius: 16px 16px 0 0 !important;
-  box-shadow: 0 10px 34px rgba(var(--v-theme-on-surface), 0.1) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 18px 48px rgba(var(--v-theme-on-surface), 0.2) !important;
   text-align: start;
   font-size: var(--sd-modern-font-body, 14px);
   line-height: 21px;
   letter-spacing: normal;
   overflow: hidden !important;
 
+  &.b-note-dialog--sheet {
+    --b-note-pad: 16px;
+    border-radius: 16px 16px 0 0 !important;
+  }
+
   .b-note-dialog__heading {
     display: flex;
     align-items: center;
     flex-shrink: 0;
     gap: 12px;
-    padding: 18px 22px;
-    white-space: normal;
-    letter-spacing: normal;
+    padding: 18px var(--b-note-pad);
   }
   .b-note-dialog__identity {
     flex-shrink: 0;
-    border-radius: 9px !important;
-    background: rgba(var(--v-theme-on-surface), 0.04);
+    border-radius: 10px !important;
+    background: var(--b-note-inset);
   }
   .b-note-dialog__identity > .v-icon {
     font-size: 21px !important;
@@ -340,7 +389,8 @@ export default {
     line-height: 25px;
     letter-spacing: -0.2px;
   }
-  .b-note-dialog__count {
+  .b-note-dialog__count,
+  .b-note-dialog__now {
     color: var(--b-note-muted);
     font-size: 13px;
     font-weight: 400;
@@ -351,13 +401,14 @@ export default {
     margin: 2px 0 0;
     color: var(--b-note-muted);
     font-size: 13px;
-    font-weight: 400;
     line-height: 20px;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .b-note-dialog__content {
     min-height: 0;
-    padding: 0 22px !important;
+    padding: 0 var(--b-note-pad) !important;
     font-size: 14px;
     line-height: 21px;
     letter-spacing: normal;
@@ -366,7 +417,7 @@ export default {
     padding: 14px;
     margin-block-end: 16px;
     border-radius: 10px;
-    background: rgba(var(--v-theme-on-surface), 0.04);
+    background: var(--b-note-inset);
     overflow-wrap: anywhere;
   }
   .b-note-dialog__preface :deep(.typo-body) {
@@ -382,19 +433,20 @@ export default {
   .b-note-dialog__preface :deep(b) {
     font-weight: 500;
   }
+
+  // ━━━━ Thread ━━━━
   .b-note-dialog__history {
     list-style: none;
     margin: 0;
     padding: 0;
   }
   .b-note-dialog__note {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 10px;
     padding-block: 14px;
     border-block-start: 1px solid var(--b-note-border);
-  }
-  .b-note-dialog__note-heading {
-    display: flex;
-    align-items: center;
-    gap: 10px;
   }
   .b-note-dialog__avatar {
     flex-shrink: 0;
@@ -410,15 +462,18 @@ export default {
     display: block;
     color: var(--b-note-muted);
     font-size: 13px;
-    font-weight: 400;
     line-height: 20px;
     overflow-wrap: anywhere;
   }
+  // A quiet bubble: the corner nearest the author stays tight.
   .b-note-dialog__body {
-    margin: 9px 0 0;
-    padding-inline-start: 42px;
+    grid-column: 2 / 4;
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border-start-start-radius: 4px;
+    background: var(--b-note-inset);
     font-size: 14px;
-    font-weight: 400;
     line-height: 22px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -426,82 +481,57 @@ export default {
   .b-note-dialog__note[aria-busy="true"] .b-note-dialog__body {
     opacity: 0.55;
   }
+
+  // ━━━━ Empty state ━━━━
   .b-note-dialog__empty {
-    display: flex;
-    align-items: flex-start;
-    gap: 11px;
-    padding-block: 17px 20px;
+    padding-block: 16px 18px;
     border-block-start: 1px solid var(--b-note-border);
   }
-  .b-note-dialog__empty > .v-icon {
-    margin-block-start: 2px;
-    color: var(--b-note-muted);
-    font-size: 20px !important;
+  .b-note-dialog__stage {
+    padding: 14px 12px;
+    border-radius: 14px;
+    background: var(--b-note-inset);
   }
   .b-note-dialog__empty-title {
-    margin: 0;
-    font-size: 14px;
+    margin: 16px 0 4px;
+    font-size: 16px;
     font-weight: 500;
-    line-height: 21px;
+    line-height: 24px;
   }
   .b-note-dialog__empty-help {
-    margin: 3px 0 0;
+    margin: 0;
     color: var(--b-note-muted);
-    font-size: 13px;
-    line-height: 20px;
+    font-size: 14px;
+    line-height: 22px;
   }
+
+  // ━━━━ Composer ━━━━
   .b-note-dialog__composer {
-    padding-block-start: 16px;
+    flex-shrink: 0;
+    padding: 14px var(--b-note-pad) 0;
     border-block-start: 1px solid var(--b-note-border);
   }
   .b-note-dialog__composer-title {
-    margin: 0 0 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 9px;
+    margin: 0 0 8px;
     font-size: 14px;
     font-weight: 500;
     line-height: 21px;
-  }
-  .b-note-dialog__self {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    margin-block-end: 12px;
-  }
-  .b-note-dialog__self-copy {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 3px 8px;
-    min-width: 0;
-  }
-  .b-note-dialog__self-name {
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 20px;
     overflow-wrap: anywhere;
-  }
-  .b-note-dialog__now {
-    color: var(--b-note-muted);
-    font-size: 13px;
-    line-height: 20px;
-  }
-  .b-note-dialog__label {
-    display: block;
-    margin-block-end: 6px;
-    font-size: 13px;
-    line-height: 20px;
   }
   .b-note-dialog__input :deep(.v-field) {
     border-radius: 9px;
     font-size: 14px;
-    font-weight: 400;
     line-height: 22px;
   }
   .b-note-dialog__input :deep(.v-field__input) {
-    min-height: 92px;
+    min-height: 88px;
     padding: 10px 12px;
     font-family: inherit;
     font-size: 14px;
-    font-weight: 400;
     line-height: 22px;
     letter-spacing: normal;
     mask-image: none;
@@ -519,7 +549,18 @@ export default {
   }
   .b-note-dialog__input :deep(.v-input__details) {
     min-height: 24px;
-    padding: 3px 0 0;
+    padding: 4px 0 0;
+    color: var(--b-note-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .b-note-dialog__input :deep(.v-messages) {
+    opacity: 1;
+  }
+  .b-note-dialog__private {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     color: var(--b-note-muted);
     font-size: 13px;
     line-height: 20px;
@@ -531,13 +572,15 @@ export default {
     direction: ltr;
     unicode-bidi: isolate;
   }
+
+  // ━━━━ Actions ━━━━
   .b-note-dialog__actions {
     flex-shrink: 0;
     justify-content: flex-end;
     flex-wrap: wrap;
     gap: 9px;
     min-height: 0;
-    padding: 12px 22px 18px;
+    padding: 14px var(--b-note-pad) 18px;
   }
   .b-note-dialog__button.v-btn {
     min-height: 42px;
@@ -564,6 +607,9 @@ export default {
   }
   .b-note-dialog__button.v-btn--variant-outlined {
     border-color: var(--b-note-border);
+  }
+  &.b-note-dialog--sheet .b-note-dialog__button.v-btn {
+    flex: 1 1 0;
   }
   .b-note-dialog__icon-button.v-btn {
     --sd-modern-icon-button-size: 32px;
@@ -621,18 +667,163 @@ export default {
   }
   @media (max-width: 460px) {
     .b-note-dialog__heading {
-      padding: 16px;
       gap: 10px;
     }
-    .b-note-dialog__content {
-      padding-inline: 16px !important;
-    }
-    .b-note-dialog__actions {
-      padding: 10px 16px 16px;
-    }
     .b-note-dialog__body {
-      padding-inline-start: 0;
+      grid-column: 1 / 4;
     }
+  }
+}
+
+// ━━━━ Empty-state story (≤ 4s, once): write → pinned to the item → team sees it, storefront doesn't ━━━━
+.b-note-dialog__art {
+  display: block;
+  width: 100%;
+  height: auto;
+
+  * {
+    transform-box: fill-box;
+  }
+  .na-card {
+    fill: rgb(var(--v-theme-surface));
+    stroke: rgba(var(--v-theme-on-surface), 0.1);
+  }
+  .na-card--dashed {
+    fill: rgba(var(--v-theme-on-surface), 0.03);
+    stroke-dasharray: 4 4;
+  }
+  .na-bar {
+    fill: rgba(var(--v-theme-on-surface), 0.13);
+  }
+  .na-bar--soft {
+    fill: rgba(var(--v-theme-on-surface), 0.07);
+  }
+  .na-accent {
+    fill: rgba(var(--sd-modern-illustration-accent-rgb, 147, 66, 193), 0.14);
+  }
+  .na-symbol,
+  .na-check,
+  .na-paper-lines,
+  .na-action-ink {
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .na-symbol {
+    stroke: rgb(var(--sd-modern-illustration-accent-rgb, 147, 66, 193));
+  }
+  .na-symbol--muted {
+    stroke: rgba(var(--v-theme-on-surface), 0.55);
+  }
+  // Simulated action: neutral on-surface fill with inverse ink, never the real primary blue.
+  .na-action {
+    fill: rgb(var(--v-theme-on-surface));
+  }
+  .na-action-ink {
+    stroke: rgb(var(--v-theme-surface));
+  }
+  .na-action-fill {
+    fill: rgb(var(--v-theme-surface));
+    opacity: 0.85;
+  }
+  .na-wire {
+    fill: none;
+    stroke: rgba(var(--sd-modern-illustration-accent-rgb, 147, 66, 193), 0.55);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-dasharray: 90;
+    stroke-dashoffset: 90;
+    animation: b-note-draw 0.7s 0.9s ease-out forwards;
+  }
+  .na-wire--2 {
+    animation-delay: 2.05s;
+  }
+  .na-paper {
+    fill: rgba(var(--sd-modern-illustration-highlight-rgb, 236, 101, 132), 0.12);
+    stroke: rgba(var(--sd-modern-illustration-highlight-rgb, 236, 101, 132), 0.6);
+    stroke-width: 1.4;
+  }
+  .na-paper-lines {
+    stroke: rgba(var(--sd-modern-illustration-highlight-rgb, 236, 101, 132), 0.75);
+  }
+  .na-person {
+    fill: rgba(var(--sd-modern-illustration-accent-rgb, 147, 66, 193), 0.16);
+    stroke: rgb(var(--v-theme-surface));
+    stroke-width: 2;
+  }
+  .na-person--2 {
+    fill: rgba(var(--sd-modern-illustration-highlight-rgb, 236, 101, 132), 0.18);
+  }
+  .na-check {
+    stroke: rgb(var(--v-theme-success, 30, 142, 90));
+  }
+
+  .na-in {
+    animation: b-note-in 0.5s ease-out both;
+  }
+  .na-press {
+    animation: b-note-press 0.5s 0.45s ease-in-out both;
+    transform-origin: 50% 50%;
+  }
+  .na-pin {
+    animation: b-note-pin 0.5s 1.55s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+    transform-origin: 50% 0;
+  }
+  .na-team {
+    animation-delay: 2.75s;
+  }
+  .na-hidden {
+    animation-delay: 3.25s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation: none !important;
+    }
+    .na-wire {
+      stroke-dashoffset: 0;
+    }
+  }
+}
+
+// The story reads from the composer toward the team, so mirror it in RTL.
+.v-locale--is-rtl .b-note-dialog__art {
+  transform: scaleX(-1);
+}
+
+@keyframes b-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes b-note-press {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: scale(0.94);
+  }
+}
+@keyframes b-note-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes b-note-pin {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) rotate(-8deg);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-3deg);
   }
 }
 

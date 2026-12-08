@@ -20,18 +20,22 @@
         <div>
           <h2 class="sd-modern-title-text">{{ $t('process_center.payment_widget.title') }}</h2>
           <p class="sd-modern-subtitle">
-            {{ $t('order_vendor_payment.modern.subtitle') }}
+            {{ $t(IS_VENDOR_PANEL ? 'order_vendor_payment.modern.vendor_subtitle' : 'order_vendor_payment.modern.subtitle') }}
             <v-tooltip location="top" open-on-focus open-on-click content-class="sd-modern-tooltip text-start">
               <template #activator="{ props }">
                 <v-btn v-bind="props" icon variant="text" class="sd-modern-icon-button sd-modern-info-button" :aria-label="$t('order_vendor_payment.modern.help_title')">
                   <b-vendor-order-icon name="info" :size="14" />
                 </v-btn>
               </template>
-              {{ $t('order_vendor_payment.modern.help') }}
+              {{ $t(IS_VENDOR_PANEL ? 'order_vendor_payment.modern.vendor_help' : 'order_vendor_payment.modern.help') }}
             </v-tooltip>
           </p>
         </div>
       </div>
+      <span v-if="IS_VENDOR_PANEL && moneyStatus" class="sd-modern-status sd-modern-status--plain b-vendor-payment-modern__status">
+        <span class="sd-modern-status__dot" :class="'sd-modern-status__dot--' + moneyStatus.tone" aria-hidden="true"></span>
+        {{ $t('order_vendor_payment.modern.' + moneyStatus.label) }}
+      </span>
       <v-btn
         :to="IS_VENDOR_PANEL ? { name: 'VPageVendorPayments' } : { name: 'BPageMarketplaceWallets', query: { vendor_id: vendorOrder.vendor_id } }"
         target="_blank"
@@ -45,7 +49,29 @@
       </v-btn>
     </header>
 
-    <div class="b-vendor-payment-modern__flow" role="group" :aria-label="$t('order_vendor_payment.modern.help_title')">
+    <!-- ━━━━━━━━━━━━━━━━━━━━━━ 💳 Vendor panel: what the vendor earns and where the money is ━━━━━━━━━━━━━━━━━━━━━━ -->
+    <div v-if="IS_VENDOR_PANEL" class="b-vendor-payment-modern__summary">
+      <section>
+        <h3 class="b-vendor-payment-modern__eyebrow"><b-order-processing-icon name="wallet" :size="14" />{{ $t('order_vendor_payment.modern.you_earn') }}</h3>
+        <p class="b-vendor-payment-modern__total"><u-price :amount="earn" :currency="vendorOrder.currency" /></p>
+        <dl>
+          <div><dt>{{ $t('order_vendor_payment.modern.earn_items', { n: units }, Math.ceil(units)) }}</dt><dd><u-price :amount="vendorOrder.price" :currency="vendorOrder.currency" /></dd></div>
+          <div v-if="shipping"><dt>{{ $t('order_vendor_payment.modern.earn_shipping') }}</dt><dd><u-price :amount="shipping" :currency="vendorOrder.currency" /></dd></div>
+        </dl>
+      </section>
+      <section>
+        <h3 class="b-vendor-payment-modern__eyebrow"><b-order-processing-icon name="list" :size="14" />{{ $t('order_vendor_payment.modern.where_title') }}</h3>
+        <ol class="b-vendor-payment-modern__steps">
+          <li v-for="step in moneySteps" :key="step.key" :class="{ 'b-vendor-payment-modern__step--done': step.done }">
+            <span class="b-vendor-payment-modern__step-mark" aria-hidden="true"><b-order-processing-icon v-if="step.done" name="check" :size="12" /></span>
+            <span class="b-vendor-payment-modern__step-text"><strong>{{ step.title }}</strong><small v-if="step.note">{{ step.note }}</small></span>
+            <u-price v-if="step.amount" :amount="step.amount" :currency="vendorOrder.currency" />
+          </li>
+        </ol>
+      </section>
+    </div>
+
+    <div v-else class="b-vendor-payment-modern__flow" role="group" :aria-label="$t('order_vendor_payment.modern.help_title')">
       <div class="b-vendor-payment-modern__node">
         <span class="b-vendor-payment-modern__art"><img :src="type.basket" alt="" width="22" height="25" /></span>
         <span>{{ $t('global.commons.order') }}</span>
@@ -62,6 +88,7 @@
       </div>
     </div>
 
+    <h3 v-if="IS_VENDOR_PANEL && transactions?.length" class="b-vendor-payment-modern__eyebrow b-vendor-payment-modern__records-title"><b-order-processing-icon name="receipt" :size="14" />{{ $t('order_vendor_payment.modern.transactions_title') }}</h3>
     <table v-if="transactions?.length" class="sd-modern-table b-vendor-payment-modern__records">
       <colgroup><col /><col /><col /><col /><col v-if="IS_MARKETPLACE_OWNER" /></colgroup>
       <thead><tr>
@@ -465,6 +492,60 @@ export default {
     type() {
       return ProductType[this.vendorOrder.type];
     },
+
+    // ―――――――――――――――― 💳 Vendor panel summary ――――――――――――――――
+    /** Shipping is part of the vendor's earnings only when the order carries a positive charge. */
+    shipping() {
+      return this.vendorOrder.delivery_price > 0 ? this.vendorOrder.delivery_price : 0;
+    },
+    earn() {
+      return this.vendorOrder.price + this.shipping;
+    },
+    units() {
+      return (this.vendorOrder.items || []).reduce((sum, item) => sum + Number(item.count || 0) + Number(item.count_adjustment || 0), 0);
+    },
+    /** Net amount the order moved into the vendor's marketplace wallet. */
+    credited() {
+      return (this.transactions || []).reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+    },
+    paidOut() {
+      return (this.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    },
+    moneySteps() {
+      const t = (key, values = {}) => this.$t("order_vendor_payment.modern." + key, values);
+      const date = (value) => (value ? this.getLocalTimeString(value, true) : null);
+      const paid = this.vendorOrder.status === "Payed";
+      const cod = this.vendorOrder.status === "COD";
+      const credited = this.credited > 0;
+      const paidOut = this.paidOut > 0;
+      return [
+        {
+          key: "customer",
+          done: paid,
+          title: t(paid ? "step_customer_paid" : cod ? "step_customer_cod" : "step_customer_waiting", { shop: this.shop.title }),
+          note: paid ? date(this.vendorOrder.payment_at) : cod ? t("step_customer_cod_note") : null,
+        },
+        {
+          key: "wallet",
+          done: credited,
+          title: t("step_wallet"),
+          note: credited ? date(this.transactions[0]?.created_at) : t(cod ? "step_wallet_cod_note" : "step_wallet_note"),
+          amount: credited ? this.credited : null,
+        },
+        {
+          key: "payout",
+          done: paidOut,
+          title: t(paidOut ? "step_payout_done" : "step_payout"),
+          note: paidOut ? [date(this.payments[0]?.created_at), t("step_payout_done_note")].filter(Boolean).join(" · ") : t("step_payout_note"),
+          amount: paidOut ? this.paidOut : null,
+        },
+      ];
+    },
+    moneyStatus() {
+      if (this.paidOut > 0) return { tone: "success", label: "status_paid_out" };
+      if (this.credited > 0) return { tone: "success", label: "status_in_wallet" };
+      return this.vendorOrder.status === "COD" ? { tone: "warning", label: "status_cod" } : null;
+    },
   },
   methods: {
     showReversalDialog(payment) {
@@ -496,6 +577,27 @@ export default {
   h2.sd-modern-title-text { margin: 0; font-size: 18px; font-weight: 500; line-height: 24px; letter-spacing: -0.25px; }
   .sd-modern-subtitle { margin: 5px 0 0; font-size: 12px; font-weight: 400; line-height: 18px; }
   &__wallet-link.sd-modern-button--inline { flex-shrink: 0; font-size: 12px; font-weight: 400; line-height: 18px; }
+  &__status { flex-shrink: 0; margin-inline-start: auto; font-size: 12px; line-height: 18px; white-space: nowrap; }
+  &__eyebrow { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--sd-modern-muted); font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .04em; text-transform: uppercase; }
+  &__summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); margin-block: 16px 18px; }
+  &__summary > section { min-width: 0; padding-inline-end: 24px; }
+  &__summary > section + section { padding-inline: 24px 0; border-inline-start: 1px solid var(--sd-modern-border); }
+  &__total { margin: 8px 0 10px; }
+  &__total :deep(.u--price) { font-size: 26px; font-weight: 500; line-height: 32px; }
+  &__summary dl { display: grid; gap: 4px; margin: 0; }
+  &__summary dl > div { display: flex; justify-content: space-between; gap: 12px; line-height: 19px; }
+  &__summary dt { color: var(--sd-modern-muted); font-weight: 400; }
+  &__summary dd { margin: 0; }
+  &__steps { display: grid; gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; }
+  &__steps > li { display: flex; align-items: flex-start; gap: 10px; }
+  &__step-mark { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--sd-modern-border); border-radius: 50%; }
+  &__step--done &__step-mark { border-color: rgb(var(--v-theme-on-surface)); color: rgb(var(--v-theme-surface)); background: rgb(var(--v-theme-on-surface)); }
+  &__step-text { display: grid; flex: 1 1 auto; min-width: 0; }
+  &__step-text > strong { color: var(--sd-modern-muted); font-weight: 400; line-height: 20px; }
+  &__step--done &__step-text > strong { color: rgb(var(--v-theme-on-surface)); font-weight: 500; }
+  &__step-text > small { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
+  &__steps :deep(.u--price) { flex: none; font-size: 13px; font-weight: 500; line-height: 20px; white-space: nowrap; }
+  &__records-title { margin-block-end: 6px; }
   &__flow { display: flex; align-items: center; justify-content: center; max-width: 425px; margin: 19px auto 21px; }
   &__node { display: flex; align-items: center; flex-direction: column; gap: 7px; min-width: 94px; font-size: 11px; line-height: 16px; text-align: center; }
   &__art { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-on-surface)); }
@@ -530,6 +632,11 @@ export default {
     &.sd-modern-widget { padding: 18px 16px; }
     &__header { flex-wrap: wrap; gap: 10px; }
     &__header > .v-btn { margin-inline-start: 30px; }
+    &__status { margin-inline-start: 30px; }
+    &__status + .v-btn { margin-inline-start: 0; }
+    &__summary { grid-template-columns: minmax(0, 1fr); }
+    &__summary > section { padding-inline-end: 0; }
+    &__summary > section + section { margin-block-start: 16px; padding: 16px 0 0; border-inline-start: 0; border-block-start: 1px solid var(--sd-modern-border); }
     &__node { min-width: 73px; }
     &__edge { min-width: 7px; }
     &__records, &__records tbody { display: block; width: 100%; }

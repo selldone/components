@@ -61,6 +61,7 @@ async function fixture(t, { modern = true, language = "en", deferred = false, te
       } };
       if (name.includes("SpreadsheetMixin")) return { default: SpreadsheetMixin };
       if (name.includes("BSpreadsheetConversionProgress.vue")) return { default: stub("conversion-progress") };
+      if (name.includes("BSpreadsheetVendorsFileArt.vue")) return { default: stub("b-spreadsheet-vendors-file-art") };
       if (name.includes("TemporaryDataHelper")) return { TemporaryDataHelper };
       if (name.includes("FileFormatConverterOnline")) return { FileFormatConverterOnline: { ConvertToCsv(vue, shopId, file, callback) {
         return new Promise((resolve) => calls.conversions.push({ file, callback(data) { callback(data); resolve(); }, resolve }));
@@ -79,11 +80,15 @@ async function fixture(t, { modern = true, language = "en", deferred = false, te
   let state;
   const compiled = { ...component, render(...args) { state = this; return render.apply(this, args); } };
   const props = Vue.reactive({ modern, canSelectFile: true });
-  const app = renderer.createApp({ render: () => Vue.h(compiled, { ...props, "onUpdate:totalItems": (value) => calls.events.push(["total", value]), "onUpdate:valid": (value) => calls.events.push(["valid", value]), "onUpdate:converting": (value) => calls.events.push(["converting", value]) }) });
-  Object.assign(app.config.globalProperties, { $t(key) {
+  const app = renderer.createApp({ render: () => Vue.h(compiled, { ...props, "onUpdate:totalItems": (value) => calls.events.push(["total", value]), "onUpdate:valid": (value) => calls.events.push(["valid", value]), "onUpdate:converting": (value) => calls.events.push(["converting", value]), "onUpdate:fileName": (value) => calls.events.push(["fileName", value]) }) });
+  Object.assign(app.config.globalProperties, { $t(key, values = {}, count) {
     const value = categoryPacks[language][key.replace("importer.category_workspace.", "")];
-    assert.equal(typeof value, "string", `Missing ${language} category import copy: ${key}`); return value;
-  }, $route: { params: { shop_id: 19 }, matched: [] }, $router: { push(route) { calls.routes.push(route); } },
+    assert.equal(typeof value, "string", `Missing ${language} category import copy: ${key}`);
+    const forms = value.split(" | ");
+    const form = count === undefined ? value : forms.length === 3 ? forms[Math.min(count, 2)] : forms[count === 1 ? 0 : 1];
+    return form.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
+  }, $n: String, numeralFormat: (value, format) => { assert.equal(format, "0.[0] b"); return `${value} B`; },
+    $route: { params: { shop_id: 19 }, matched: [] }, $router: { push(route) { calls.routes.push(route); } },
     $store: { getters: { get getRouteTemporaryDataPass() { return storeState.value; } }, commit(name, data) { assert.equal(name, "setRouteTemporaryDataPass"); calls.temporary.push(data); storeState.value = data; } },
   });
   for (const match of template.code.matchAll(/_resolveComponent\("([^"]+)"\)/g)) app.component(match[1], stub(match[1]));
@@ -94,49 +99,73 @@ async function fixture(t, { modern = true, language = "en", deferred = false, te
   const unmount = () => { if (mounted) { app.unmount(); mounted = false; } };
   t.after(() => { unmount(); assert.deepEqual(calls.errors, []); assert.deepEqual(calls.warnings, []); });
   const nodes = (name) => descendants(root).filter((node) => node.type === name);
-  const choose = async (file) => { for (const handler of [nodes("v-file-input")[0].props["onUpdate:modelValue"]].flat()) handler(file); await settle(); };
+  const byClass = (name) => descendants(root).find((node) => String(node.props.class || "").split(/\s+/).includes(name));
+  // Modern: the hidden picker's change event; clearing is the file row's Remove button.
+  const choose = async (file) => {
+    if (!modern) { for (const handler of [nodes("v-file-input")[0].props["onUpdate:modelValue"]].flat()) handler(file); await settle(); return; }
+    if (file) { const input = byClass("b-spreadsheet-categories__picker"); input.value = "C:\\fakepath\\file"; input.props.onChange({ target: { files: Array.isArray(file) ? file : [file], set value(next) { input.value = next; } } }); }
+    else if (byClass("b-spreadsheet-categories__remove")) byClass("b-spreadsheet-categories__remove").props.onClick();
+    else state.removeFile();
+    await settle();
+  };
   const finish = async (index, content) => { const request = calls.parses[index]; request.config.complete(Papa.parse(content ?? await readCsv(request.file), { skipEmptyLines: request.config.skipEmptyLines })); await settle(); };
   const csv = (rows) => Papa.unparse([core.CategoriesCsvHeaders, ...rows]);
-  return { state, props, calls, nodes, choose, finish, csv, core, storeState, app, unmount };
+  return { state, props, calls, nodes, byClass, choose, finish, csv, core, storeState, app, unmount };
 }
+const text = (node) => node.type === "comment" ? "" : node.text + node.children.map(text).join(" ");
 
-test("modern spreadsheet input keeps its native single-line label, accessible selection, clear and size", async (t) => {
+test("modern picker: drop zone, then a file row with name, size and rows, Replace and Remove", async (t) => {
   for (const language of ["en", "fa"]) {
     const f = await fixture(t, { language });
-    const input = f.nodes("v-file-input")[0];
-    assert.equal(input.props.accept, ".csv,.xls,.xlsx"); assert.equal(input.props.clearable, ""); assert.equal(input.props["show-size"], "");
-    assert.equal(input.props["aria-label"], categoryPacks[language].file_label);
-    assert.equal(input.props.variant, "plain");
-    assert.equal(input.props.label, categoryPacks[language].file_label); assert.equal(input.props["single-line"], true);
-    assert.equal(input.props["prepend-inner-icon"], undefined);
-    const spreadsheetIcon = f.nodes("img")[0];
-    assert.match(spreadsheetIcon.props.src, /\/excel\.svg$/);
-    assert.equal(spreadsheetIcon.props.width, "24"); assert.equal(spreadsheetIcon.props.height, "24");
-    assert.equal(spreadsheetIcon.props.alt, "");
-    assert.equal(input.props["center-affix"], true);
+    const copy = categoryPacks[language];
+    assert.equal(f.nodes("v-file-input").length, 0);
+    const picker = f.byClass("b-spreadsheet-categories__picker");
+    assert.equal(picker.type, "input"); assert.equal(picker.props.type, "file"); assert.equal(picker.props.accept, ".csv,.xls,.xlsx");
+    assert.equal(picker.props["aria-hidden"], "true"); assert.equal(picker.props.tabindex, "-1");
+    let opened = 0; picker.click = () => opened++;
+    const drop = f.byClass("b-spreadsheet-categories__drop");
+    assert.ok(text(drop).includes(copy.drop_title)); assert.ok(text(drop).includes(copy.file_formats));
+    const select = f.byClass("b-spreadsheet-categories__select"); assert.ok(text(select).includes(copy.select_file));
+    select.props.onClick(); assert.equal(opened, 1);
     const file = new File([f.csv([["a", "Category A", "", "", ""]])], `${"long-category-name-".repeat(12)}.csv`, { type: "text/csv" });
     await f.choose(file);
-    assert.equal(f.nodes("v-file-input")[0].props["aria-label"], `${categoryPacks[language].file_label}: ${file.name}`);
-    assert.equal(Vue.toRaw(f.nodes("v-file-input")[0].props.modelValue), file);
-    assert.equal(f.nodes("v-file-input")[0].props.label, categoryPacks[language].file_label);
-    assert.equal(f.nodes("img")[0], spreadsheetIcon);
-    const filename = f.nodes("bdi").find((node) => node.props.class === "b-spreadsheet-categories__filename");
-    assert.equal(filename.text, file.name); assert.equal(filename.props.title, file.name);
-    assert.equal(f.nodes("bdi").find((node) => node.props.class === "b-spreadsheet-categories__size").text, "12.3 kB");
+    assert.equal(picker.value, "", "Choosing the same file again still fires a change");
+    assert.equal(f.byClass("b-spreadsheet-categories__drop"), undefined);
+    const name = f.byClass("b-spreadsheet-categories__file-name");
+    assert.equal(name.type, "bdi"); assert.equal(name.text, file.name); assert.equal(name.props.title, file.name);
+    const status = f.byClass("b-spreadsheet-categories__file-text").children.find((node) => node.type === "p");
+    assert.equal(status.props.role, "status"); assert.equal(status.text.trim(), `${file.size} B · ${copy.categories_count.split(" | ")[1].replace("{count}", "1")}`);
+    assert.equal(f.nodes("b-spreadsheet-vendors-file-art").at(-1).props.badge, "check");
+    assert.equal(f.byClass("b-spreadsheet-categories__file-error"), undefined);
+    const replace = f.nodes("v-btn").find((node) => text(node).includes(copy.replace_file)); replace.props.onClick(); assert.equal(opened, 2);
+    assert.equal(f.byClass("b-spreadsheet-categories__remove").props["aria-label"], copy.remove_file);
+    assert.deepEqual(f.calls.events.filter(([name]) => name === "fileName").at(-1), ["fileName", file.name]);
     await f.choose(null);
-    assert.equal(f.nodes("v-file-input")[0].props.modelValue, null);
-    assert.equal(f.nodes("v-file-input")[0].props["aria-label"], categoryPacks[language].file_label);
-    assert.equal(f.nodes("v-file-input")[0].props.label, categoryPacks[language].file_label);
-    assert.equal(f.nodes("bdi").length, 0);
+    assert.ok(f.byClass("b-spreadsheet-categories__drop")); assert.equal(f.state.file, null); assert.equal(f.state.parse_state, "idle");
+    assert.deepEqual(f.calls.events.filter(([name]) => name === "fileName").at(-1), ["fileName", null]);
     await f.choose([file]);
-    assert.equal(Vue.toRaw(f.nodes("v-file-input")[0].props.modelValue), file);
     assert.equal(f.state.parse_state, "ready"); assert.equal(f.calls.conversions.length, 0);
-    await f.choose(null);
     assert.equal(f.nodes("b-spreadsheet")[0].props.modern, true);
-    f.props.canSelectFile = false; await settle(); assert.equal(f.nodes("v-file-input")[0].props.disabled, true);
+    f.props.canSelectFile = false; await settle();
+    assert.ok(f.nodes("v-btn").every((node) => node.props.disabled === true));
+    f.state.openFile(new File(["x"], "ignored.csv")); f.state.removeFile(); await settle();
+    assert.equal(f.state.file.name, file.name, "Locked picker ignores replacement and removal");
     const legacy = await fixture(t, { modern: false }); assert.equal(legacy.nodes("v-file-input")[0].props.variant, "outlined"); assert.equal(legacy.nodes("b-spreadsheet")[0].props.modern, false);
-    assert.equal(legacy.nodes("v-file-input")[0].props.label, "Select categories .csv / .xls / .xlsx file"); assert.equal(legacy.nodes("v-file-input")[0].props["single-line"], false);
-    assert.equal(legacy.nodes("img").length, 1);
+    assert.equal(legacy.nodes("v-file-input")[0].props.label, "Select categories .csv / .xls / .xlsx file"); assert.equal(legacy.nodes("v-file-input")[0].props.clearable, "");
+    assert.equal(legacy.nodes("img").length, 1); assert.equal(legacy.byClass("b-spreadsheet-categories__drop"), undefined);
+  }
+});
+
+test("problem files keep the file row with neutral text, a red badge and an alert role", async (t) => {
+  for (const language of ["en", "fa"]) {
+    const f = await fixture(t, { language }); const copy = categoryPacks[language];
+    for (const [content, key] of [["Unknown,Header\nwrong,data", "invalid_format"], [f.csv([]), "empty_file"], ['Name,Title,Description,Image,Parent\n"unclosed', "parsing_error"]]) {
+      await f.choose({ name: "price-list.csv", content, size: content.length });
+      const status = f.byClass("b-spreadsheet-categories__file-text").children.find((node) => node.type === "p");
+      assert.equal(status.props.role, "alert"); assert.equal(status.text.trim(), copy[key]);
+      assert.ok(f.byClass("b-spreadsheet-categories__file-error")); assert.equal(f.nodes("b-spreadsheet-vendors-file-art").at(-1).props.badge, "none");
+      assert.equal(f.byClass("b-spreadsheet-categories__file-name").text, "price-list.csv");
+    }
   }
 });
 
@@ -144,15 +173,16 @@ test("temporary CSV text becomes a named native File with the actual UTF-8 byte 
   const seed = await fixture(t);
   const csv = seed.csv([["a", "دسته‌بندی آزمایشی", "", "", ""]]);
   const f = await fixture(t, { temporary: { file: csv, converted_file: true } });
-  const nativeFile = f.nodes("v-file-input")[0].props.modelValue;
+  const nativeFile = f.state.input_files;
   assert.ok(nativeFile instanceof File);
   assert.equal(nativeFile.name, "categories.csv");
   assert.equal(nativeFile.size, Buffer.byteLength(csv, "utf8"));
   assert.equal(await nativeFile.text(), csv);
   assert.equal(f.state.parse_state, "ready"); assert.equal(f.state.items.length, 1);
-  assert.equal(f.nodes("bdi").find((node) => node.props.class === "b-spreadsheet-categories__filename").text, "categories.csv");
+  assert.equal(f.byClass("b-spreadsheet-categories__file-name").text, "categories.csv");
+  assert.deepEqual(f.calls.events.filter(([name]) => name === "fileName").at(-1), ["fileName", "categories.csv"]);
   await f.choose(null);
-  assert.equal(f.nodes("v-file-input")[0].props.modelValue, null);
+  assert.equal(f.state.input_files, null);
   assert.equal(f.state.parse_state, "idle"); assert.equal(f.state.items, null);
 });
 
@@ -165,11 +195,17 @@ test("converted CSV text keeps the original workbook name through File and File-
     assert.equal(f.calls.conversions.length, 1); assert.equal(f.calls.parses.length, 0);
     assert.equal(Vue.toRaw(f.calls.conversions[0].file), original);
     f.calls.conversions[0].callback(csv); await settle();
-    const nativeFile = f.nodes("v-file-input")[0].props.modelValue;
+    const nativeFile = f.state.input_files;
     assert.ok(nativeFile instanceof File); assert.equal(nativeFile.name, "My categories.csv");
     assert.equal(nativeFile.size, Buffer.byteLength(csv, "utf8"));
     assert.equal(await nativeFile.text(), csv);
     assert.equal(f.state.parse_state, "ready"); assert.equal(f.state.converted_file, true);
+    if (modern) {
+      // The file row names the workbook the merchant chose, with its own size.
+      assert.equal(f.byClass("b-spreadsheet-categories__file-name").text, `My categories.${extension}`);
+      const status = f.byClass("b-spreadsheet-categories__file-text").children.find((node) => node.type === "p");
+      assert.equal(status.text.trim(), `${original.size} B · ${categoryPacks.en.converted} · 1 category`);
+    }
     assert.equal(f.state.items.length, 1);
     f.nodes("b-spreadsheet")[0].props.items[0][1] = "Edited workbook title";
     const batches = [];

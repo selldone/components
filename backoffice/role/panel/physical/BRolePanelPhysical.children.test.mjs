@@ -146,11 +146,6 @@ const vendor = { id: 7 };
 assert.equal(delivery.computed.vendorReadOnly.call({ modernVendorPanel: true, vendor,
   writeVendorAccess: (received, region) => { assert.equal(received, vendor); assert.equal(region, "ORDERS"); return true; },
 }), false);
-for (const [state, expected] of [["CheckQueue", false], ["OrderConfirm", false], ["PreparingOrder", true], ["SentOrder", true], ["ToCustomer", true]]) {
-  assert.equal(delivery.computed.vendorDeliveryExpanded.call({ vendor_details_expanded: null, basket: { delivery_state: state } }), expected);
-}
-assert.equal(delivery.computed.vendorDeliveryExpanded.call({ vendor_details_expanded: false, basket: { delivery_state: "PreparingOrder" } }), false);
-assert.equal(delivery.computed.vendorDeliveryExpanded.call({ vendor_details_expanded: true, basket: { delivery_state: "CheckQueue" } }), true);
 for (const overrides of [{ vendorReadOnly: true }, { basket: { status: "Reserved" } }, { basket: { status: "Payed", reject: { reason: "fixture" } } }]) {
   assert.equal(delivery.computed.vendorProcessingBlocked.call({ modernVendorPanel: true, vendorReadOnly: false, basket: { status: "Payed" }, ...overrides }), true);
 }
@@ -187,9 +182,8 @@ for (const [method, event] of [["sentOrder", "confirm-send"], ["toCustomer", "co
   assert.equal(context[{ sentOrder: "busy_sentOrder", toCustomer: "busy_toCustomer", returnDelivery: "busy_return" }[method]], false);
 }
 for (const watch of ["basket.id", "basket.delivery_state"]) {
-  const context = { vendor_details_expanded: true, accept_action: true };
+  const context = { accept_action: true };
   delivery.watch[watch].call(context);
-  assert.equal(context.vendor_details_expanded, null);
   assert.equal(context.accept_action, false);
 }
 const revoked = { accept_action: true, dialog_received_by_customer: true, dialog_returned_by_customer: true };
@@ -300,23 +294,21 @@ for (const state of ["CheckQueue", "PreparingOrder", "SentOrder", "ToCustomer"])
   }, { $route: { params: { vendor_id: 7 }, matched: [{ meta: { vendor: true } }] }, writeVendorAccess: () => canWrite,
     $vuetify: { display: { xs: false, smAndUp: true }, locale: { isRtl: false } },
   });
-  const toggle = document.querySelector(".b-order-delivery-vendor__toggle");
-  assert.ok(toggle, "Vendor delivery has a named disclosure");
-  assert.equal(toggle.getAttribute("aria-expanded"), String(state !== "CheckQueue"));
-  assert.ok(document.body.textContent.includes("vendor_fulfillment.delivery.title"));
-  const marker = document.querySelector(".b-order-delivery-vendor__heading h2 > [data-step-status]");
+  // The vendor panel reads the shared modern card: no vendor-only disclosure, no shop receipt export.
+  assert.ok(document.querySelector(".b-order-delivery-modern"), "Vendor delivery uses the shared modern card");
+  assert.ok(document.body.textContent.includes("order_delivery.title"));
+  const marker = document.querySelector("h2 > [data-step-status]");
   assert.equal(marker?.dataset.stepStatus, state === "ToCustomer" ? "complete" : state !== "CheckQueue" && canWrite ? "active" : undefined);
-  assert.ok(document.body.textContent.includes("process_center.modern.bill_summary"), "Bill remains available while delivery details collapse");
-  assert.ok(document.body.textContent.includes("Fixture receiver"), "Receiver remains available while delivery details collapse");
+  assert.ok(document.body.textContent.includes("process_center.modern.bill_summary"), "Bill remains available to the vendor");
+  assert.ok(!document.body.textContent.includes("process_center.modern.download_receipt"), "The shop receipt export is not offered to vendors");
+  assert.ok(document.body.textContent.includes("Fixture receiver"), "Receiver is shown in every delivery state");
   assert.equal(document.querySelectorAll("[data-carrier-booking]").length, state === "PreparingOrder" && canWrite ? 1 : 0);
   const canEditTracking = canWrite && ["PreparingOrder", "SentOrder"].includes(state);
   assert.equal(Array.from(document.querySelectorAll("button")).some((button) =>
     button.textContent.includes("process_center.modern.tracking_edit")), canEditTracking);
-  assert.ok(Array.from(document.querySelectorAll("button")).some((button) =>
-    button.textContent.includes("process_center.modern.tracking_copy_code")));
+  assert.ok(document.querySelector('button[aria-label="process_center.modern.tracking_copy_code"]'));
   assert.equal(document.querySelector('a[href="https://courier.example.test/track"]')?.target, "_blank");
   assert.equal(document.querySelector('[label="order_delivery.tracking.code"]'), null, "Saved tracking is readable without opening its editor");
-  if (state === "CheckQueue") assert.equal(document.querySelector(".b-order-delivery-modern__location").style.display, "none");
 }
 for (const modern of [true, false]) for (const isRolePanel of [true, false]) {
   const document = await childScreen("BOrderDashboardPreparing", {
