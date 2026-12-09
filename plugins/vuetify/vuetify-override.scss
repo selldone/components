@@ -20,6 +20,10 @@
 
 // Retain the reset that existing app styles and authored content are based on.
 @include tools.layer('core.reset') {
+  // Give the CSS compiler the theme scopes Vuetify otherwise generates at runtime.
+  :where(:root, .v-theme--light) { color-scheme: light; }
+  :where(.v-theme--dark) { color-scheme: dark; }
+
   html { overflow-y: scroll; word-break: normal; }
   * { margin: 0; padding: 0; }
   [hidden] { display: none; }
