@@ -2728,6 +2728,7 @@ export default {
 
   &__segment-note,
   &__cut {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2926,6 +2927,7 @@ export default {
     align-items: center;
     min-height: 68px;
     padding: 10px 18px;
+    overflow-wrap: anywhere;
     border-block-end: 1px solid var(--sd-modern-border);
     transition: background-color 0.15s ease;
 
@@ -2951,6 +2953,7 @@ export default {
 
   &__cell {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: center;
     min-width: 0;
     font-size: 13px;
@@ -2973,6 +2976,7 @@ export default {
 
   &__stack {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 
@@ -3010,14 +3014,17 @@ export default {
     display: flex;
     align-items: center;
     gap: 6px;
-    width: fit-content;
-    max-width: 100%;
     min-width: 0;
+    overflow: hidden;
     cursor: default;
 
     .fi {
       flex: none;
       border-radius: 2px;
+    }
+
+    .b-shipments__cut {
+      flex: 1 1 0;
     }
   }
 
@@ -3071,6 +3078,7 @@ export default {
     align-items: center;
     gap: 7px;
     width: fit-content;
+    max-width: 100%;
     min-height: 28px;
     margin-inline-start: -8px;
     padding-inline: 8px 4px;
@@ -3130,10 +3138,10 @@ export default {
     border-block-start: 1px solid var(--sd-modern-border);
   }
 
-  // Narrow lists: each shipment becomes a two-column card; the labels come back.
-  @container (max-width: 860px) {
+  // The eight tracks need 976px, plus seven 16px gaps and 36px of row padding.
+  @container (max-width: 1124px) {
     &__row {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 10px 16px;
       align-items: start;
       padding-block: 14px;
@@ -3141,17 +3149,6 @@ export default {
       &--head {
         display: none;
       }
-    }
-
-    &__order,
-    &__recipient {
-      grid-column: span 2;
-    }
-
-    &__actions {
-      grid-column: span 2;
-      justify-content: flex-start;
-      margin-inline-start: -8px;
     }
 
     &__action-slot {
@@ -3166,6 +3163,22 @@ export default {
       line-height: 15px;
       letter-spacing: 0.65px;
       text-transform: uppercase;
+    }
+  }
+
+  @container (max-width: 760px) {
+    &__row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    &__order,
+    &__recipient,
+    &__actions {
+      grid-column: span 2;
+    }
+
+    &__actions {
+      justify-content: flex-start;
     }
   }
 }

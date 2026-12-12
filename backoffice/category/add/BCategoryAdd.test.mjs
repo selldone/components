@@ -63,6 +63,7 @@ async function fixture(t, { category = savedCategory(), vendor = false, parentFo
       if (name.includes("NotificationService")) return { default: notifications };
       if (name.includes("slugify")) return { Slugify: { apply: (value) => value.toLowerCase().trim().replace(/\s+/g, "-") } };
       if (name.includes("ShopCategoryHelper")) return { ShopCategoryHelper: { GetCategoryIconById: (id) => `/fixture-images/${id}` } };
+      if (name.includes("ShopOptionsHelper")) return { ShopOptionsHelper: { GetBoost: shop => shop.options?.find(option => option.code === "boost")?.value } };
       if (name === "@selldone/core-js/helper") return { ShopURLs: { MainShopUrl: () => "https://fixture.selldone.com" } };
       if (name.endsWith(".vue")) return { default: stub(name.split("/").at(-1).replace(".vue", "").replace(/([A-Z])/g, "-$1").replace(/^-/, "").toLowerCase()) };
       throw new Error(`Unexpected category add dependency: ${name}`);
@@ -125,7 +126,7 @@ test("active section controls the heading, icon and guidance in English and Pers
       const icon = descendants(heading).find((node) => node.type === "v-icon");
       assert.equal(descendants(icon).map((node) => node.text).join("").trim(), section.icon);
       assert.ok(descendants(heading).some((node) => node.text === section.subtitle));
-      assert.equal(f.nodes("v-btn").filter((node) => typeof node.shortcut === "function").length, ["setting", "template"].includes(section.value) ? 1 : 0);
+      assert.equal(f.nodes("v-btn").filter((node) => typeof node.shortcut === "function").length, ["setting", "template", "seo"].includes(section.value) ? 1 : 0);
     }
     assert.deepEqual(f.calls.requests, []);
   }
@@ -182,7 +183,8 @@ test("creation preserves required title/URL, parent context, native file picker 
     const f = await fixture(t, { category: null, vendor, parentFolder: { id: 5, title: "Parent" }, hideTopBar: true });
     assert.equal(f.state.title, ""); assert.equal(f.state.name, ""); assert.equal(f.state.star, true); assert.equal(f.state.parent_id, 5);
     assert.equal(f.nodes("b-category-add-header").length, 0); assert.equal(f.nodes("s-image-uploader").length, 0);
-    assert.equal(f.nodes("nav").length, 0, "Embedded creation has no section rail");
+    assert.ok(f.nodes("nav")[0].props.class.includes("b-category-add__nav--inline"), "Embedded creation uses compact navigation without the rail");
+    assert.deepEqual(plain(f.state.sections.map(({ value }) => value)), ["setting", "seo"]);
     assert.equal(f.nodes("v-file-input").length, 1); assert.ok(enabled(prop(f.action("addCategory"), "disabled")));
     const title = f.nodes("v-text-field").find((node) => prop(node, "label") === "add_category.title_input");
     await f.emit(title, "onUpdate:modelValue", "Draft title"); await f.emit(title, "onBlur");
@@ -202,6 +204,137 @@ test("creation preserves required title/URL, parent context, native file picker 
     request.resolve({ data: { category: result } }); await settle();
     assert.equal(f.state.busy, false); assert.deepEqual(f.calls.emitted, [["add", result], ["back"]]);
   }
+});
+
+test("the SEO tab follows Engine and its accessible marker tracks nonblank drafts", async (t) => {
+  for (const language of ["en", "fa"]) {
+    const f = await fixture(t, { language, category: { ...savedCategory(), seo_title: "Custom title" } });
+    const tabs = () => descendants(f.nodes("nav")[0]).filter(node => node.type === "v-btn");
+    const dot = () => descendants(tabs()[4]).find(node => node.props.class?.includes("sd-modern-status__dot--success"));
+    const marked = language === "fa" ? persian.add_category.seo_custom : "add_category.seo_custom";
+    assert.deepEqual(plain(f.state.sections.map(({ value }) => value)), ["setting", "filter", "template", "engine", "seo", "critical"]);
+    assert.equal(f.nodes("v-textarea").length, 1, "The Settings panel contains only the catalog description");
+    assert.equal(prop(tabs()[4], "aria-label"), marked);
+    assert.equal(prop(dot(), "aria-hidden"), "true");
+    await f.click(tabs()[4]);
+    assert.equal(f.state.tab, "seo");
+    assert.equal(prop(tabs()[4], "aria-current"), "location");
+    const title = f.nodes("v-text-field").find(node => prop(node, "label") === (language === "fa" ? persian.add_category.seo_title : "add_category.seo_title"));
+    const description = f.nodes("v-textarea").find(node => prop(node, "label") === (language === "fa" ? persian.add_category.seo_description : "add_category.seo_description"));
+    await f.emit(title, "onUpdate:modelValue", "  ");
+    assert.equal(dot(), undefined);
+    assert.equal(prop(tabs()[4], "aria-label"), undefined);
+    await f.emit(description, "onUpdate:modelValue", "Custom description");
+    await f.click(tabs()[0]);
+    assert.equal(prop(tabs()[4], "aria-label"), marked);
+    await f.click(tabs()[4]);
+    assert.equal(f.state.seo_description, "Custom description");
+    f.state.seo_description = "\n"; await settle();
+    assert.equal(dot(), undefined);
+    assert.deepEqual(f.calls.requests, []);
+  }
+});
+
+test("SEO preview uses the current category draft and independent custom fields without changing catalog data", async (t) => {
+  const f = await fixture(t);
+  f.props.shop.title = "Trail Store";
+  f.state.title = "Running shoes";
+  f.state.description = "Catalog copy";
+  await f.tab("seo");
+  const preview = (part) => f.nodes("p").find(node => node.props.class === `b-category-add__preview-${part}`).text.trim();
+  assert.equal(preview("title"), "Running shoes | Trail Store");
+  assert.equal(preview("description"), "Catalog copy");
+  f.props.shop.options = [{ code: "boost", value: { category_title_first: false } }];
+  f.state.seo_description = "  Search copy  "; await settle();
+  assert.equal(preview("title"), "Trail Store | Running shoes");
+  assert.equal(preview("description"), "Search copy");
+  f.state.seo_title = "Custom title";
+  f.state.seo_description = "  "; await settle();
+  assert.equal(preview("title"), "Custom title");
+  assert.equal(preview("description"), "Catalog copy");
+  assert.equal(f.state.title, "Running shoes");
+  assert.equal(f.state.description, "Catalog copy");
+  f.state.seo_title = " ";
+  f.props.shop.description = "Shop copy";
+  f.state.description = "   ";
+  for (const title of ["Trail Store", "  ", null]) {
+    f.state.title = title; await settle();
+    assert.equal(preview("title"), "Trail Store");
+    assert.equal(preview("description"), "Shop copy");
+  }
+  f.props.shop.title = "";
+  f.state.title = "Hiking boots"; await settle();
+  assert.equal(preview("title"), "Hiking boots");
+});
+
+test("SEO Ctrl+S preserves Settings drafts, validates creation and guards duplicate shop and vendor requests", async (t) => {
+  for (const category of [null, savedCategory()]) for (const vendor of [false, true]) {
+    const f = await fixture(t, { category, vendor, hideTopBar: !category && vendor });
+    const method = category ? "editCategory" : "addCategory";
+    await f.tab("seo");
+    f.state.seo_title = "  Search title  ";
+    if (!category) {
+      f.action(method).shortcut();
+      assert.equal(f.calls.requests.length, 0);
+      assert.ok(f.nodes("p").some(node => node.text === "add_category.seo_required"));
+    }
+    await f.tab("setting");
+    f.state.title = "Catalog name"; f.state.name = "catalog-name";
+    await f.tab("seo");
+    f.action(method).shortcut(); f.action(method).shortcut();
+    assert.equal(f.calls.requests.length, 1);
+    const request = f.calls.requests[0];
+    assert.equal(request.url, `/fixture/${vendor ? "vendors/7" : "shops/19"}/categories${category ? "/31" : ""}`);
+    const body = category ? request.body : Object.fromEntries(request.body);
+    assert.equal(body.seo_title, "Search title");
+    assert.equal(body.title, "Catalog name");
+    assert.equal(Object.hasOwn(body, "seo_description"), false);
+    request.reject(new Error("Fixture save failure")); await settle();
+    assert.equal(f.state.tab, "seo");
+    assert.equal(f.state.seo_title, "  Search title  ");
+    assert.equal(f.state.title, "Catalog name");
+  }
+});
+
+test("category search fields create, reload and clear independently from the displayed copy", async (t) => {
+  const create = await fixture(t, { category: null });
+  Object.assign(create.state, { title: "Catalog name", name: "catalog", seo_title: "Find headsets", seo_description: "Browse headsets" });
+  await create.tab("seo");
+  await create.click(create.action("addCategory"));
+  const form = create.calls.requests[0].body;
+  assert.equal(form.get("seo_title"), "Find headsets");
+  assert.equal(form.get("seo_description"), "Browse headsets");
+
+  const category = { ...savedCategory(), seo_title: "Find headsets", seo_description: "Browse headsets" };
+  const edit = await fixture(t, { category });
+  await edit.tab("seo");
+  assert.equal(edit.state.seo_title, "Find headsets");
+  assert.equal(edit.state.seo_description, "Browse headsets");
+  edit.state.seo_title = "  ";
+  await edit.click(edit.action("editCategory"));
+  const body = edit.calls.requests[0].body;
+  assert.equal(body.seo_title, null);
+  assert.equal(Object.hasOwn(body, "seo_description"), false);
+  assert.equal(body.title, category.title);
+  assert.equal(body.description, category.description);
+});
+
+test("automatic category previews stay blank and never use or overwrite merchant attributes", async (t) => {
+  const category = {
+    ...savedCategory(),
+    seo_title: null,
+    public_attributes: { seo_title: "Unrelated value", seo_description: "Merchant data" },
+  };
+  const edit = await fixture(t, { category });
+  assert.equal(edit.state.seo_title, "");
+  assert.equal(edit.state.seo_description, "");
+  edit.state.title = "Updated category";
+  edit.state.description = "Updated description";
+  await edit.click(edit.action("editCategory"));
+  const body = edit.calls.requests[0].body;
+  assert.equal(Object.hasOwn(body, "seo_title"), false);
+  assert.equal(Object.hasOwn(body, "seo_description"), false);
+  assert.equal(Object.hasOwn(body, "public_attributes"), false);
 });
 
 test("routine edit keeps image uploads, parent movement and success ordering without committing template drafts", async (t) => {
@@ -386,7 +519,7 @@ test("tab switches retain routine drafts and native filter/engine result propaga
   const f = await fixture(t);
   const navigation = f.nodes("nav")[0];
   const tabs = descendants(navigation).filter((node) => node.type === "v-btn");
-  assert.equal(tabs.length, 5);
+  assert.equal(tabs.length, 6);
   assert.equal(tabs[0].props["aria-current"], "location");
   Object.assign(f.state, { title: "Unsaved title", name: "unsaved-url", description: "Unsaved description", parent_id: 5 });
   f.state.$refs.workspace.scrollTop = 320;

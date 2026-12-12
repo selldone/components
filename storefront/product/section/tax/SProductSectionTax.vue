@@ -189,14 +189,17 @@ export default {
     },
 
     transportations() {
-      return this.$shop.transportations;
+      const eligible = this.$product.eligible_shipping_types;
+      return this.$shop.transportations?.filter(
+        (method) => !eligible || eligible.includes(method.type),
+      );
     },
     has_free_shipping() {
       return this.is_physical && this.transportations_free_shipping?.length;
     },
     transportations_free_shipping() {
       return this.transportations?.filter(
-        (t) => t.free_shipping && t.type !== ShopTransportations.Pickup.code,
+        (t) => t.free_shipping && !t.sod && t.type !== ShopTransportations.Pickup.code,
       );
     },
     images() {

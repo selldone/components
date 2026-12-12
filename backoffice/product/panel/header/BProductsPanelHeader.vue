@@ -36,7 +36,7 @@
               <v-btn
                 v-bind="props"
                 class="sd-modern-button sd-modern-button--compact b-products-panel-header__help"
-                color="primary"
+                color="on-surface"
                 variant="text"
                 prepend-icon="help_outline"
               >

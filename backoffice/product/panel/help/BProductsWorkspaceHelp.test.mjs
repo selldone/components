@@ -1,13 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import test, { after } from "node:test";
+import { JSDOM } from "jsdom";
 import { compile } from "@vue/compiler-dom";
 import { parse, compileScript, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
-import * as Vue from "vue";
 import ts from "typescript";
 
+const { window } = new JSDOM();
+const globals = ["window", "document", "Element", "SVGElement"];
+const previous = globals.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+for (const key of globals) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+after(() => {
+  window.close();
+  globals.forEach((key, index) => previous[index] ? Object.defineProperty(globalThis, key, previous[index]) : delete globalThis[key]);
+});
+const Vue = await import("vue");
+
 const prefix = "product_panel.workspace.help";
-const files = ["./BProductsWorkspaceHelp.vue", "../header/BProductsPanelHeader.vue"].map((name) => {
+const files = ["./BProductsWorkspaceHelp.vue", "../header/BProductsPanelHeader.vue", "./BProductsGuideScene.vue"].map((name) => {
   const file = new URL(name, import.meta.url);
   const { descriptor, errors } = parse(readFileSync(file, "utf8"));
   assert.deepEqual(errors, []);
@@ -15,18 +25,30 @@ const files = ["./BProductsWorkspaceHelp.vue", "../header/BProductsPanelHeader.v
   assert.deepEqual(syntax.parseDiagnostics, []);
   const options = syntax.statements.find(ts.isExportAssignment).expression;
   const section = (name) => options.properties.find((property) => property.name?.getText(syntax) === name)?.initializer.getText(syntax);
-  const render = new Function("Vue", "require", compile(descriptor.template.content, { mode: "function", prefixIdentifiers: true }).code)({
-    ...Vue,
-    resolveComponent: (name) => ({ name }),
-    // Inspect real slot bindings without mounting an application or replacing native focus behavior.
-    renderSlot: (slots, name, props) => slots[name]?.(props) || [],
-  }, () => "local-fixture.svg");
-  return { file, descriptor, syntax, options, section, render };
+  const code = compile(descriptor.template.content, { mode: "function", prefixIdentifiers: true }).code;
+  return { file, descriptor, syntax, options, section, code };
 });
-const [help, header] = files;
+const [help, header, scene] = files;
+header.render = new Function("Vue", "require", header.code)({
+  ...Vue,
+  resolveComponent: (name) => ({ name }),
+  renderSlot: (slots, name, props) => slots[name]?.(props) || [],
+}, () => "local-fixture.svg");
 const evaluate = (expression, globals = {}) => new Function(...Object.keys(globals), `return (${expression})`)(...Object.values(globals));
-const helpProps = evaluate(help.section("props"));
-const helpEmits = evaluate(help.section("emits"));
+
+function component(source) {
+  const exports = {};
+  const script = ts.transpileModule(source.descriptor.script.content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: false },
+  });
+  new Function("exports", "require", script.outputText)(exports, (name) => {
+    if (name === "vue") return Vue;
+    assert.equal(name, "./BProductsGuideScene.vue", "Guide scenes use no data or service dependencies");
+    return { default: Scene };
+  });
+  return { ...exports.default, render: new Function("Vue", source.code)(Vue) };
+}
+const Scene = component(scene), Help = component(help);
 const messages = Object.fromEntries(["en", "fa"].map((language) => {
   const source = readFileSync(new URL(`../../../../../translate/dashboard/${language}.ts`, import.meta.url), "utf8");
   const syntax = ts.createSourceFile(`${language}.ts`, source, ts.ScriptTarget.Latest, true);
@@ -52,50 +74,84 @@ function nodes(value, result = []) {
   return result;
 }
 const name = (node) => typeof node.type === "string" ? node.type : node.type?.name;
-const prop = (node, key) => node.props?.[key] ?? node.props?.[key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)];
 const text = (node) => nodes(node).map((child) => typeof child.children === "string" ? child.children : "").join(" ");
-const hasClass = (node, value) => String(node.props?.class || "").split(/\s+/).includes(value);
-function fixture(modelValue = true, language = "en") {
-  const emitted = [];
-  const state = { modelValue, $: { uid: 42 }, $slots: {}, $vuetify: { locale: { isRtl: language === "fa" } },
-    $t: (key) => translated(language, key), $emit: (...args) => emitted.push(args) };
-  return { state, emitted, render: () => help.render(state, []) };
+
+// Only the Vuetify shells are substituted. Mount the actual tabs, handlers, refs and scene.
+function fixture(t, language = "en", width = 1280) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const errors = [], emitted = [], open = Vue.ref(true), user = Vue.ref(null);
+  const native = { ref: Vue.ref(null), onClick: () => { open.value = true; }, "aria-haspopup": "dialog" };
+  const app = Vue.createApp({
+    render: () => Vue.h(Help, {
+      modelValue: open.value,
+      "onUpdate:modelValue": (value) => emitted.push(value),
+    }, { activator: ({ props }) => Vue.h("button", props, "Guide") }),
+  });
+  const f = { host, emitted, open, native, user };
+  app.component("v-dialog", {
+    inheritAttrs: false,
+    setup(_, { attrs, slots }) {
+      f.dialog = attrs;
+      return () => Vue.h("div", [slots.activator({ props: native }), slots.default()]);
+    },
+  });
+  for (const [component, tag] of Object.entries({ "v-card": "div", "v-icon": "span", "v-btn": "button", "v-tooltip": "span" })) {
+    app.component(component, { setup: (_, { slots }) => () => Vue.h(tag, slots.default?.()) });
+  }
+  app.config.globalProperties.$vuetify = { locale: { isRtl: language === "fa" }, display: { width } };
+  // USER is installed globally by the components plugin. Only its appearance preference is needed.
+  app.config.globalProperties.USER = () => user.value;
+  app.config.globalProperties.$t = (key) => translated(language, key);
+  app.config.globalProperties.$n = (value) => value.toLocaleString(language);
+  app.config.errorHandler = app.config.warnHandler = (error) => errors.push(error);
+  t.after(() => {
+    app.unmount();
+    host.remove();
+    assert.deepEqual(errors, []);
+  });
+  app.mount(host);
+  return f;
 }
 
-test("native fullscreen dialog remains controlled and forwards close without changing the prop", () => {
-  assert.equal(helpProps.modelValue.type, Boolean);
-  assert.equal(helpProps.modelValue.default, false);
-  assert.deepEqual(helpEmits, ["update:modelValue"]);
-  const f = fixture(), dialog = f.render();
-  assert.equal(name(dialog), "v-dialog");
-  assert.equal(prop(dialog, "modelValue"), true);
-  assert.ok(Object.hasOwn(dialog.props, "fullscreen"));
-  assert.ok(!dialog.props.persistent, "Keep native Escape and backdrop dismissal");
-  const content = nodes(dialog), heading = content.find((node) => name(node) === "h1");
-  assert.equal(dialog.props["aria-labelledby"], heading.props.id);
-  const scrollRegion = content.find((node) => node.props?.role === "region");
-  assert.equal(Number(scrollRegion.props.tabindex), 0);
-  assert.equal(scrollRegion.props["aria-labelledby"], heading.props.id);
-  dialog.props["onUpdate:modelValue"](false);
-  content.find((node) => name(node) === "v-btn" && node.props["aria-label"] === "global.actions.close").props.onClick();
-  assert.deepEqual(f.emitted, [["update:modelValue", false], ["update:modelValue", false]]);
-  assert.equal(f.state.modelValue, true, "Only the owning parent changes the controlled state");
-  f.state.modelValue = false;
-  assert.equal(prop(f.render(), "modelValue"), false);
-  f.state.modelValue = true;
-  assert.equal(prop(f.render(), "modelValue"), true);
+test("native fullscreen dialog remains controlled and forwards close without changing the prop", async (t) => {
+  assert.equal(Help.props.modelValue.type, Boolean);
+  assert.equal(Help.props.modelValue.default, false);
+  assert.deepEqual(Help.emits, ["update:modelValue"]);
+  const { host, dialog, open, emitted, user } = fixture(t);
+  assert.equal(dialog.theme, undefined);
+  user.value = { preferences: { dark: true } };
+  await Vue.nextTick();
+  assert.equal(dialog.theme, "dark");
+  user.value.preferences.dark = false;
+  await Vue.nextTick();
+  assert.equal(dialog.theme, undefined);
+  assert.equal(dialog["model-value"], true);
+  assert.ok(Object.hasOwn(dialog, "fullscreen"));
+  assert.ok(!Object.hasOwn(dialog, "persistent"), "Keep native Escape and backdrop dismissal");
+  const heading = host.querySelector("h1"), scroll = host.querySelector('[role="region"]');
+  assert.equal(dialog["aria-labelledby"], heading.id);
+  assert.equal(scroll.tabIndex, 0);
+  assert.equal(scroll.getAttribute("aria-labelledby"), heading.id);
+  dialog["onUpdate:modelValue"](false);
+  host.querySelector('button[aria-label="global.actions.close"]').click();
+  assert.deepEqual(emitted, [false, false]);
+  assert.equal(dialog["model-value"], true, "Only the owning parent changes the controlled state");
+  open.value = false;
+  await Vue.nextTick();
+  assert.equal(dialog["model-value"], false);
 });
 
-test("activator forwards the native event and ref used for keyboard opening and focus return", () => {
-  const f = fixture(false), native = { ref: Vue.ref(null), onClick() {}, "aria-haspopup": "dialog", "aria-expanded": "false" };
-  let received;
-  f.state.$slots.activator = (slot) => { received = slot; return Vue.h("button", slot.props, "Guide"); };
-  const activator = f.render().children.activator({ props: native });
-  assert.equal(received.props, native);
-  const button = nodes(activator).find((node) => name(node) === "button");
-  assert.equal(button.props.ref, native.ref);
-  assert.equal(button.props.onClick, native.onClick);
-  assert.equal(button.props["aria-haspopup"], "dialog");
+test("activator forwards the native event and ref used for keyboard opening and focus return", async (t) => {
+  const { native, host, open, dialog } = fixture(t);
+  open.value = false;
+  await Vue.nextTick();
+  const button = host.querySelector('button[aria-haspopup="dialog"]');
+  assert.ok(button);
+  assert.equal(native.ref.value, button);
+  button.click();
+  await Vue.nextTick();
+  assert.equal(dialog["model-value"], true);
 });
 
 test("modern header alone launches help while native add, preferences and center slot keep their contracts", () => {
@@ -140,91 +196,145 @@ test("modern header alone launches help while native add, preferences and center
   }
 });
 
-test("prerequisites precede four ordered chapters in one uninterrupted reading container", () => {
+const topics = ["create", "photos", "stock", "sorting", "categories", "bulk", "importing", "filters", "status"];
+
+test("each tab presents one localized lesson, its steps, caption and tip", async (t) => {
   for (const language of ["en", "fa"]) {
-    const rendered = nodes(fixture(true, language).render());
-    const chapters = rendered.filter((node) => name(node) === "section" && nodes(node).filter((child) => name(child) === "h2").length === 1);
-    assert.equal(chapters.length, 4);
-    const reading = rendered.find((node) => Array.isArray(node.children) && chapters.every((chapter) => node.children.includes(chapter)));
-    assert.ok(reading, "All chapters are direct siblings in a continuous reading surface");
-    const titles = ["photos.title", "importing.title", "sorting.title", "quick_title"];
-    chapters.forEach((chapter, index) => {
-      const heading = nodes(chapter).find((node) => name(node) === "h2");
-      assert.ok(text(heading).includes(translated(language, `${prefix}.${titles[index]}`)));
-      if (index < 3) {
-        const scene = ["photos", "importing", "sorting"][index];
-        assert.ok(text(chapter).includes(translated(language, `${prefix}.${scene}.body`)));
-        assert.equal(nodes(chapter).filter((node) => name(node) === "figure").length, 1);
+    const { host, emitted } = fixture(t, language);
+    const copy = messages[language].product_panel.workspace.help;
+    const tabs = [...host.querySelectorAll('[role="tab"]')];
+    assert.equal(tabs.length, topics.length);
+    assert.equal(new Set(tabs.map((tab) => tab.id)).size, topics.length);
+    assert.equal(host.querySelector(".b-products-help").dir, language === "fa" ? "rtl" : "ltr");
+    assert.equal(host.querySelector('[role="tablist"]').getAttribute("aria-label"), copy.topics);
+    for (const [index, topic] of topics.entries()) {
+      const tab = tabs[index], lesson = copy[topic];
+      assert.ok(tab.textContent.includes(lesson.label));
+      if (index) {
+        host.querySelector('[role="region"]').scrollTop = 320;
+        tab.click();
+        await Vue.nextTick();
+        assert.equal(host.querySelector('[role="region"]').scrollTop, 0);
       }
-    });
-    const prerequisite = rendered.find((node) => typeof node.type === "string" && text(node).trim() === translated(language, `${prefix}.permission_note`));
-    assert.ok(prerequisite, "The native drag-and-drop prerequisite and permissions guidance remain visible");
-    assert.ok(rendered.indexOf(prerequisite) < rendered.indexOf(reading));
-    assert.ok(!nodes(reading).includes(prerequisite), "Prerequisites introduce the guide before any lesson");
-    const shortcuts = nodes(chapters[3]).filter((node) => name(node) === "li");
-    assert.equal(shortcuts.length, 4);
-    ["select", "context", "move", "arrange"].forEach((key, index) => assert.ok(text(shortcuts[index]).includes(translated(language, `${prefix}.quick_tips.${key}`))));
+      assert.equal(host.querySelectorAll('[role="tabpanel"]').length, 1);
+      const panel = host.querySelector('[role="tabpanel"]');
+      assert.equal(panel.dir, language === "fa" ? "rtl" : "ltr");
+      assert.equal(panel.getAttribute("aria-labelledby"), tab.id);
+      for (const item of tabs) {
+        assert.equal(item.getAttribute("aria-controls"), panel.id);
+        assert.equal(item.getAttribute("aria-selected"), String(item === tab));
+        assert.equal(item.getAttribute("aria-current"), item === tab ? "location" : null);
+        assert.equal(item.tabIndex, item === tab ? 0 : -1);
+      }
+      assert.equal(panel.querySelector("h2").textContent, lesson.title);
+      const caption = panel.querySelector("figcaption");
+      assert.equal(caption.textContent, lesson.caption);
+      assert.equal(caption.closest('[aria-hidden="true"]'), null);
+      if (language === "fa") assert.match(caption.textContent, /[\u0600-\u06ff]/);
+      const steps = panel.querySelectorAll("ol > li");
+      assert.equal(steps.length, 3);
+      steps.forEach((step, i) => {
+        assert.equal(step.querySelector("h3").textContent, lesson[`step${i + 1}`]);
+        assert.equal(step.querySelector("p").textContent, lesson[`body${i + 1}`]);
+      });
+      assert.ok(panel.textContent.includes(lesson.tip));
+      assert.ok(host.textContent.includes(copy.permission_note));
+      assert.equal(panel.querySelectorAll(".b-products-help__stage").length, 1);
+      const stage = panel.querySelector(".b-products-help__stage");
+      for (const label of [lesson.result, lesson.gallery, lesson.after].filter(Boolean)) {
+        assert.ok(stage.textContent.includes(label), `Missing ${topic} result in ${language}`);
+      }
+      checkArtwork(stage);
+    }
+    assert.deepEqual(emitted, []);
   }
 });
 
-test("three localized lessons retain inert fictional artwork and accessible static captions", () => {
-  for (const language of ["en", "fa"]) {
-    const rendered = nodes(fixture(true, language).render());
-    assert.equal(rendered.find((node) => hasClass(node, "b-products-help")).props.dir, language === "fa" ? "rtl" : "ltr");
-    const figures = rendered.filter((node) => name(node) === "figure");
-    assert.equal(figures.length, 3);
-    for (const [index, scene] of ["photos", "importing", "sorting"].entries()) {
-      const children = nodes(figures[index]);
-      const stage = children.find((node) => hasClass(node, "b-products-help__stage"));
-      const caption = children.find((node) => name(node) === "figcaption");
-      assert.equal(stage.props["aria-hidden"], "true");
-      assert.ok(!nodes(stage).includes(caption));
-      const label = children.find((node) => text(node) === translated(language, `${prefix}.illustration`));
-      assert.ok(label && !nodes(stage).includes(label), "The illustration label stays accessible outside decorative art");
-      assert.ok(text(caption).includes(translated(language, `${prefix}.${scene}.caption`)));
-      assert.ok(text(rendered).includes(translated(language, `${prefix}.${scene}.title`)));
-      for (const node of nodes(stage)) {
-        if (typeof node.type === "symbol") continue;
-        assert.equal(typeof node.type, "string", "Artwork must not mount business components");
-        assert.ok(!["form", "button", "input", "select", "textarea", "a", "iframe", "video", "audio", "img"].includes(name(node)));
-        for (const [key, value] of Object.entries(node.props || {})) {
-          assert.ok(!/^on[A-Z]/.test(key), "No artwork event can dispatch a business action");
-          assert.ok(!["href", "to", "tabindex", "contenteditable", "aria-live"].includes(key.toLowerCase()));
-          if (key === "role") assert.notEqual(value, "button");
-        }
-        if (name(node) === "svg") assert.equal(node.props.focusable, "false");
-        if (hasClass(node, "sd-modern-illustration__action")) assert.ok(["span", "div"].includes(name(node)));
-      }
-      if (language === "fa") assert.match(text(caption), /[\u0600-\u06ff]/);
+test("Next and directional keys follow the current tab and keep it reachable on narrow screens", async (t) => {
+  for (const language of ["en", "fa"]) for (const width of [1280, 390]) {
+    const { host, emitted } = fixture(t, language, width);
+    const list = host.querySelector('[role="tablist"]'), tabs = [...list.querySelectorAll('[role="tab"]')];
+    const vertical = width === 1280, rtl = language === "fa";
+    assert.equal(list.getAttribute("aria-orientation"), vertical ? "vertical" : "horizontal");
+    let scrolled;
+    tabs.forEach((tab) => { tab.scrollIntoView = () => { scrolled = tab; }; });
+    const check = async (index) => {
+      await Vue.nextTick();
+      assert.equal(document.activeElement, tabs[index]);
+      assert.equal(list.querySelector('[aria-selected="true"]'), tabs[index]);
+      if (!vertical) assert.equal(scrolled, tabs[index]);
+    };
+    const press = async (key, index) => {
+      const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      document.activeElement.dispatchEvent(event);
+      assert.equal(event.defaultPrevented, index !== undefined);
+      if (index !== undefined) await check(index);
+    };
+    tabs[0].focus();
+    await press(vertical ? "ArrowDown" : rtl ? "ArrowLeft" : "ArrowRight", 1);
+    await press(vertical ? "ArrowUp" : rtl ? "ArrowRight" : "ArrowLeft", 0);
+    await press("End", tabs.length - 1);
+    await press("Home", 0);
+    await press("Escape");
+    await press("Tab");
+    for (let i = 1; i <= tabs.length; i++) {
+      const next = host.querySelector(".b-products-help__next");
+      assert.ok(next.textContent.includes(messages[language].product_panel.workspace.help[topics[i % tabs.length]].label));
+      next.click();
+      await check(i % tabs.length);
     }
-    assert.equal(rendered.filter((node) => name(node) === "v-btn").length, 1, "Only Close is an operational dialog control");
-    assert.equal(rendered.filter((node) => name(node) === "li").length, 4);
-    assert.ok(text(rendered).includes(translated(language, `${prefix}.permission_note`)));
+    assert.deepEqual(emitted, []);
   }
-  assert.deepEqual(Object.keys(helpProps), ["modelValue"], "No shop or live product data enters illustrative samples");
-  for (const dependency of help.syntax.statements.filter(ts.isImportDeclaration)) assert.match(dependency.moduleSpecifier.text, /^(vue|vuetify)(\/|$)/);
+});
+
+function checkArtwork(stage) {
+  assert.equal(stage.getAttribute("aria-hidden"), "true");
+  assert.equal(stage.querySelector("form, button, input, select, textarea, a, iframe, video, audio, img, image, [role=button], [to], [tabindex], [contenteditable], [aria-live]"), null);
+  const icons = stage.querySelectorAll("svg");
+  assert.ok(icons.length);
+  for (const icon of icons) assert.equal(icon.getAttribute("focusable"), "false");
+  for (const action of stage.querySelectorAll(".sd-modern-illustration__action")) {
+    assert.ok(["span", "div"].includes(action.localName));
+  }
+  for (const link of stage.querySelectorAll("[href]")) {
+    assert.equal(link.localName, "use");
+    const id = link.getAttribute("href");
+    assert.match(id, /^#[\w-]+$/);
+    assert.ok([...stage.querySelectorAll("[id]")].some((node) => `#${node.id}` === id), "Only local SVG symbols are allowed");
+  }
+}
+
+test("artwork has no event handlers or business data and all guide keys exist in both languages", () => {
+  assert.deepEqual(Object.keys(Help.props), ["modelValue"]);
+  assert.deepEqual(Object.keys(Scene.props), ["topic"]);
+  for (const node of nodes(scene.descriptor.template.ast)) {
+    for (const prop of node.props || []) {
+      const attribute = prop.name === "bind" ? prop.arg?.content : prop.name;
+      assert.doesNotMatch(attribute, /^(on|html$|model$)/i, "Artwork cannot dispatch business actions");
+    }
+  }
   const keys = (object, parent = "") => Object.entries(object).flatMap(([key, value]) => typeof value === "string" ? [`${parent}${key}`] : keys(value, `${parent}${key}.`));
-  assert.deepEqual(keys(messages.en.product_panel.workspace.help), keys(messages.fa.product_panel.workspace.help));
+  assert.deepEqual(keys(messages.en.product_panel.workspace.help).sort(), keys(messages.fa.product_panel.workspace.help).sort());
   for (const key of keys(messages.en.product_panel.workspace.help)) {
     translated("en", `${prefix}.${key}`);
     translated("fa", `${prefix}.${key}`);
   }
 });
 
-test("the price illustration sorts the same three fictional products instead of filtering one out", () => {
+test("the price illustration sorts the same three fictional products instead of filtering one out", async (t) => {
   for (const language of ["en", "fa"]) {
-    const figure = nodes(fixture(true, language).render()).find((node) => hasClass(node, "b-products-help__figure--sorting"));
-    const groups = ["before", "after"].map((step) => nodes(figure).find((node) => Array.isArray(node.children) &&
-      node.children.some((child) => text(child).trim() === translated(language, `${prefix}.sorting.${step}`))));
-    assert.ok(groups.every(Boolean), "The example keeps labeled before and after states");
-    const prices = groups.map((group, index) => {
-      assert.ok(text(group).includes(translated(language, `${prefix}.sorting.${index ? "after" : "before"}`)));
-      const values = nodes(group).filter((node) => name(node) === "span" && /^\$\d+$/.test(text(node).trim()));
+    const { host } = fixture(t, language);
+    host.querySelectorAll('[role="tab"]')[topics.indexOf("sorting")].click();
+    await Vue.nextTick();
+    const stage = host.querySelector(".b-products-help__stage");
+    const prices = ["before", "after"].map((step) => {
+      const label = translated(language, `${prefix}.sorting.${step}`);
+      const group = [...stage.querySelectorAll("strong")].find((item) => item.textContent.trim() === label).parentElement;
+      const values = [...group.querySelectorAll("bdi")].filter((item) => /^\$\d+$/.test(item.textContent.trim()));
       assert.equal(values.length, 3);
       return values.map((price) => {
-        const direction = nodes(group).filter((node) => node.props?.dir && nodes(node).includes(price)).at(-1)?.props.dir;
-        assert.equal(direction, "ltr");
-        return Number(text(price).trim().slice(1));
+        assert.equal(price.dir, "ltr");
+        return Number(price.textContent.trim().slice(1));
       });
     });
     assert.notDeepEqual(prices[0], prices[0].toSorted((a, b) => a - b));
@@ -237,7 +347,10 @@ test("actual SFC scripts, complete templates and scoped Sass compile without a p
     const script = compileScript(descriptor, { id: "products-help-test" });
     const output = ts.transpileModule(script.content, { reportDiagnostics: true, compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     assert.deepEqual(output.diagnostics, []);
-    const template = compileTemplate({ source: descriptor.template.content, filename: file.pathname, id: "products-help-test", compilerOptions: { bindingMetadata: script.bindings } });
+    const template = compileTemplate({
+      source: descriptor.template.content, filename: file.pathname, id: "products-help-test",
+      compilerOptions: { bindingMetadata: script.bindings }, transformAssetUrls: { includeAbsolute: true },
+    });
     assert.deepEqual(template.errors, []);
     for (const style of descriptor.styles) {
       const css = await compileStyleAsync({ source: style.content, filename: file.pathname, id: "products-help-test", scoped: style.scoped, preprocessLang: style.lang });
@@ -247,7 +360,7 @@ test("actual SFC scripts, complete templates and scoped Sass compile without a p
 });
 
 test("illustrations finish within four seconds and reduced motion retains the complete static story", async () => {
-  const css = await compileStyleAsync({ source: help.descriptor.styles[0].content, filename: help.file.pathname, id: "products-help-motion-test", scoped: true, preprocessLang: "scss" });
+  const css = await compileStyleAsync({ source: scene.descriptor.styles[0].content, filename: scene.file.pathname, id: "products-help-motion-test", scoped: true, preprocessLang: "scss" });
   assert.deepEqual(css.errors, []);
   const durations = [], delays = [], endings = [];
   const seconds = (value) => [...value.matchAll(/([\d.]+)(ms|s)\b/g)].map((match) => Number(match[1]) / (match[2] === "ms" ? 1000 : 1));
@@ -260,6 +373,7 @@ test("illustrations finish within four seconds and reduced motion retains the co
     durations.push(times[0]);
     delays.push(times[1] || 0);
   });
+  css.rawResult.root.walkDecls("animation-duration", (declaration) => durations.push(...seconds(declaration.value)));
   css.rawResult.root.walkDecls("animation-delay", (declaration) => delays.push(...seconds(declaration.value)));
   css.rawResult.root.walkDecls("animation-iteration-count", (declaration) => assert.equal(Number(declaration.value), 1));
   assert.ok(durations.length > 0);

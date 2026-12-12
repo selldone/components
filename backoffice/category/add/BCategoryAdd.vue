@@ -16,7 +16,7 @@
   <v-card
     flat
     class="b-category-add text-start"
-    :class="{ 'b-category-add--sidebar': category && !hideTopBar }"
+    :class="{ 'b-category-add--sidebar': !hideTopBar }"
   >
     <b-category-add-header
       key="header"
@@ -30,12 +30,13 @@
     <div ref="workspace" class="b-category-add__workspace sd-modern-canvas">
       <div
         class="b-category-add__layout"
-        :class="{ 'b-category-add__layout--sidebar': category && !hideTopBar }"
+        :class="{ 'b-category-add__layout--sidebar': !hideTopBar }"
       >
-        <aside v-if="category && !hideTopBar" class="b-category-add__sidebar">
+        <aside :class="{ 'b-category-add__sidebar': !hideTopBar }">
           <nav
             class="sd-modern-section-nav b-category-add__nav"
-            :aria-label="$t('add_category.title_edit')"
+            :class="{ 'b-category-add__nav--inline': hideTopBar }"
+            :aria-label="$t(category ? 'add_category.title_edit' : 'add_category.modern.create_category')"
           >
             <v-btn
               v-for="section in sections"
@@ -46,10 +47,17 @@
               }"
               variant="text"
               :aria-current="tab === section.value ? 'location' : undefined"
+              :aria-label="section.value === 'seo' && hasCustomSeo ? $t('add_category.seo_custom') : undefined"
               @click="tab = section.value"
             >
               <v-icon size="16" aria-hidden="true">{{ section.icon }}</v-icon>
               {{ section.title }}
+              <span
+                v-if="section.value === 'seo' && hasCustomSeo"
+                class="sd-modern-status__dot sd-modern-status__dot--success ms-auto"
+                :title="$t('add_category.seo_custom')"
+                aria-hidden="true"
+              ></span>
             </v-btn>
           </nav>
         </aside>
@@ -332,6 +340,49 @@
             </div>
           </v-card-text>
 
+          <!-- ███████████████████████████ SEO ███████████████████████████ -->
+          <v-card-text
+            v-if="tab === 'seo'"
+            class="b-category-add__body sd-modern-canvas"
+          >
+            <div class="b-category-add__content sd-modern-widget">
+              <v-text-field
+                v-model="seo_title"
+                :label="$t('add_category.seo_title')"
+                :placeholder="automaticSeoTitle"
+                class="sd-modern-underlined-field"
+                variant="underlined"
+                maxlength="255"
+                :counter="255"
+              />
+              <v-textarea
+                v-model="seo_description"
+                :label="$t('add_category.seo_description')"
+                class="sd-modern-underlined-field mt-4"
+                variant="underlined"
+                maxlength="500"
+                :counter="500"
+                rows="3"
+                auto-grow
+              />
+              <section class="b-category-add__preview">
+                <h2>{{ $t("add_category.seo_heading") }}</h2>
+                <p v-if="name" class="sd-modern-subtitle">
+                  <bdi dir="ltr">{{ ShopURLs.MainShopUrl(shop) }}/{{ name }}-category</bdi>
+                </p>
+                <p class="b-category-add__preview-title" dir="auto">
+                  {{ seo_title?.trim() || automaticSeoTitle }}
+                </p>
+                <p class="b-category-add__preview-description" dir="auto">
+                  {{ seo_description?.trim() || description?.trim() || shop.description }}
+                </p>
+              </section>
+              <p v-if="!canConfirm" class="sd-modern-subtitle mt-4">
+                {{ $t("add_category.seo_required") }}
+              </p>
+            </div>
+          </v-card-text>
+
           <!-- ███████████████████████████ Filter ███████████████████████████ -->
 
           <div
@@ -527,7 +578,7 @@
       </div>
     </div>
     <v-card-actions
-      v-if="tab === 'setting'"
+      v-if="isCategoryForm"
       class="sd-modern-form-actions b-category-add__actions"
     >
       <div class="widget-buttons">
@@ -582,6 +633,7 @@ import UWidgetHeader from "../../../ui/widget/header/UWidgetHeader.vue";
 import BCategoryAddHeader from "../../category/add/header/BCategoryAddHeader.vue";
 import BCategoryEngineEditor from "@selldone/components-vue/backoffice/category/engine/BCategoryEngineEditor.vue";
 import { ShopURLs } from "@selldone/core-js/helper";
+import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelper";
 import { ShopCategoryHelper } from "@selldone/core-js/helper/category/ShopCategoryHelper.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
@@ -650,6 +702,8 @@ export default {
     icon: null,
 
     description: "",
+    seo_title: "",
+    seo_description: "",
 
     star: true,
 
@@ -677,7 +731,7 @@ export default {
   }),
   computed: {
     sections() {
-      return [
+      const sections = [
         {
           value: "setting",
           icon: "settings",
@@ -703,15 +757,24 @@ export default {
           subtitle: this.$t("add_category.modern.engine_subtitle"),
         },
         {
+          value: "seo",
+          icon: "search",
+          title: this.$t("add_category.seo_tab"),
+          subtitle: this.$t("add_category.seo_hint"),
+        },
+        {
           value: "critical",
           icon: "warning_amber",
           title: this.$t("global.commons.critical_zone"),
           subtitle: this.$t("add_category.modern.critical_subtitle"),
         },
       ];
+      return this.category && !this.hideTopBar
+        ? sections
+        : sections.filter(({ value }) => value === "setting" || value === "seo");
     },
     currentSection() {
-      if (!this.category)
+      if (!this.category && this.tab === "setting")
         return {
           icon: "create_new_folder",
           title: this.$t("add_category.modern.create_category"),
@@ -724,6 +787,20 @@ export default {
     },
     ShopCategoryHelper() {
       return ShopCategoryHelper;
+    },
+    isCategoryForm() {
+      return this.tab === "setting" || this.tab === "seo";
+    },
+    hasCustomSeo() {
+      return !!(this.seo_title?.trim() || this.seo_description?.trim());
+    },
+    automaticSeoTitle() {
+      const shop = this.shop.title?.trim();
+      const category = this.title?.trim();
+      if (!shop || !category || shop === category) return category || shop || "";
+      return ShopOptionsHelper.GetBoost(this.shop)?.category_title_first === false
+        ? `${shop} | ${category}`
+        : `${category} | ${shop}`;
     },
 
     IS_VENDOR_PANEL() {
@@ -787,7 +864,7 @@ export default {
 
     addCategory() {
       if (
-        this.tab !== "setting" ||
+        !this.isCategoryForm ||
         this.category ||
         !this.canConfirm ||
         this.busy ||
@@ -800,6 +877,8 @@ export default {
       if (this.selected_file) formData.append("photo", this.selected_file);
       if (this.title) formData.append("title", this.title);
       if (this.description) formData.append("description", this.description);
+      if (this.seo_title?.trim()) formData.append("seo_title", this.seo_title.trim());
+      if (this.seo_description?.trim()) formData.append("seo_description", this.seo_description.trim());
       formData.append("star", this.star);
       if (this.parent_id) formData.append("parent_id", this.parent_id);
       if (this.name) formData.append("name", this.name);
@@ -852,7 +931,7 @@ export default {
     },
     editCategory() {
       if (
-        this.tab !== "setting" ||
+        !this.isCategoryForm ||
         !this.category ||
         !this.canConfirm ||
         this.busy ||
@@ -862,6 +941,13 @@ export default {
       this.busy = true;
 
       const old_parent_id = this.category.parent_id;
+      const seo = {};
+      for (const field of ["seo_title", "seo_description"]) {
+        const value = this[field]?.trim() ?? "";
+        if (value !== (this.category[field] ?? "")) {
+          seo[field] = value || null;
+        }
+      }
       axios
         .put(
           this.IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
@@ -874,6 +960,7 @@ export default {
             title: this.title,
             icon: this.icon,
             description: this.description,
+            ...seo,
             star: this.star,
             parent_id: this.parent_id,
             name: this.name,
@@ -1108,6 +1195,8 @@ export default {
       if (this.category) {
         this.title = this.category.title;
         this.description = this.category.description;
+        this.seo_title = this.category.seo_title ?? "";
+        this.seo_description = this.category.seo_description ?? "";
         this.icon = this.category.icon;
         this.star = this.category.star;
         this.parent_id = this.category.parent_id;
@@ -1221,6 +1310,10 @@ export default {
   &__nav {
     gap: 5px;
     padding-block: 3px;
+    &--inline {
+      display: flex;
+      flex-wrap: wrap;
+    }
     .sd-modern-section-nav__item {
       min-height: 42px;
       font-size: 13px;
@@ -1258,6 +1351,39 @@ export default {
   }
   &__details {
     grid-row: span 2;
+  }
+  &__preview {
+    margin-block-start: 22px;
+    padding-block-start: 20px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    overflow-wrap: anywhere;
+    h2 {
+      margin-block-end: 14px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    .sd-modern-subtitle {
+      text-align: start;
+      font-size: 13px;
+    }
+  }
+  &__preview-title,
+  &__preview-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-block-start: 5px;
+  }
+  &__preview-title {
+    -webkit-line-clamp: 2;
+    color: rgb(var(--v-theme-primary));
+    font-size: 19px;
+    line-height: 1.4;
+  }
+  &__preview-description {
+    -webkit-line-clamp: 3;
+    font-size: 14px;
+    line-height: 1.6;
   }
   .sd-modern-widget {
     padding: 22px;

@@ -161,12 +161,15 @@ export default {
     },
 
     transportations() {
-      return this.$shop.transportations;
+      const eligible = this.$product.eligible_shipping_types;
+      return this.$shop.transportations?.filter(
+        (method) => !eligible || eligible.includes(method.type),
+      );
     },
 
     transportations_free_shipping() {
       return this.transportations?.filter(
-        (t) => t.free_shipping && t.type !== ShopTransportations.Pickup.code,
+        (t) => t.free_shipping && !t.sod && t.type !== ShopTransportations.Pickup.code,
       );
     },
     images() {
@@ -182,7 +185,7 @@ export default {
     pickup_transportation_for_vendors_exists() {
       return (
         this.IS_MARKETPLACE &&
-        this.$shop.transportations?.some(
+        this.transportations?.some(
           (transportation) =>
             transportation.type === ShopTransportations.Pickup.code &&
             transportation.marketplace,
