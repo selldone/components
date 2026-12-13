@@ -27,7 +27,7 @@
       <variant-item-view-micro v-if="variant" :product-variant="variant" />
       <small v-if="['volume', 'area'].includes(product.price_input)">
         {{ preferences?.dim_1 }} × {{ preferences?.dim_2 }}<template v-if="product.price_input === 'volume'"> × {{ preferences?.dim_3 }}</template>
-        {{ product.unit || $t('basket_items.items_unit') }}
+        {{ preferences?.dim_unit || product.unit || $t('basket_items.items_unit') }}
       </small>
       <small v-if="hasValuationChoices && valuationSummary.length">{{ valuationSummary.join(' · ') }}</small>
     </template>
@@ -163,7 +163,7 @@
           dense
           dark
           flat
-          :decimal="product?.unit_float && !managedCapacity ? 3 : 0"
+          :decimal="preferences?.dim_unit ? 4 : (product?.unit_float && !managedCapacity ? 3 : 0)"
           has-delete
           variant="solo"
           @change="(count) => spinnerSelectAction(count)"

@@ -95,6 +95,11 @@
       </v-btn>
     </div>
 
+    <b-product-feed-options
+      :key="shop.id"
+      :shop="shop"
+      @change="feedQuery = $event"
+    />
     <div
       v-if="total_products > count_in_page"
       class="sd-modern-notice b-meta-catalog__notice"
@@ -156,9 +161,11 @@
 
 <script lang="ts">
 import { ShopURLs } from "@selldone/core-js/helper";
+import BProductFeedOptions from "../../product/feed/BProductFeedOptions.vue";
 
 export default {
   name: "BMetaCatalog",
+  components: { BProductFeedOptions },
   inject: ["$timeSeriesShopData"],
   props: {
     shop: {
@@ -168,6 +175,7 @@ export default {
   },
   data: () => ({
     count_in_page: 1000,
+    feedQuery: "",
   }),
   computed: {
     facebook_catalog_feed() {
@@ -175,9 +183,11 @@ export default {
     },
 
     feedUrls() {
+      const base = this.facebook_catalog_feed;
+      const options = this.feedQuery;
       return this.total_products > this.count_in_page
-        ? this.pages.map((page) => `${this.facebook_catalog_feed}?page=${page}`)
-        : [this.facebook_catalog_feed];
+        ? this.pages.map((page) => `${base}?page=${page}${options ? "&" + options : ""}`)
+        : [options ? `${base}?${options}` : base];
     },
 
     pages() {

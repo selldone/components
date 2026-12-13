@@ -280,13 +280,11 @@ export default {
         return;
       }
 
-      console.log("select", select);
-
       if (this.isString(select)) {
-        // Raw email input!
-        const obj = { email: select, name: select };
-        this.items.push(obj);
-        this.select = obj;
+        // Blurring a typed email can commit it after the matching suggestion arrives.
+        const match = this.items.find((item) => item.email === select);
+        this.select = match || { email: select, name: select };
+        if (!match) this.items.push(this.select);
       } else {
         this.$emit("update:modelValue", select.email);
         this.$emit("update:user-id", select.id);

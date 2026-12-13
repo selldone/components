@@ -66,6 +66,7 @@
               item.preferences.dim_3
             }}</span>
           </template>
+          {{ item.preferences.dim_unit }}
         </small>
 
         <s-shop-basket-item-tax-info

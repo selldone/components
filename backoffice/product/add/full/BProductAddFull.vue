@@ -1835,7 +1835,7 @@ not need!
             map_id: this.$product.map_id,
 
             // Extra:
-            extra: this.$product.extra,
+            extra: generalEditor?.pricingExtra ?? this.$product.extra,
 
             // Wholesaler:
             limit_min: this.$product.limit_min,
@@ -2003,7 +2003,7 @@ not need!
             map_id: this.$product.map_id,
 
             // Extra:
-            extra: this.$product.extra,
+            extra: this.step === TAB_GENERAL_INFO ? (generalEditor?.pricingExtra ?? this.$product.extra) : this.$product.extra,
 
             // Wholesaler:
             limit_min: this.$product.limit_min,

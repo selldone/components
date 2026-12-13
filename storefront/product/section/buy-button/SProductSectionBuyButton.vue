@@ -202,6 +202,7 @@
         canBuy &&
         has_buy_button &&
         hssStickyButButton &&
+        !($product.extra?.measurement && ['area', 'volume'].includes($product.price_input)) &&
         !(
           (
             $vuetify.display.mdAndDown && corresponding_basket_item

@@ -145,6 +145,47 @@ test("collapsed General digests reflect live unsaved values and sensible empty s
   assert.equal(requests.length, 0);
 });
 
+test("direct links open the requested General section only", async () => {
+  for (const section of ["units", "profiles", "unknown"]) {
+    const { state, component } = fixture();
+    const opened = [];
+    for (const key of ["units", "profiles", "unknown"]) {
+      state.$refs[key + "_settings"] = { open: false, scrollIntoView: () => opened.push(key) };
+    }
+    state.$route.query = { section };
+    component.mounted.call(state);
+    await Promise.resolve();
+    assert.deepEqual(opened, section === "unknown" ? [] : [section]);
+    assert.equal(state.$refs[section + "_settings"].open, section !== "unknown");
+    assert.equal(state.hasUnsavedChanges, false);
+  }
+});
+
+test("metric settings use the General draft without overwriting parcel dimensions", () => {
+  const { state } = fixture({ addOnsInInventory: true, product: {
+    price_input: "area", extra: { width: 40, measurement: { unit: "mm", min_width: 300, max_length: 5000, minimum: 1 } },
+  } });
+  state.markSaved();
+  state.setMeasurementUnit("cm");
+  assert.equal(state.hasUnsavedChanges, true);
+  assert.deepEqual(plain(state.pricingExtra), {
+    width: 40, measurement: { unit: "cm", min_width: 30, max_length: 500, minimum: 1 },
+  });
+  assert.equal(state.billingUnit, "m²");
+  assert.equal(state.$product.extra.measurement.unit, "mm");
+  state.setEditingPriceInput("volume");
+  assert.equal(state.billingUnit, "m³");
+  assert.equal(state.measurement.minimum, undefined);
+  assert.notEqual(state.validMeasurement(30, 50), true);
+  state.setMeasurementUnit("");
+  assert.equal(state.pricingExtra.measurement, null);
+  state.discardChanges();
+  assert.equal(state.measurement.unit, "mm");
+  assert.equal(state.hasUnsavedChanges, false);
+  state.setEditingPriceInput("default");
+  assert.equal(state.measurement, null);
+});
+
 test("the General price draft cannot overwrite an independent Add-ons assignment", () => {
   const { state, component } = fixture({ addOnsInInventory: true });
   state.markSaved();

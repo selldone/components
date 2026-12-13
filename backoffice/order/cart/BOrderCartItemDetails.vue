@@ -47,6 +47,7 @@
           {{ item.preferences.dim_3 }}
         </div>
       </template>
+      <span v-if="item.preferences.dim_unit" class="ms-2">{{ item.preferences.dim_unit }}</span>
     </div>
     <!-- ▃▃▃▃▃▃▃▃▃ 🎗️ Subscription ▃▃▃▃▃▃▃▃▃ -->
     <div

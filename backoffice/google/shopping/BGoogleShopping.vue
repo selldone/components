@@ -77,6 +77,11 @@
     <div class="sd-modern-list-header">
       {{ $t("channel_google.modern.feedLabel") }}
     </div>
+    <b-product-feed-options
+      :key="shop.id"
+      :shop="shop"
+      @change="feedQuery = $event"
+    />
     <div
       v-if="total_products > count_in_page"
       class="sd-modern-notice b-google-shopping__notice"
@@ -140,9 +145,11 @@
 
 <script lang="ts">
 import { ShopURLs } from "@selldone/core-js/helper";
+import BProductFeedOptions from "../../product/feed/BProductFeedOptions.vue";
 
 export default {
   name: "BGoogleShopping",
+  components: { BProductFeedOptions },
   inject: ["$timeSeriesShopData"],
 
   props: {
@@ -153,6 +160,7 @@ export default {
   },
   data: () => ({
     count_in_page: 1000,
+    feedQuery: "",
   }),
   computed: {
     google_products_feed() {
@@ -160,9 +168,11 @@ export default {
     },
 
     feedUrls() {
+      const base = this.google_products_feed;
+      const options = this.feedQuery;
       return this.total_products > this.count_in_page
-        ? this.pages.map((page) => `${this.google_products_feed}?page=${page}`)
-        : [this.google_products_feed];
+        ? this.pages.map((page) => `${base}?page=${page}${options ? "&" + options : ""}`)
+        : [options ? `${base}?${options}` : base];
     },
 
     pages() {

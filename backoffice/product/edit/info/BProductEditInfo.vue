@@ -543,7 +543,9 @@
           </v-list-subheader>
 
           <v-combobox
-            v-model="$product.unit"
+            :model-value="measurement ? billingUnit : $product.unit"
+            :readonly="!!measurement"
+            @update:model-value="(value) => { if (!measurement) $product.unit = value }"
             :counter="16"
             :hint="$t('add_product.edit_info.unit_message')"
             :items="unit_items"
@@ -744,6 +746,37 @@
                 :mode="selectedPriceInputMode.code"
               />
             </div>
+            <section v-if="measurementAxes.length" class="b-product-edit-info__measurement mt-4 text-start">
+              <v-select
+                :model-value="measurement?.unit || ''"
+                :items="[{ title: $t('price_input_type.measurement.raw'), value: '' }, 'mm', 'cm', 'm']"
+                :label="$t('price_input_type.measurement.unit')"
+                :hint="measurement ? $t('price_input_type.measurement.hint', { unit: billingUnit }) : $t('price_input_type.measurement.legacy')"
+                persistent-hint
+                variant="outlined"
+                density="compact"
+                @update:model-value="setMeasurementUnit"
+              />
+              <template v-if="measurement">
+                <div v-for="axis in measurementAxes" :key="axis" class="b-product-edit-info__bounds">
+                  <v-text-field
+                    v-for="bound in ['min', 'max']" :key="bound"
+                    v-model.number="measurementDraft[bound + '_' + axis]"
+                    :label="$t('price_input_type.measurement.' + bound, { axis: $t('global.commons.' + axis) })"
+                    :suffix="measurement.unit"
+                    :rules="[(value) => validMeasurement(value, bound === 'max' ? measurementDraft['min_' + axis] : null)]"
+                    type="number" step="any" min="0" variant="outlined" density="compact" hide-details="auto"
+                  />
+                </div>
+                <v-text-field
+                  v-model.number="measurementDraft.minimum"
+                  :label="$t('price_input_type.measurement.minimum')"
+                  :suffix="billingUnit"
+                  :rules="[(value) => validMeasurement(value)]"
+                  type="number" step="any" min="0" variant="outlined" density="compact" hide-details="auto"
+                />
+              </template>
+            </section>
             <v-btn
               v-if="addOnsInInventory && in_edit_mode"
               type="button"
@@ -763,7 +796,7 @@
           />
 
           <!-- Float unit option -->
-          <template v-if="isPhysical">
+          <template v-if="isPhysical && !measurement">
             <hr v-if="!modern" class="my-5" />
 
             <u-smart-toggle
@@ -1609,9 +1642,31 @@ export default {
       force_show_external: false,
       generalSnapshot: null,
       priceInputDraft: null,
+      measurementDraft: {},
     };
   },
   computed: {
+    measurementAxes() {
+      if (!this.isPhysical || this.hasManagedAddOns) return [];
+      if (this.editingPriceInput === "volume") return ["width", "length", "height"];
+      return this.editingPriceInput === "area" ? ["width", "length"] : [];
+    },
+    billingUnit() {
+      return this.editingPriceInput === "area" ? "m²" : "m³";
+    },
+    measurement() {
+      if (!this.measurementAxes.length || !this.measurementDraft.unit) return null;
+      const settings = { ...this.measurementDraft };
+      if (this.editingPriceInput === "area") {
+        delete settings.min_height;
+        delete settings.max_height;
+      }
+      return settings;
+    },
+    pricingExtra() {
+      const extra = this.$product.extra;
+      return this.measurement || extra?.measurement ? { ...extra, measurement: this.measurement } : extra;
+    },
     generalDraft() {
       const fields = [
         "title",
@@ -1650,7 +1705,10 @@ export default {
         "property_set",
       ];
       if (!this.taxInOwnTab) fields.push("tax_id");
-      return Object.fromEntries(fields.map((key) => [key, key === "price_input" ? this.editingPriceInput : this.$product[key]]));
+      return {
+        ...Object.fromEntries(fields.map((key) => [key, key === "price_input" ? this.editingPriceInput : this.$product[key]])),
+        measurement: this.measurement,
+      };
     },
     hasUnsavedChanges() {
       return (
@@ -1673,7 +1731,7 @@ export default {
               }),
         });
       }
-      if (this.isPhysical && this.$product.unit_float)
+      if (this.isPhysical && (this.measurement || this.$product.unit_float))
         markers.push({
           key: "fractional",
           icon: "exposure",
@@ -1684,7 +1742,7 @@ export default {
     unitsDigest() {
       const product = this.$product;
       const parts = [
-        product.unit ||
+        (this.measurement ? this.billingUnit : product.unit) ||
           this.$t("add_product.edit_info.modern.digest_default_unit"),
       ];
       parts.push(...this.unitSummaryMarkers.map((marker) => marker.title));
@@ -2035,6 +2093,10 @@ export default {
       if (this.generalSnapshot !== null) {
         const snapshot = JSON.parse(this.generalSnapshot);
         snapshot.price_input = priceInput;
+        if (!this.measurementAxes.length) {
+          this.measurementDraft = {};
+          snapshot.measurement = null;
+        }
         this.generalSnapshot = JSON.stringify(snapshot);
       }
     },
@@ -2054,6 +2116,7 @@ export default {
       : this.$route.query.dir;
 
     if (!this.$product.price_input) this.$product.price_input = "default";
+    this.measurementDraft = { ...this.$product.extra?.measurement };
 
     this.valuation = this.$product.valuation;
 
@@ -2073,16 +2136,37 @@ export default {
 
   mounted() {
     this.markSaved();
-    // Deep link (?section=profiles, e.g. the dashboard's "Included in the product" Edit): open Profiles in view.
-    const profiles = this.$refs.profiles_settings;
-    if (this.modern && this.$route?.query?.section === "profiles" && profiles) {
-      profiles.open = true;
-      this.$nextTick(() => profiles.scrollIntoView?.({ block: "start", behavior: "smooth" }));
+    const section = this.$route?.query?.section;
+    if (this.modern && (section === "profiles" || section === "units")) {
+      const panel = this.$refs[section + "_settings"];
+      if (!panel) return;
+      panel.open = true;
+      this.$nextTick(() => panel.scrollIntoView?.({ block: "start", behavior: "smooth" }));
     }
   },
 
   methods: {
+    validMeasurement(value, min = null) {
+      if (value == null || value === "") return true;
+      if (!Number.isFinite(Number(value)) || Number(value) <= 0) return this.$t("price_input_type.measurement.positive");
+      return !min || Number(value) >= Number(min) || this.$t("price_input_type.measurement.range");
+    },
+    setMeasurementUnit(unit) {
+      const scale = { mm: 1000, cm: 100, m: 1 };
+      const old = this.measurementDraft.unit;
+      if (!unit || !old) {
+        this.measurementDraft = unit ? { unit } : {};
+        return;
+      }
+      for (const key of Object.keys(this.measurementDraft)) {
+        if (/^(min|max)_/.test(key) && this.measurementDraft[key]) {
+          this.measurementDraft[key] = Number((this.measurementDraft[key] * scale[unit] / scale[old]).toPrecision(12));
+        }
+      }
+      this.measurementDraft.unit = unit;
+    },
     setEditingPriceInput(priceInput) {
+      if (priceInput !== this.editingPriceInput && this.measurement) delete this.measurementDraft.minimum;
       if (this.addOnsInInventory) {
         this.priceInputDraft = priceInput;
       } else {
@@ -2097,7 +2181,9 @@ export default {
       const snapshot = JSON.parse(this.generalSnapshot);
       // Independent shortcut, valuation and included-item saves must survive Discard.
       this.priceInputDraft = null;
+      this.measurementDraft = { ...snapshot.measurement };
       for (const key of Object.keys(this.generalDraft)) {
+        if (key === "measurement") continue;
         if (key === "price_input" && this.addOnsInInventory) continue;
         if (Object.prototype.hasOwnProperty.call(snapshot, key))
           this.$product[key] = snapshot[key];
@@ -2241,6 +2327,17 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-product-edit-info__measurement,
+.b-product-edit-info__bounds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px 14px;
+}
+
+.b-product-edit-info__bounds {
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+}
+
 .b-product-edit-info--modern {
   display: flex;
   flex-direction: column;

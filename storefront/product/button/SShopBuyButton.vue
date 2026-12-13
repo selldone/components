@@ -106,8 +106,46 @@
       ――――――――――――――――――――――― Buy ▶ Change quantity ―――――――――――――――――――――
       █████████████████████████████████████████████████████████████
       -->
+    <div v-if="measurement && quantity && canBuy" class="s--shop-measurement text-start">
+      <div class="s--shop-measurement__fields">
+        <v-text-field
+          v-for="field in dimensionFields"
+          :key="field.key"
+          v-model.number="sizes[field.key]"
+          :label="$t('global.commons.' + field.axis) + ' (' + measurement.unit + ')'"
+          :min="field.min || 0"
+          :max="field.max"
+          :hint="field.hint"
+          :error-messages="field.error"
+          :disabled="busy"
+          type="number" step="any" inputmode="decimal"
+          variant="outlined" density="compact" persistent-hint hide-details="auto"
+        />
+      </div>
+      <div class="s--shop-measurement__summary text-body-2 mt-2" role="status" aria-live="polite" aria-atomic="true">
+        <div>
+          <div v-if="measuredCount" class="font-weight-bold">
+            {{ $t("buy_button.measured", { count: measuredCount, unit: area_mode ? 'm²' : 'm³' }) }}
+          </div>
+          <div v-else-if="dimensionFields.every((field) => field.valid)">
+            {{ $t("buy_button.size_unavailable") }}
+          </div>
+          <div v-if="measurement.minimum" class="text-caption">
+            {{ $t("buy_button.minimum_size", { count: measurement.minimum, unit: area_mode ? 'm²' : 'm³' }) }}
+          </div>
+        </div>
+        <div v-if="measuredTotal !== null" class="ms-auto text-end">
+          <div class="text-caption">{{ $t("buy_button.estimated_total") }}</div>
+          <u-price :amount="measuredTotal" class="text-h6 font-weight-bold" />
+        </div>
+      </div>
+      <v-btn v-if="find_existed_in_basket" :disabled="!measuredCount || !sizeChanged" :loading="busy"
+        :color="default_color" block rounded class="mt-2" @click.stop="physicalBuyAction()">
+        {{ $t("buy_button.update_size") }}
+      </v-btn>
+    </div>
     <template
-      v-if="
+      v-else-if="
         quantity &&
         find_existed_in_basket &&
         (!busy /*!default_mode && changed to number input!*/ ||
@@ -221,7 +259,7 @@
           ? { href: ShopURLs.GetProductLink(shop, product.id), target: '' }
           : {}
       "
-      :disabled="managedCapacity && quantity < minimumServiceCount"
+      :disabled="(managedCapacity && quantity < minimumServiceCount) || (!!measurement && !measuredCount && !window.ExternalWidget)"
       @click.stop="physicalBuyAction(managedCapacity ? minimumServiceCount : 1)"
     >
       <v-icon v-if="action_icon" class="me-2"> {{ action_icon }}</v-icon>
@@ -248,10 +286,12 @@ import UNumberInput from "../../../ui/number/input/UNumberInput.vue";
 import SShopSubscribeButton from "./SShopSubscribeButton.vue";
 import { SubscriptionMode } from "@selldone/core-js/enums/subscription/SubscriptionMode";
 import { BasketHelper } from "@selldone/core-js/helper/shop/BasketHelper";
+import { ExtraPricingHelper } from "@selldone/core-js/helper/shop/ExtraPricingHelper";
 import { BuyButtonHelper } from "@selldone/core-js/helper/shop/BuyButtonHelper";
 import { debounce, delay } from "lodash-es";
 import SProductExternalButton from "@selldone/components-vue/storefront/product/external/button/SProductExternalButton.vue";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
+import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
 import AuthMixin from "@selldone/components-vue/mixin/auth/AuthMixin.ts";
 import { ShopURLs } from "@selldone/core-js/helper";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
@@ -259,7 +299,7 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 
 export default {
   name: "SShopBuyButton",
-  mixins: [CurrencyMixin, AuthMixin ],
+  mixins: [CurrencyMixin, ProductMixin, AuthMixin],
   components: {
     SProductExternalButton,
     SShopSubscribeButton,
@@ -320,6 +360,7 @@ export default {
     dim_1: 1,
     dim_2: 1,
     dim_3: 1,
+    sizes: {},
 
     lock: false, // Prevent set anything by sending request to the server!
 
@@ -480,6 +521,59 @@ export default {
       return found;
     },
 
+    measurement() {
+      return (this.area_mode || this.volume_mode) && !this.product.valuation_id
+        ? this.product.extra?.measurement : null;
+    },
+    dimensionFields() {
+      if (!this.measurement) return [];
+      const axes = this.volume_mode ? ["width", "length", "height"] : ["width", "length"];
+      return axes.map((axis, index) => {
+        const key = "dim_" + (index + 1);
+        const min = this.measurement["min_" + axis];
+        const max = this.measurement["max_" + axis];
+        const value = Number(this.sizes[key]);
+        const valid = Number.isFinite(value) && value > 0 && (!min || value >= min) && (!max || value <= max);
+        const hint = min && max ? min + "–" + max : min ? "≥ " + min : max ? "≤ " + max : "";
+        const error = !valid && this.sizes[key] != null && this.sizes[key] !== ""
+          ? this.$t("buy_button.invalid_dimension", { range: hint || "> 0", unit: this.measurement.unit }) : "";
+        return { key, axis, min, max, value, valid, hint, error };
+      });
+    },
+    measuredCount() {
+      if (!this.measurement || this.dimensionFields.some((field) => !field.valid)) return null;
+      const scale = { mm: 1000, cm: 100, m: 1 }[this.measurement.unit];
+      const size = this.dimensionFields.reduce((total, field) => total * field.value, 1) / scale ** this.dimensionFields.length;
+      const billed = Math.max(size, this.measurement.minimum || 0, this.product.limit_min || 0);
+      const count = Math.round((billed + Number.EPSILON) * 10000) / 10000;
+      return Number.isFinite(count) && count > 0 && count <= this.quantity &&
+        (!this.product.limit_max || count <= this.product.limit_max) ? count : null;
+    },
+    measuredTotal() {
+      if (!this.measuredCount || !this.shop) return null;
+      if (this.product.product_variants?.length && !this.currentVariant) return null;
+      if (this.product.vendors?.length && !this.vendorProduct) return null;
+      // Price the requested cut, even while the cart still contains the previous size.
+      const tiers = ExtraPricingHelper.GetListOfExtraPricings(this.product, this.currentVariant, this.vendorProduct);
+      const tier = ExtraPricingHelper.FindMatchInList(tiers, this.measuredCount);
+      const pricedVariant = this.currentVariant?.pricing ? this.currentVariant : null;
+      if ((tier || this.vendorProduct || pricedVariant || this.product).price == null) return null;
+      const unitPrice = this.CalcPriceProductCurrentCurrency(
+        this.shop,
+        this.vendorProduct || this.product,
+        this.vendorProduct ? null : this.currentVariant,
+        this.preferences,
+        null,
+        null,
+        tier,
+      );
+      return Number.isFinite(unitPrice) && unitPrice >= 0 ? unitPrice * this.measuredCount : null;
+    },
+    sizeChanged() {
+      const item = this.find_existed_in_basket;
+      return item?.count !== this.measuredCount || item?.preferences?.dim_unit !== this.measurement?.unit ||
+        this.dimensionFields.some((field) => field.value !== Number(item?.preferences?.[field.key]));
+    },
     price_input() {
       return this.product.type === ProductType.PHYSICAL.code &&
         this.product.price_input
@@ -533,6 +627,9 @@ export default {
       //    this.pre_order_count = new_value;
     },
 
+    "product.id"() {
+      this.sizes = {};
+    },
     currentVariant() {
       this.resetToDefault(); // 🞇 Reset to default
       this.pre_order_count = this.selected_order_count;
@@ -562,6 +659,7 @@ export default {
 
     // 🟡 Important: This function call externally!
     physicalBuyAction(count = 1) {
+      if (this.measurement && (!this.measuredCount || this.busy)) return;
       if (this.hasValuationChoices && this.busy) return;
       if (
         !this.USER() &&
@@ -576,7 +674,7 @@ export default {
         return;
       }
 
-      this.selected_order_count = count;
+      this.selected_order_count = this.measuredCount ?? count;
 
       this.buyAddAction();
 
@@ -659,6 +757,7 @@ export default {
 
     // 🟡 Important: This function call externally!
     buyAddAction(quantityToAdd = null) {
+      if (this.measurement && !this.measuredCount) return;
       if (typeof this.AddToBasket !== "function") {
         // safe to use the function
         return;
@@ -671,7 +770,12 @@ export default {
       let preferences = this.preferences;
 
       // Update preferences: (Used in physical order price input types)
-      if (this.area_mode || this.volume_mode) {
+      if (this.measurement) {
+        preferences = { ...preferences, dim_unit: this.measurement.unit };
+        for (const field of this.dimensionFields) preferences[field.key] = field.value;
+        this.selected_order_count = this.measuredCount;
+        quantityToAdd = null;
+      } else if (this.area_mode || this.volume_mode) {
         this.dim_1 = this.dim_1 ? this.dim_1 : 1;
         this.dim_2 = this.dim_2 ? this.dim_2 : 1;
         this.dim_3 = this.dim_3 ? this.dim_3 : 1;
@@ -768,6 +872,10 @@ export default {
 
       // console.log("found", found);
       if (found && found.preferences) {
+        if (this.measurement) {
+          const { dim_1, dim_2, dim_3, dim_unit } = found.preferences;
+          this.sizes = dim_unit === this.measurement.unit ? { dim_1, dim_2, dim_3 } : {};
+        }
         this.dim_1 = found.preferences.dim_1 ? found.preferences.dim_1 : 1;
         this.dim_2 = found.preferences.dim_2 ? found.preferences.dim_2 : 1;
         this.dim_3 = found.preferences.dim_3 ? found.preferences.dim_3 : 1;
@@ -867,6 +975,22 @@ export default {
 /*
 ━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
  */
+
+.s--shop-measurement {
+  margin-block: 12px;
+  &__summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  &__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+    gap: 12px;
+  }
+}
 
 .s--shop-buy-button {
   font-size: 18px !important;
