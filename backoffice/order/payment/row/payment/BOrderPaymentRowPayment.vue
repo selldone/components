@@ -70,7 +70,7 @@
       </section>
     </div>
 
-    <div v-if="canBillCapture" class="sd-modern-notice b-order-bill-payment__capture-notice">
+    <div v-if="canCapture" class="sd-modern-notice b-order-bill-payment__capture-notice">
       <v-icon size="18" aria-hidden="true">info_outline</v-icon>
       <div class="sd-modern-notice__content"><p>{{ $t('process_center.bills.capture_intro') }}</p>
         <v-btn class="sd-modern-button sd-modern-button--primary b-order-payment-row__capture" color="primary" variant="elevated" @click="dialog_capture = true"><v-icon size="17" start aria-hidden="true">done_all</v-icon>{{ $t('process_center.bills.capture_title') }}</v-btn>
@@ -153,31 +153,6 @@
             class="min-width-200 flex-grow-1 m-1"
           ></u-map-countries-single>
         </div>
-
-        <!-- Require Capture -->
-        <div v-if="!readonly && is_require_capture" class="widget-buttons">
-          <v-btn :class="{ 'sd-modern-button sd-modern-button--primary b-order-payment-row__capture': modern }" :color="modern ? 'primary' : '#673AB7'" :variant="modern ? 'elevated' : undefined" size="x-large" @click="dialog_capture = true">
-            <v-icon class="me-1">done_all</v-icon>
-            <div class="d-flex flex-column">
-              <div>
-                Capture Payment
-
-                <u-price
-                  :amount="payment.amount"
-                  :currency="payment.currency"
-                  class="mx-1"
-                ></u-price>
-              </div>
-              <div class="small tnt">The fund is on hold.</div>
-            </div>
-            <v-tooltip
-              v-if="modern"
-              :text="$t('process_center.modern.payment_capture_help')"
-              activator="parent" location="top" open-on-focus :persistent="false"
-              content-class="sd-modern-tooltip text-start"
-            />
-          </v-btn>
-        </div>
       </td>
 
       <td :class="modern ? 'text-start' : 'text-center'">
@@ -258,31 +233,6 @@
         <span v-else-if="payment.cod">{{
           $t("process_center.payment_widget.cod")
         }}</span>
-
-        <!-- Require Capture -->
-        <div v-if="!readonly && is_require_capture" class="widget-buttons">
-          <v-btn :class="{ 'sd-modern-button sd-modern-button--primary b-order-payment-row__capture': modern }" :color="modern ? 'primary' : '#673AB7'" :variant="modern ? 'elevated' : undefined" size="x-large" @click="dialog_capture = true">
-            <v-icon class="me-1">done_all</v-icon>
-            <div class="d-flex flex-column">
-              <div>
-                Capture Payment
-
-                <u-price
-                  :amount="payment.amount"
-                  :currency="payment.currency"
-                  class="mx-1"
-                ></u-price>
-              </div>
-              <div class="small tnt">The fund is on hold.</div>
-            </div>
-            <v-tooltip
-              v-if="modern"
-              :text="$t('process_center.modern.payment_capture_help')"
-              activator="parent" location="top" open-on-focus :persistent="false"
-              content-class="sd-modern-tooltip text-start"
-            />
-          </v-btn>
-        </div>
       </td>
       <td :class="modern ? 'text-start' : 'text-center'">
         <div
@@ -345,6 +295,39 @@
     </template>
   </tr>
 
+  <!-- Keep the capture action out of the narrow card details column. -->
+  <tr
+    v-if="!isModernBills && payment && !readonly && is_require_capture"
+    :class="{ 'flex-row': flexMode }"
+    class="text-start"
+  >
+    <td colspan="4">
+      <div class="b-order-payment-row__authorization">
+        <span>{{ $t('process_center.modern.progress_phase_authorized') }}</span>
+        <u-price :amount="payment.amount" :currency="payment.currency" />
+        <v-btn
+          class="b-order-payment-row__capture ms-auto"
+          :disabled="busy_capture || !canCapture"
+          :class="{ 'sd-modern-button sd-modern-button--primary sd-modern-button--x-large': modern }"
+          :color="modern ? 'primary' : '#673AB7'"
+          :size="modern ? 'x-large' : undefined"
+          :variant="modern ? 'flat' : undefined"
+          :rounded="modern"
+          @click="dialog_capture = true"
+        >
+          <v-icon :size="modern ? undefined : 17" start aria-hidden="true">done_all</v-icon>
+          {{ $t('process_center.bills.capture_title') }}
+          <v-tooltip
+            v-if="modern"
+            :text="$t('process_center.modern.payment_capture_help')"
+            activator="parent" location="top" open-on-focus :persistent="false"
+            content-class="sd-modern-tooltip text-start"
+          />
+        </v-btn>
+      </div>
+    </td>
+  </tr>
+
   <!-- █████████████████████████ Refunds █████████████████████████ -->
   <template v-if="!isModernBills"><tr
     v-for="refund in payment?.refunds"
@@ -389,132 +372,41 @@
     </td>
   </tr></template>
 
-  <!-- █████████████████████████ Dialog > Confirm Cash Payment (For bill only) █████████████████████████ -->
-
-  <v-dialog
-    v-if="!readonly && is_require_capture && (!isModernBills || canBillCapture)"
+  <!-- █████████████████████████ Order payment > Capture █████████████████████████ -->
+  <b-order-payment-capture-sheet
+    v-if="!isModernBills && canCapture"
+    :key="[payment.shop_id, payment.id, gateway.code, payment.currency, payment.amount].join(':')"
     v-model="dialog_capture"
-    :fullscreen="!isModernBills"
-    :max-width="isModernBills ? 520 : undefined"
-    :content-class="isModernBills ? 'b-order-bill-capture-dialog' : undefined"
+    :payment="payment"
+    :bill="sub"
+    :busy="busy_capture"
+    @capture="capturePayment"
+  />
+
+  <!-- █████████████████████████ Dialog > Confirm Cash Payment (For bill only) █████████████████████████ -->
+  <v-dialog
+    v-if="isModernBills && canCapture"
+    v-model="dialog_capture"
+    max-width="520"
+    content-class="b-order-bill-capture-dialog"
     scrollable
     transition="dialog-bottom-transition"
   >
-    <v-card class="text-start" :class="{ 'sd-modern-widget b-order-bill-capture': isModernBills, 'b-order-bill-capture--inverted': isModernBillsDark }">
-      <template v-if="isModernBills">
-        <v-card-title class="b-order-bill-capture__header"><v-icon size="20" class="me-2" aria-hidden="true">price_check</v-icon>{{ $t('process_center.bills.capture_title') }}</v-card-title>
-        <v-card-text class="b-order-bill-capture__body">
-          <p>{{ $t('process_center.bills.capture_intro') }}</p>
-          <div class="b-order-bill-capture__authorized"><span>{{ $t('process_center.bills.authorized_amount') }}</span><u-price :amount="payment.amount" :currency="payment.currency" /></div>
-          <u-price-input v-model="capture_amount" :currency="payment.currency" :disabled="busy_capture" :label="$t('process_center.bills.capture_amount')" :rules="[() => isCaptureAmountValid || $t('process_center.bills.capture_amount_error')]" class="sd-modern-underlined-field b-order-bill-capture__amount" />
-          <div class="sd-modern-notice"><v-icon size="18" aria-hidden="true">info_outline</v-icon><p class="sd-modern-notice__content">{{ $t('process_center.bills.capture_consequences') }}</p></div>
-          <u-smart-verify v-model="accept_action" :true-title="$t('process_center.bills.capture_verify')" :disabled="busy_capture" class="b-order-bill-capture__verify" tabindex="0" role="checkbox" :aria-checked="accept_action" @keydown.space.prevent="!busy_capture && (accept_action = !accept_action)" @keydown.enter.prevent="!busy_capture && (accept_action = !accept_action)" />
-        </v-card-text>
-        <v-card-actions class="b-order-bill-capture__actions">
-          <v-btn class="sd-modern-button" variant="outlined" :disabled="busy_capture" @click="dialog_capture = false"><v-icon size="17" start aria-hidden="true">close</v-icon>{{ $t('global.actions.cancel') }}</v-btn>
-          <v-btn class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" :disabled="!accept_action || !isCaptureAmountValid || busy_capture" :loading="busy_capture" @click="capturePayment"><v-icon size="17" start aria-hidden="true">done_all</v-icon>{{ $t('process_center.bills.capture_title') }}</v-btn>
-        </v-card-actions>
-      </template>
-      <template v-else>
-      <v-card-title>
-        <img
-          :src="getShopImagePath(gateway?.icon)"
-          class="me-2"
-          height="24"
-          alt="Gateway"
-        />
-        Capture the funds | Payment {{ gateway?.name }}
-        {{ payment.unique_id }}
-      </v-card-title>
-
-      <v-card-text>
-        <div class="widget-box mb-5">
-          <u-widget-header icon="price_check" title="Capture Amount">
-          </u-widget-header>
-          <v-list-subheader>
-            Once the payment method is authorized, the Order payment status
-            changes to 'Require Capture.' To seize the authorized funds,
-            initiate a capture request. By default, this action captures the
-            total authorized amount. If you wish to capture less than the
-            initially authorized amount, adjust the 'amount to capture' field
-            below. Performing a partial capture will automatically release any
-            remaining funds. Note that capture can only be executed once.
-          </v-list-subheader>
-
-          <u-price-input
-            v-model="capture_amount"
-            :currency="payment.currency"
-            class="strong-field"
-            label="Amount to capture"
-          ></u-price-input>
-
-          <v-expand-transition>
-            <ul v-if="capture_amount !== payment.amount">
-              <li>
-
-             Authorized amount by customer:   <u-price :amount="payment.amount" :currency="payment.currency"></u-price>
-                <v-chip v-if="percentageChange" :color="percentageChange>0?'green':'red'" class="ms-2" size="small" variant="flat">
-                  {{ percentageChange }}%
-                </v-chip>
-
-              </li>
-              <li v-if="percentageChange>0">
-                Capture more than the authorized amount on a payment has limits.
-              </li>
-              <li>
-                This will replace the 'amount' value in Selldone payment
-                details.
-              </li>
-              <li>
-                This will also update the 'price' value in the order details on
-                Selldone.
-              </li>
-              <li>
-                If the order includes TAX, then both the price and tax will be
-                recalculated based on the new amount, maintaining their original
-                proportion to each other.
-              </li>
-            </ul>
-          </v-expand-transition>
-
-          <u-smart-verify
-            v-model="accept_action"
-            :true-title="`Verify capture ${capture_amount} ${payment.currency}`"
-            class="my-3"
-            true-description="I want to capture the payment and verify the order."
-          ></u-smart-verify>
-        </div>
+    <v-card class="text-start sd-modern-widget b-order-bill-capture" :class="{ 'b-order-bill-capture--inverted': isModernBillsDark }">
+      <v-card-title class="b-order-bill-capture__header"><v-icon size="20" class="me-2" aria-hidden="true">price_check</v-icon>{{ $t('process_center.bills.capture_title') }}</v-card-title>
+      <v-card-text class="b-order-bill-capture__body">
+        <p>{{ $t('process_center.bills.capture_intro') }}</p>
+        <div class="b-order-bill-capture__authorized"><span>{{ $t('process_center.bills.authorized_amount') }}</span><u-price :amount="payment.amount" :currency="payment.currency" /></div>
+        <u-price-input v-model="capture_amount" :currency="payment.currency" :disabled="busy_capture" :label="$t('process_center.bills.capture_amount')" :rules="[() => isCaptureAmountValid || $t('process_center.bills.capture_amount_error')]" class="sd-modern-underlined-field b-order-bill-capture__amount" />
+        <div class="sd-modern-notice"><v-icon size="18" aria-hidden="true">info_outline</v-icon><p class="sd-modern-notice__content">{{ $t('process_center.bills.capture_consequences') }}</p></div>
+        <u-smart-verify v-model="accept_action" :true-title="$t('process_center.bills.capture_verify')" :disabled="busy_capture" class="b-order-bill-capture__verify" tabindex="0" role="checkbox" :aria-checked="accept_action" @keydown.space.prevent="!busy_capture && (accept_action = !accept_action)" @keydown.enter.prevent="!busy_capture && (accept_action = !accept_action)" />
       </v-card-text>
-
-      <v-card-actions>
-        <div class="widget-buttons">
-          <v-btn size="x-large" variant="text" @click="dialog_capture = false">
-            <v-icon start>close</v-icon>
-            {{ $t("global.actions.cancel") }}
-          </v-btn>
-
-          <v-btn
-            :class="{ disabled: !accept_action }"
-            :loading="busy_capture"
-            color="primary"
-            variant="elevated"
-            size="x-large"
-            @click="capturePayment"
-          >
-            <v-icon class="me-1">done_all</v-icon>
-            Capture
-            <u-price
-              :amount="capture_amount"
-              :currency="payment.currency"
-              class="ms-2"
-            ></u-price>
-          </v-btn>
-        </div>
+      <v-card-actions class="b-order-bill-capture__actions">
+        <v-btn class="sd-modern-button" variant="outlined" :disabled="busy_capture" @click="dialog_capture = false"><v-icon size="17" start aria-hidden="true">close</v-icon>{{ $t('global.actions.cancel') }}</v-btn>
+        <v-btn class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" :disabled="!accept_action || !isCaptureAmountValid || busy_capture" :loading="busy_capture" @click="capturePayment()"><v-icon size="17" start aria-hidden="true">done_all</v-icon>{{ $t('process_center.bills.capture_title') }}</v-btn>
       </v-card-actions>
-      </template>
     </v-card>
   </v-dialog>
-
   <b-order-payment-actions-refund-dialog
     v-if="has_refund_action"
     v-model="refund_dialog"
@@ -529,6 +421,7 @@
 </template>
 
 <script lang="ts">
+import BOrderPaymentCaptureSheet from "./BOrderPaymentCaptureSheet.vue";
 import UPaymentCard from "../../../../../ui/payment/card/UPaymentCard.vue";
 import UPaymentBillingDetails from "../../../../../ui/payment/billing-details/UPaymentBillingDetails.vue";
 import UMapCountriesSingle from "../../../../../ui/map/countries/single/UMapCountriesSingle.vue";
@@ -549,6 +442,7 @@ export default {
   mixins: [DateMixin],
 
   components: {
+    BOrderPaymentCaptureSheet,
     BOrderPaymentActionsDeliveryDialog,
     BOrderPaymentActionsRefundDialog,
     USmartMenu,
@@ -612,14 +506,14 @@ export default {
       const amount = Number(this.capture_amount);
       return Number.isFinite(amount) && amount > 0 && amount <= Number(this.payment?.amount);
     },
-    canBillCapture() {
+    canCapture() {
       return !this.readonly && !this.IS_VENDOR_PANEL && this.is_require_capture &&
         Boolean(this.payment?.id && this.payment.shop_id && this.gateway?.code);
     },
     IS_VENDOR_PANEL() {
       /*🟢 Vendor Panel 🟢*/
       return (
-        this.$route.params.vendor_id &&
+        this.$route?.params?.vendor_id &&
         this.$route.matched.some((record) => record.meta.vendor)
       );
     },
@@ -667,23 +561,25 @@ export default {
 
       return out;
     },
-
-    percentageChange() {
-      if (!this.capture_amount || !this.payment.amount) return null;
-      const change =
-          ((this.capture_amount - this.payment.amount) / this.payment.amount) * 100;
-
-      // Format the percentage with a sign
-      const sign = change > 0 ? "+" : ""; // Add "+" for positive values
-      return `${sign}${change.toFixed(2)}`; // Include the sign with the formatted value
-    },
   },
   watch: {
+    "$route.hash": {
+      immediate: true,
+      handler(hash) {
+        // A direct link only opens the main order sheet. Approval stays with the merchant.
+        if (hash === "#capture-payment" && this.modern && !this.modernBills &&
+            !this.sub && this.canCapture && !this.busy_capture) {
+          this.dialog_capture = true;
+        }
+      },
+    },
     payment() {
-      if (!this.isModernBills) return;
       this.dialog_capture = false;
       this.accept_action = false;
-      this.capture_amount = this.payment.amount;
+      this.capture_amount = this.payment?.amount;
+    },
+    canCapture(allowed) {
+      if (!allowed) this.dialog_capture = false;
     },
     dialog_capture(open) {
       if (!this.isModernBills || !open) return;
@@ -695,15 +591,19 @@ export default {
     },
   },
   created() {
-    this.capture_amount = this.payment.amount;
+    this.capture_amount = this.payment?.amount;
   },
 
   methods: {
-    capturePayment() {
+    capturePayment(verifiedAmount?: number) {
       if (this.readonly) return;
-      if (this.isModernBills && (!this.canBillCapture || this.busy_capture || !this.accept_action || !this.isCaptureAmountValid)) return;
-      // A late capture response must update the submitted payment, not a newly selected bill.
-      const capturedPayment = this.isModernBills ? this.payment : null;
+      if (!this.dialog_capture || !this.canCapture || this.busy_capture) return;
+      const bill = this.isModernBills;
+      if (bill && (!this.accept_action || !this.isCaptureAmountValid)) return;
+      // Only orders can request more than the hold, subject to gateway approval.
+      const amount = bill ? this.capture_amount : verifiedAmount;
+      if (!Number.isFinite(amount) || amount <= 0) return;
+      const capturedPayment = this.payment;
       this.busy_capture = true;
 
       axios
@@ -714,7 +614,7 @@ export default {
             this.payment.id,
           ),
           {
-            amount: this.capture_amount,
+            amount,
             list: this.payment.currency,
           },
         )
@@ -722,14 +622,15 @@ export default {
           if (data.error)
             return NotificationService.showErrorAlert(null, data.error_msg);
 
-          Object.assign(capturedPayment || this.payment, data.payment);
-          if (capturedPayment) this.$emit("payment-captured", capturedPayment);
-          else this.$emit("payment-captured");
-          if (!capturedPayment || this.payment === capturedPayment) this.dialog_capture = false;
+          // A late response belongs to the submitted payment, even if the row has changed.
+          Object.assign(capturedPayment, data.payment);
+          if (bill) this.$emit("payment-captured", capturedPayment);
+          else if (this.payment === capturedPayment) this.$emit("payment-captured");
+          if (this.payment === capturedPayment) this.dialog_capture = false;
 
           NotificationService.showSuccessAlert(
             null,
-            "The fund has been captured successfully. We have been update order based on captured amount.",
+            this.$t("process_center.capture_sheet.success"),
           );
         })
         .catch((error) => {
@@ -744,6 +645,13 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-order-payment-row__authorization {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .b-order-payment-row__capture {
   max-inline-size: 100%;
 

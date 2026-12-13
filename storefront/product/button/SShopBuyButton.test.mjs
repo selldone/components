@@ -24,15 +24,22 @@ function load(file, dependencies = {}) {
 }
 load("../../../../core-js/prototypes/ArrayPrototypes.ts");
 const { ExtraPricingHelper } = load("../../../../core-js/helper/shop/ExtraPricingHelper.ts");
+const { NumberHelper } = load("../../../../core-js/helper/number/NumberHelper.ts");
+const { ShopOptionsHelper } = load("../../../../core-js/helper/shop/ShopOptionsHelper.ts");
 const { PriceHelper } = load("../../../../core-js/helper/price/PriceHelper.ts", {
   Currency: { USD: { floats: 2 } },
   DateConverter: { inBetweenDates: () => true, convertToLocalTime: value => value },
 });
 const productMixin = load("../../../mixin/product/ProductMixin.ts", { PriceHelper });
+const loginEvents = [];
+const authMixin = load("../../../mixin/auth/AuthMixin.ts", {
+  EventBus: { $emit: (...event) => loginEvents.push(event) },
+});
 const exports = {};
 vm.runInContext("(function(exports, require) {" + compiled + "})", context)(exports, name =>
   name.includes("/ProductMixin") ? productMixin :
-    { ProductType, ExtraPricingHelper, BusinessModel: { MARKETPLACE: { code: "MARKETPLACE" } }, debounce: fn => fn });
+  name.includes("/AuthMixin") ? authMixin :
+    { ProductType, ExtraPricingHelper, NumberHelper, ShopOptionsHelper, BusinessModel: { MARKETPLACE: { code: "MARKETPLACE" } }, debounce: fn => fn });
 const component = exports.default;
 
 function fixture(mode, measurement, sizes, line = null) {
@@ -89,6 +96,57 @@ test("bounds, blank inputs, insufficient stock and minimum billing work before b
   assert.equal(state.measuredCount, 1);
   state.product.limit_min = 2;
   assert.equal(state.measuredCount, 2);
+});
+
+test("correcting a cut enables the sale without changing the requested size or keeping cleared values", () => {
+  const { state, calls } = fixture("area", {
+    unit: "mm", min_width: 300, max_width: 5000, min_length: 300, max_length: 5000, minimum: 1,
+  }, { dim_1: "20", dim_2: "20" });
+  state.vendorProduct = { id: 8, price: 25, currency: "USD", quantity: 100 };
+  assert.ok(state.dimensionFields.every(field => field.error === "buy_button.min_dimension"));
+  state.physicalBuyAction();
+  state.sizes.dim_1 = "5001";
+  assert.equal(state.dimensionFields[0].error, "buy_button.max_dimension");
+  state.sizes = { dim_1: "۳۰۰", dim_2: "٣٠٠" };
+  assert.equal(state.measuredTotal, 25);
+  state.sizes = { dim_1: "1000", dim_2: "2000" };
+  assert.equal(state.measuredTotal, 50);
+  for (const invalid of ["", null, " ", "2e3", "1000mm", "1,000", "0x400"]) {
+    state.sizes.dim_1 = invalid;
+    state.physicalBuyAction();
+    assert.equal(state.measuredTotal, null);
+  }
+  assert.equal(calls.length, 0);
+  state.sizes.dim_1 = "۱۰۰۰";
+  state.physicalBuyAction();
+  assert.equal(calls[0][3], 2);
+  assert.equal(calls[0][6].dim_1, 1000);
+  assert.equal(calls[0][6].dim_2, 2000);
+});
+
+test("a valid first click requests login only when the shop requires it", () => {
+  const { state, calls } = fixture("area", { unit: "mm", min_width: 300 }, { dim_1: 20, dim_2: 2000 });
+  state.USER = () => null;
+  state.physicalBuyAction();
+  assert.equal(loginEvents.length, 0);
+  state.sizes.dim_1 = 1000;
+  state.physicalBuyAction();
+  assert.deepEqual(loginEvents, [["need-login", true]]);
+  assert.equal(calls.length, 0);
+  state.getShop = () => ({ options: [{ code: "checkout", value: { mode: "on-checkout" } }] });
+  state.physicalBuyAction();
+  assert.equal(calls[0][3], 2);
+  assert.equal(loginEvents.length, 1);
+});
+
+test("volume requires three dimensions and accepts fractional lengths", () => {
+  const { state, calls } = fixture("volume", { unit: "m" }, { dim_1: "۱٫۵", dim_2: "2" });
+  state.physicalBuyAction();
+  assert.equal(calls.length, 0);
+  state.sizes.dim_3 = ".5";
+  state.physicalBuyAction();
+  assert.equal(calls[0][3], 1.5);
+  assert.equal(calls[0][6].dim_3, 0.5);
 });
 
 test("volume, equal-area edits, legacy dimensions and custom prices remain distinct", () => {

@@ -31,12 +31,17 @@
   ―――――――――――――――― Buy ▶ Normal ―――――――――――――
   █████████████████████████████████████████████████████████████
   -->
-  <div v-else class="position-relative px-1" style="min-height: 65px">
+  <div
+    v-else
+    class="position-relative px-1"
+    :class="{ 's--shop-measured-buy': measurement && quantity && canBuy }"
+    style="min-height: 65px"
+  >
     <!-- 🞇 Loading -->
 
     <u-loading-ellipsis
       v-show="
-        busy /*default_mode || changed to number input!*/ &&
+        busy && !measurement &&
         selected_order_count <= 1 /*Show loading for first action!*/
       "
       class="ma-auto"
@@ -107,20 +112,33 @@
       █████████████████████████████████████████████████████████████
       -->
     <div v-if="measurement && quantity && canBuy" class="s--shop-measurement text-start">
-      <div class="s--shop-measurement__fields">
+      <!-- Match the quantity control without clamping a customer's cut while typing. -->
+      <div class="s--shop-measurement__fields" :class="{ '-volume': volume_mode }">
         <v-text-field
           v-for="field in dimensionFields"
           :key="field.key"
-          v-model.number="sizes[field.key]"
+          v-model="sizes[field.key]"
+          class="select-order-count center-input"
+          :bg-color="default_color"
           :label="$t('global.commons.' + field.axis) + ' (' + measurement.unit + ')'"
-          :min="field.min || 0"
-          :max="field.max"
           :hint="field.hint"
           :error-messages="field.error"
+          :aria-invalid="!!field.error"
           :disabled="busy"
-          type="number" step="any" inputmode="decimal"
-          variant="outlined" density="compact" persistent-hint hide-details="auto"
-        />
+          inputmode="decimal"
+          variant="solo"
+          rounded="lg"
+          flat
+          required
+          clearable
+          persistent-hint
+          hide-details="auto"
+        >
+          <template #message="{ message }">
+            <v-icon v-if="field.error" color="error" size="16" class="me-1">error_outline</v-icon>
+            <bdi :dir="field.error ? 'auto' : 'ltr'">{{ message }}</bdi>
+          </template>
+        </v-text-field>
       </div>
       <div class="s--shop-measurement__summary text-body-2 mt-2" role="status" aria-live="polite" aria-atomic="true">
         <div>
@@ -130,17 +148,24 @@
           <div v-else-if="dimensionFields.every((field) => field.valid)">
             {{ $t("buy_button.size_unavailable") }}
           </div>
-          <div v-if="measurement.minimum" class="text-caption">
-            {{ $t("buy_button.minimum_size", { count: measurement.minimum, unit: area_mode ? 'm²' : 'm³' }) }}
+          <div v-else-if="dimensionFields.some((field) => field.error)">
+            {{ $t("buy_button.check_dimensions") }}
+          </div>
+          <div v-else>
+            {{ $t(volume_mode ? "buy_button.enter_volume" : "buy_button.enter_area") }}
+          </div>
+          <div v-if="billingMinimum" class="text-caption">
+            {{ $t("buy_button.minimum_size", { count: billingMinimum, unit: area_mode ? 'm²' : 'm³' }) }}
           </div>
         </div>
-        <div v-if="measuredTotal !== null" class="ms-auto text-end">
+        <div class="ms-auto text-end">
           <div class="text-caption">{{ $t("buy_button.estimated_total") }}</div>
-          <u-price :amount="measuredTotal" class="text-h6 font-weight-bold" />
+          <u-price v-if="measuredTotal !== null" :amount="measuredTotal" class="text-h6 font-weight-bold" />
+          <span v-else class="text-h6">—</span>
         </div>
       </div>
       <v-btn v-if="find_existed_in_basket" :disabled="!measuredCount || !sizeChanged" :loading="busy"
-        :color="default_color" block rounded class="mt-2" @click.stop="physicalBuyAction()">
+        :color="default_color" block rounded class="s--shop-buy-button mt-3 mx-0" @click.stop="physicalBuyAction()">
         {{ $t("buy_button.update_size") }}
       </v-btn>
     </div>
@@ -249,10 +274,11 @@
     <!-- Add to basket Button -->
 
     <v-btn
-      v-if="canBuy && quantity && !busy && !find_existed_in_basket"
+      v-if="canBuy && quantity && (!busy || measurement) && !find_existed_in_basket"
+      :loading="busy"
       :color="default_color"
       class="s--shop-buy-button"
-      min-width="220"
+      :min-width="measurement ? 0 : 220"
       rounded
       v-bind="
         window.ExternalWidget
@@ -287,6 +313,7 @@ import SShopSubscribeButton from "./SShopSubscribeButton.vue";
 import { SubscriptionMode } from "@selldone/core-js/enums/subscription/SubscriptionMode";
 import { BasketHelper } from "@selldone/core-js/helper/shop/BasketHelper";
 import { ExtraPricingHelper } from "@selldone/core-js/helper/shop/ExtraPricingHelper";
+import { NumberHelper } from "@selldone/core-js/helper/number/NumberHelper";
 import { BuyButtonHelper } from "@selldone/core-js/helper/shop/BuyButtonHelper";
 import { debounce, delay } from "lodash-es";
 import SProductExternalButton from "@selldone/components-vue/storefront/product/external/button/SProductExternalButton.vue";
@@ -532,19 +559,28 @@ export default {
         const key = "dim_" + (index + 1);
         const min = this.measurement["min_" + axis];
         const max = this.measurement["max_" + axis];
-        const value = Number(this.sizes[key]);
+        const input = NumberHelper.toEnglishDigits(this.sizes[key] ?? "").trim().replace("٫", ".");
+        const value = /^(?:\d+\.?\d*|\.\d+)$/.test(input) ? Number(input) : NaN;
         const valid = Number.isFinite(value) && value > 0 && (!min || value >= min) && (!max || value <= max);
         const hint = min && max ? min + "–" + max : min ? "≥ " + min : max ? "≤ " + max : "";
-        const error = !valid && this.sizes[key] != null && this.sizes[key] !== ""
-          ? this.$t("buy_button.invalid_dimension", { range: hint || "> 0", unit: this.measurement.unit }) : "";
-        return { key, axis, min, max, value, valid, hint, error };
+        let error = "";
+        if (input && !valid) {
+          const unit = this.measurement.unit;
+          if (min && value < min) error = this.$t("buy_button.min_dimension", { min, unit });
+          else if (max && value > max) error = this.$t("buy_button.max_dimension", { max, unit });
+          else error = this.$t("buy_button.invalid_dimension", { range: hint || "> 0", unit });
+        }
+        return { key, axis, value, valid, hint, error };
       });
+    },
+    billingMinimum() {
+      return Math.max(this.measurement?.minimum || 0, this.product.limit_min || 0);
     },
     measuredCount() {
       if (!this.measurement || this.dimensionFields.some((field) => !field.valid)) return null;
       const scale = { mm: 1000, cm: 100, m: 1 }[this.measurement.unit];
       const size = this.dimensionFields.reduce((total, field) => total * field.value, 1) / scale ** this.dimensionFields.length;
-      const billed = Math.max(size, this.measurement.minimum || 0, this.product.limit_min || 0);
+      const billed = Math.max(size, this.billingMinimum);
       const count = Math.round((billed + Number.EPSILON) * 10000) / 10000;
       return Number.isFinite(count) && count > 0 && count <= this.quantity &&
         (!this.product.limit_max || count <= this.product.limit_max) ? count : null;
@@ -976,8 +1012,14 @@ export default {
 ━━━━━━━━━━━━━━━━━━━━ 🪅 Classes ━━━━━━━━━━━━━━━━━━━━
  */
 
+.s--shop-measured-buy {
+  display: flex;
+  flex-flow: column nowrap;
+}
+
 .s--shop-measurement {
-  margin-block: 12px;
+  margin: 4px;
+  container-type: inline-size;
   &__summary {
     display: flex;
     align-items: center;
@@ -987,8 +1029,34 @@ export default {
   }
   &__fields {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
-    gap: 12px;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+
+    :deep(.v-field--focused) {
+      outline: 2px solid rgb(var(--v-theme-on-surface));
+      outline-offset: 2px;
+    }
+
+    :deep(.v-field--error .v-field-label),
+    :deep(.v-field--error .v-field__clearable > .v-icon) {
+      color: inherit;
+    }
+
+    :deep(.v-input__details) {
+      padding-inline: 4px;
+      text-align: center;
+    }
+    :deep(.v-messages__message) {
+      color: rgb(var(--v-theme-on-surface));
+    }
+
+    @container (width < 380px) {
+      &.-volume { grid-auto-flow: row; }
+    }
+    @container (width < 250px) {
+      grid-auto-flow: row;
+    }
   }
 }
 

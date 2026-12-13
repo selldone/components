@@ -58,7 +58,7 @@
 </template>
 
 <script lang="ts">
-import SShopLogin from "../../storefront/login/SShopLogin.vue";
+import { defineAsyncComponent } from "vue";
 import { throttle } from "lodash-es";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
 import {EventBus} from "@selldone/components-vue/utils/events/EventBus.ts";
@@ -67,13 +67,20 @@ export default {
   name: "SStorefrontNeedLoginDialog",
   mixins: [TemplateMixin],
 
-  components: { SShopLogin },
+  components: {
+    SShopLogin: defineAsyncComponent(() => import("./SShopLogin.vue")),
+  },
   inject: ["$shop"],
   props: {},
 
-  data: () => ({
-    show_dialog: false,
-  }),
+  data() {
+    return {
+      show_dialog: false,
+      onNeedLogin: throttle((show: boolean) => {
+        this.show_dialog = show;
+      }, 800),
+    };
+  },
   computed: {
     busy_user() {
       return this.$store.getters.getBusyUser;
@@ -89,15 +96,12 @@ export default {
     //――――――――――――――――――――――――― Event Bus ―――――――――――――――――――――――――
     //█████████████████████████████████████████████████████████████
 
-    EventBus.$on(
-      "need-login",
-      throttle((show) => {
-        this.show_dialog = show;
-      }, 800),
-    );
+    EventBus.$on("need-login", this.onNeedLogin);
   },
-
-  methods: {},
+  beforeUnmount() {
+    EventBus.$off("need-login", this.onNeedLogin);
+    this.onNeedLogin.cancel();
+  },
 };
 </script>
 

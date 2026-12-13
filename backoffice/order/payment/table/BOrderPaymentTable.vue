@@ -2713,7 +2713,7 @@ export default {
   }
   :deep(> .v-table__wrapper > table > tbody > tr > td:first-child > img),
   :deep(> .v-table__wrapper > table > tbody > tr > td:first-child > div > img) { width: 21px; height: 21px; margin-inline: 0 9px !important; }
-  :deep(.v-btn:not(.sd-modern-icon-button)) { font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-indent: 0; }
+  :deep(.v-btn:not(.sd-modern-icon-button, .sd-modern-button--x-large)) { font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: 0; text-indent: 0; }
   :deep(.v-btn__content) { font: inherit; letter-spacing: 0; }
   :deep(.v-chip) { background: transparent !important; color: inherit; font-family: inherit; font-size: 11px; font-weight: 400; }
   :deep(.v-chip__underlay) { display: none; }
@@ -2776,7 +2776,7 @@ export default {
     :deep(.min-width-200), :deep(.min-width-150) { min-width: 0 !important; }
     :deep(.widget-buttons) { margin: 8px 0; }
     :deep(.widget-toggle) { flex-wrap: wrap; height: auto; }
-    :deep(.v-btn) { min-height: 44px; }
+    :deep(.v-btn:not(.sd-modern-button--x-large)) { min-height: 44px; }
   }
 }
 </style>
