@@ -12,32 +12,212 @@
   - Tread carefully, for you're treading on dreams.
   -->
 
+<!--
+  Reverse funds: move part of a payout back to the vendor's wallet, up to what
+  remains. Modern shows the wallet now → after; without `modern` it keeps the
+  older form used on the order page.
+-->
 <template>
-  <v-card class="text-start" :class="{ 'sd-modern-widget b-vendor-payout-reverse': modern }" flat>
-    <v-card-title :class="{ 'b-vendor-payout-reverse__header': modern }">
-      <template v-if="modern"><h2>{{ $t('global.actions.reverse_fund') }}</h2><v-btn class="sd-modern-icon-button" icon variant="text" :aria-label="$t('global.actions.close')" :disabled="busy" @click="$emit('close')"><v-icon aria-hidden="true">close</v-icon><v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start">{{ $t('global.actions.close') }}</v-tooltip></v-btn></template>
-    </v-card-title>
-    <v-card-text :class="{ 'b-vendor-payout-reverse__body': modern }">
-      <template v-if="modern">
-        <p class="b-vendor-payout-reverse__scope">{{ $t('marketplace_payouts.modern.partialScope') }}</p>
-        <b-vendor-box v-if="vendor" :vendor="vendor" modern />
-        <dl class="b-vendor-payout-reverse__totals">
-          <div><dt class="b-vendor-payout-reverse__summary-label">{{ $t('marketplace_payouts.modern.originalAmount') }}</dt><dd><u-price :amount="payment.amount" :currency="currency" /></dd></div>
-          <div><dt class="b-vendor-payout-reverse__summary-label">{{ $t('marketplace_payouts.modern.totalReversed') }}</dt><dd><u-price :amount="-Number(payment.reversal || 0)" :currency="currency" /></dd></div>
-          <div><dt class="b-vendor-payout-reverse__summary-label">{{ $t('marketplace_payouts.modern.remaining') }}</dt><dd><u-price :amount="remains_amount" :currency="currency" /></dd></div>
-        </dl>
-        <p v-if="payment.deleted_at" class="sd-modern-notice" role="status">{{ $t('marketplace_payouts.modern.deletedHelp') }}</p>
-        <p v-else-if="remains_amount <= 0" class="sd-modern-notice" role="status">{{ $t('marketplace_payouts.modern.noRemaining') }}</p>
-        <div class="b-vendor-payout-reverse__fields">
-          <u-currency-input :model-value="currency" :active-currencies="[currency]" :label="$t('global.commons.currency')" :return-object="false" disabled variant="underlined" class="sd-modern-underlined-field" />
-          <u-price-input v-model="amount" :currency="currency" :disabled="busy || !!payment.deleted_at || remains_amount <= 0" :label="$t('global.commons.amount')" :error-messages="Number(amount) > remains_amount ? $t('marketplace_payouts.modern.remainingValue', { amount: `${remains_amount} ${currency}` }) : undefined" :messages="$t('marketplace_payouts.modern.remainingValue', { amount: `${remains_amount} ${currency}` })" variant="underlined" class="sd-modern-underlined-field" />
+  <v-card v-if="modern" class="b-payout-dialog b-vendor-payout-reverse" flat>
+    <header class="b-payout-dialog__head">
+      <div class="b-payout-dialog__heading">
+        <h2 class="b-payout-dialog__title">{{ t("title") }}</h2>
+        <p class="b-payout-dialog__sub">{{ t("subtitle") }}</p>
+      </div>
+      <v-btn
+        icon
+        variant="text"
+        class="sd-modern-icon-button b-payout-dialog__close"
+        :aria-label="$t('global.actions.close')"
+        :disabled="busy"
+        @click="$emit('close')"
+      >
+        <v-icon aria-hidden="true">close</v-icon>
+        <v-tooltip
+          activator="parent"
+          location="top"
+          open-on-focus
+          content-class="sd-modern-tooltip text-start"
+          >{{ $t("global.actions.close") }}</v-tooltip
+        >
+      </v-btn>
+    </header>
+    <div class="b-payout-dialog__body b-vendor-payout-reverse__body">
+      <div class="b-payout-dialog__bar">
+        <b-vendor-payout-mark kind="vendor" :vendor="vendor" :size="30" />
+        <div class="b-payout-dialog__bar-copy">
+          <b
+            ><span dir="auto">{{ vendor?.name }}</span> ·
+            {{ t("payout_id", { id: payment.id }) }}</b
+          >
+          <small
+            ><b-vendor-payout-mark
+              :kind="payment.option === 'stripe' ? 'stripe' : 'bank'"
+              :size="14"
+            />{{ methodName }} · {{ createdDate }}</small
+          >
         </div>
-        <v-textarea v-model="reason" :disabled="busy || !!payment.deleted_at" :label="$t('marketplace_payouts.modern.reason')" :messages="$t('marketplace_payouts.modern.noteHelp')" :placeholder="$t('marketplace_wallets.payout.note_placeholder')" class="sd-modern-underlined-field" variant="underlined" auto-grow rows="2" persistent-placeholder />
-        <u-smart-suggestion v-if="!payment.deleted_at" :samples="$tm('suggestions.vendor_payment.reverse_fund_reason')" @select="value => reason = value" />
-        <details class="b-vendor-payout-reverse__history"><summary>{{ $t('marketplace_payouts.modern.reversalHistory') }}</summary><b-vendor-payout-history v-if="payment.reversal_detail?.length" :payment="payment" /><p v-else>{{ $t('marketplace_payouts.modern.noReversals') }}</p></details>
-        <details v-if="Object.keys(payment.meta || {}).length" class="b-vendor-payout-reverse__metadata"><summary>{{ $t('global.commons.meta') }}</summary><dl><div v-for="(value, key) in payment.meta" :key="key"><dt class="sd-modern-list-header">{{ getName(key) }}</dt><dd>{{ value }}</dd></div></dl></details>
-      </template>
-      <template v-else>
+        <dl class="b-payout-dialog__totals">
+          <div>
+            <dt class="b-payout-dialog__caption">{{ t("original") }}</dt>
+            <dd>
+              <strong
+                ><bdi>{{ format(payment.amount) }}</bdi></strong
+              >
+            </dd>
+          </div>
+          <div>
+            <dt class="b-payout-dialog__caption">{{ t("reversed") }}</dt>
+            <dd>
+              <strong
+                ><bdi>{{
+                  reversed ? format(-reversed) : format(0)
+                }}</bdi></strong
+              >
+            </dd>
+          </div>
+          <div>
+            <dt class="b-payout-dialog__caption">{{ t("remaining") }}</dt>
+            <dd>
+              <strong class="b-payout-dialog__total--strong"
+                ><bdi>{{ format(remains_amount) }}</bdi></strong
+              >
+            </dd>
+          </div>
+        </dl>
+      </div>
+
+      <p
+        v-if="payment.deleted_at || remains_amount <= 0"
+        class="b-payout-dialog__notice"
+        role="status"
+      >
+        <v-icon size="16" aria-hidden="true">info_outline</v-icon>
+        <span class="b-payout-dialog__notice-body">{{
+          t(payment.deleted_at ? "deleted" : "nothing_left")
+        }}</span>
+      </p>
+
+      <div class="b-vendor-payout-reverse__fields">
+        <div>
+          <span class="b-payout-dialog__label">{{ t("currency") }}</span>
+          <span class="b-vendor-payout-reverse__locked">
+            <b-vendor-payout-mark
+              kind="currency"
+              :currency="currency"
+              :size="20"
+            />
+            <b>{{ currency }}</b>
+            <v-icon size="15" aria-hidden="true">lock</v-icon>
+          </span>
+          <p class="b-payout-dialog__field-hint">{{ t("currency_hint") }}</p>
+        </div>
+        <div>
+          <div class="b-vendor-payout-reverse__amount-row">
+            <u-price-input
+              v-model="amount"
+              :currency="currency"
+              :prefix="symbol"
+              :suffix="currency"
+              :label="t('amount')"
+              :disabled="locked"
+              variant="underlined"
+              class="b-payout-dialog__amount"
+              update-on-input
+              hide-details
+            />
+            <v-btn
+              v-if="!locked && Number(amount) !== remains_amount"
+              class="b-payout-dialog__small-button b-vendor-payout-reverse__all"
+              variant="outlined"
+              @click="amount = remains_amount"
+              >{{ t("all", { amount: format(remains_amount) }) }}</v-btn
+            >
+          </div>
+          <p
+            class="b-payout-dialog__field-hint"
+            :class="{ 'b-payout-dialog__field-hint--amber': tooMuch }"
+            aria-live="polite"
+          >
+            {{ t("amount_hint", { amount: format(remains_amount) }) }}
+          </p>
+        </div>
+      </div>
+
+      <div>
+        <label for="b-payout-reverse-reason" class="b-payout-dialog__label">{{
+          t("reason")
+        }}</label>
+        <v-textarea
+          id="b-payout-reverse-reason"
+          v-model="reason"
+          :disabled="locked"
+          class="b-payout-dialog__note-box b-vendor-payout-reverse__reason"
+          variant="outlined"
+          rows="2"
+          auto-grow
+          hide-details
+          dir="auto"
+        />
+        <p class="b-payout-dialog__seen">
+          <v-icon size="14" aria-hidden="true">visibility</v-icon
+          >{{ t("reason_seen", { vendor: vendor?.name || "" }) }}
+        </p>
+      </div>
+
+      <b-vendor-payout-wallet-effect
+        :vendor="vendor"
+        :currency="currency"
+        :before="walletsLoaded ? walletBalance : null"
+        :after="walletsLoaded ? walletBalance + reverseAmount : null"
+        :wallet-id="wallets[currency]?.id || null"
+        :title="t('wallet_title')"
+        :note="t('wallet_note')"
+      />
+
+      <div
+        v-if="payment.option === 'stripe' && !locked"
+        class="b-payout-dialog__notice"
+      >
+        <v-icon size="16" aria-hidden="true">swap_horiz</v-icon>
+        <span class="b-payout-dialog__notice-body"
+          ><b>{{
+            t("stripe_title", { amount: format(reverseAmount) })
+          }}</b>
+          {{ t("stripe_text", { vendor: vendor?.name || "" }) }}</span
+        >
+      </div>
+    </div>
+
+    <footer class="b-payout-dialog__foot">
+      <p class="b-payout-dialog__hint">
+        <v-icon size="15" aria-hidden="true">info_outline</v-icon
+        ><span>{{ t("footer") }}</span>
+      </p>
+      <v-btn
+        class="sd-modern-button"
+        variant="outlined"
+        :disabled="busy"
+        @click="$emit('close')"
+        >{{ $t("global.actions.cancel") }}</v-btn
+      >
+      <v-btn
+        v-if="!payment.deleted_at"
+        class="sd-modern-button"
+        color="error"
+        variant="flat"
+        prepend-icon="undo"
+        :disabled="!canReverseModern"
+        :loading="busy"
+        @click="reverseTransfer"
+        >{{ t("submit", { amount: format(reverseAmount) }) }}</v-btn
+      >
+    </footer>
+  </v-card>
+
+  <v-card v-else class="text-start" flat>
+    <v-card-title></v-card-title>
+    <v-card-text>
       <div class="widget-box mb-5">
         <u-widget-header icon="move_up" title="Revers transfer">
         </u-widget-header>
@@ -147,24 +327,21 @@
         >
         </u-smart-suggestion>
       </div>
-      </template>
     </v-card-text>
 
-    <v-card-actions :class="{ 'b-vendor-payout-reverse__footer': modern }">
-      <div :class="modern ? 'b-vendor-payout-reverse__actions' : 'widget-buttons'">
-        <v-btn :size="modern ? undefined : 'x-large'" :class="{ 'sd-modern-button': modern }" :disabled="modern && busy" variant="text" @click="$emit('close')">
+    <v-card-actions>
+      <div class="widget-buttons">
+        <v-btn size="x-large" variant="text" @click="$emit('close')">
           <v-icon start>close</v-icon>
           {{ $t("global.actions.close") }}
         </v-btn>
 
         <v-btn
-          v-if="!modern || !payment.deleted_at"
-          :class="{ disabled: !amount || amount > remains_amount, 'sd-modern-button sd-modern-button--danger': modern }"
-          :disabled="modern ? !canReverseModern : undefined"
+          :class="{ disabled: !amount || amount > remains_amount }"
           :loading="busy"
-          :color="modern ? 'error' : 'red'"
-          :size="modern ? undefined : 'x-large'"
-          :variant="modern ? 'elevated' : 'flat'"
+          color="red"
+          size="x-large"
+          variant="flat"
           @click="reverseTransfer"
         >
           <v-icon class="me-1">remove</v-icon>
@@ -187,7 +364,15 @@ import UTextValueBox from "../../../../ui/text/value-box/UTextValueBox.vue";
 import BVendorPayoutHistory from "../../../vendor/payout/history/BVendorPayoutHistory.vue";
 import USmartSuggestion from "../../../../ui/smart/suggestion/USmartSuggestion.vue";
 import BVendorBox from "../../../vendor/box/BVendorBox.vue";
-
+import BVendorPayoutMark from "../wallet/BVendorPayoutMark.vue";
+import BVendorPayoutWalletEffect from "../wallet/BVendorPayoutWalletEffect.vue";
+import {
+  currencySymbol,
+  fetchVendorWallets,
+  money,
+  remainingOf,
+  shortDate,
+} from "../wallet/vendorWallets";
 
 export default {
   name: "BVendorPayoutReverse",
@@ -204,6 +389,8 @@ export default {
 
     UCurrencyInput,
     UPriceInput,
+    BVendorPayoutMark,
+    BVendorPayoutWalletEffect,
   },
   props: {
     modern: { type: Boolean, default: false },
@@ -213,16 +400,28 @@ export default {
 
     payment: { required: true },
   },
+  emits: ["update", "update:account", "close"],
   data: () => ({
     busy: false,
     reverseRequest: null,
 
     amount: 0,
     reason: null,
+
+    wallets: {}, // { USD: { id, balance } }
+    walletsLoaded: false,
+    walletsRequest: 0,
   }),
   computed: {
     canReverseModern() {
-      return !!(this.payment?.id && !this.payment.deleted_at && !this.busy && Number.isFinite(Number(this.amount)) && Number(this.amount) > 0 && Number(this.amount) <= this.remains_amount);
+      return !!(
+        this.payment?.id &&
+        !this.payment.deleted_at &&
+        !this.busy &&
+        Number.isFinite(Number(this.amount)) &&
+        Number(this.amount) > 0 &&
+        Number(this.amount) <= this.remains_amount
+      );
     },
     option() {
       return this.payment.option;
@@ -236,6 +435,35 @@ export default {
     remains_amount() {
       return this.payment.amount - (this.payment.reversal || 0);
     },
+
+    // ▃▃▃▃▃▃▃▃▃▃▃▃▃ Modern ▃▃▃▃▃▃▃▃▃▃▃▃▃
+    locked() {
+      return this.busy || !!this.payment.deleted_at || this.remains_amount <= 0;
+    },
+    reversed() {
+      return Number(this.payment.reversal || 0);
+    },
+    reverseAmount() {
+      const amount = Number(this.amount);
+      return Number.isFinite(amount) && amount > 0 ? amount : 0;
+    },
+    tooMuch() {
+      return this.reverseAmount > remainingOf(this.payment);
+    },
+    walletBalance() {
+      return Number(this.wallets[this.currency]?.balance || 0);
+    },
+    symbol() {
+      return currencySymbol(this.currency, this.$i18n?.locale);
+    },
+    methodName() {
+      return this.t(
+        this.payment.option === "stripe" ? "method_stripe" : "method_bank",
+      );
+    },
+    createdDate() {
+      return shortDate(this.payment.created_at, this.$i18n?.locale);
+    },
   },
 
   watch: {
@@ -245,9 +473,10 @@ export default {
       if (this.modern) {
         this.reverseRequest = null;
         this.busy = false;
+        this.fetchWallets();
       }
     },
-    'shop.id'() {
+    "shop.id"() {
       if (!this.modern) return;
       this.reverseRequest = null;
       this.busy = false;
@@ -256,13 +485,38 @@ export default {
     },
   },
 
-  created() {},
+  created() {
+    if (this.modern) this.fetchWallets();
+  },
 
   beforeUnmount() {
     this.reverseRequest = null;
+    this.walletsRequest++;
   },
 
   methods: {
+    t(key: string, values: Record<string, unknown> = {}) {
+      return this.$t(`marketplace_payouts_list.reverse.${key}`, values);
+    },
+    format(value) {
+      return money(value, this.currency, this.$i18n?.locale);
+    },
+    fetchWallets() {
+      const request = ++this.walletsRequest;
+      this.wallets = {};
+      this.walletsLoaded = false;
+      const vendorId = this.payment?.vendor_id;
+      if (!vendorId) return;
+      fetchVendorWallets(this.shop.id, vendorId)
+        .then((wallets) => {
+          if (request !== this.walletsRequest) return;
+          this.wallets = wallets;
+          this.walletsLoaded = true;
+        })
+        .catch(() => {
+          // The wallet preview shows "…"; reversing does not depend on it.
+        });
+    },
     //――――――――――――――――――――――― Revers transfer ―――――――――――――――――――――――
     reverseTransfer() {
       if (this.modern && !this.canReverseModern) return;
@@ -273,7 +527,13 @@ export default {
       const request = Symbol();
       if (modern) this.reverseRequest = request;
       // A completed request must only affect the dialog that submitted it.
-      const isCurrent = () => !modern || (this.modern && this.reverseRequest === request && this.payment === payment && this.payment.id === paymentId && this.shop.id === shopId);
+      const isCurrent = () =>
+        !modern ||
+        (this.modern &&
+          this.reverseRequest === request &&
+          this.payment === payment &&
+          this.payment.id === paymentId &&
+          this.shop.id === shopId);
       this.busy = true;
 
       return axios
@@ -284,7 +544,9 @@ export default {
           ),
           {
             currency: this.currency,
-            amount: this.modern ? Number(this.amount) : (this.reverse ? -1 : 1) * this.amount,
+            amount: this.modern
+              ? Number(this.amount)
+              : (this.reverse ? -1 : 1) * this.amount,
             reason: this.reason,
           },
         )
@@ -293,6 +555,7 @@ export default {
           if (!data.error) {
             Object.assign(this.payment, data.payment); // Update current payment.
             this.$emit("update", data.payment);
+            if (data.account) this.$emit("update:account", data.account);
             if (!isCurrent()) return;
             this.$emit("close");
           } else {
@@ -314,32 +577,53 @@ export default {
 };
 </script>
 
+<style lang="scss" scoped src="../wallet/payoutDialog.scss"></style>
 <style lang="scss" scoped>
 .b-vendor-payout-reverse {
-  --sd-modern-icon-button-size: 33px;
-  padding: 24px;
-  border: 0;
-  border-radius: 18px !important;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  > .b-vendor-payout-reverse__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding: 0; margin-block-end: 18px; white-space: normal; }
-  &__header h2 { margin: 0; font-size: 21px; font-weight: 500; line-height: 29px; }
-  > .b-vendor-payout-reverse__body { padding: 0 !important; font-size: 13px; line-height: 20px; }
-  &__scope { margin: 0 0 20px; color: var(--sd-modern-muted); font-size: 13px; line-height: 20px; }
-  &__totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin: 22px 0; }
-  &__summary-label { margin: 0; color: var(--sd-modern-muted); font-size: 12px; line-height: 19px; font-weight: 400; }
-  &__totals dd { margin: 6px 0 0; font-size: 14px; line-height: 21px; font-weight: 500; overflow-wrap: anywhere; }
-  &__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-  &__history, &__metadata { margin-block-start: 20px; }
-  &__history summary, &__metadata summary { min-height: 44px; padding-block: 12px; cursor: pointer; }
-  &__history summary:focus-visible, &__metadata summary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
-  &__metadata dl { display: grid; gap: 14px; margin: 8px 0 0; }
-  &__metadata dd { margin: 6px 0 0; overflow-wrap: anywhere; }
-  > .b-vendor-payout-reverse__footer { padding: 22px 0 0; }
-  &__actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; width: 100%; }
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  &__fields {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    align-items: start;
+    gap: 18px;
+  }
+  &__locked {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    border-block-end: 1px dashed rgba(0, 0, 0, 0.38);
+    b {
+      flex: 1;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .v-icon {
+      color: var(--sd-modern-muted);
+    }
+  }
+  &__amount-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 10px;
+  }
+  &__all.v-btn {
+    height: 28px;
+    margin-block-end: 10px;
+  }
+  &__reason :deep(textarea) {
+    min-height: 56px;
+  }
 }
-@media (max-width: 600px) {
-  .b-vendor-payout-reverse { padding: 19px 15px; &__fields, &__totals { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+@media (max-width: 599px) {
+  .b-vendor-payout-reverse__fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
 }
 </style>

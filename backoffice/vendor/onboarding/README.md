@@ -1,19 +1,42 @@
-# Vendor application review
+# Vendor application
 
-`BVendorOnboarding` adds the approved Refined administrator review only when both `modern` and `adminMode` are true. `modern` defaults to false. The existing administrator wizard and vendor submission, upload, attachment-removal and embedded-form flows remain available to legacy callers.
+`BVendorOnboarding` is the vendor application wizard (vendor panel) and the administrator review. With `modern` and
+`adminMode` together it renders `BVendorRequestReview`, the Marketplace › Requests review; every other caller keeps the
+legacy wizard, submission, upload, removal and embedded-form flows.
 
-The modern review keeps all six sections: Company, Person, Merchandise, Payout, Documents and Decision. Submitted company, personal, product and bank fields are read-only values. Missing bank details, documents or other submission fields do not become new acceptance requirements. The two native `USmartVerify` choices start unchecked, remain mutually exclusive and support keyboard activation. Acceptance creates a vendor only when the native backend finds no existing active vendor; rejection does not remove that vendor or revoke its access. The component displays the current server decision timestamp without synthesizing dates or changing backend rules.
+## Required documents
 
-Configured document titles, names, guides and all native types remain available. Multiple Embed and Link entries are retained. Returned attachments remain visible when their old configuration has been removed, with their native file icon, full filename, filename extension, byte-size formatting and optional note. Downloads use the existing authorized shop/request/attachment route with secure new-tab attributes. Link and embedded documents retain their existing configured actions; the review adds no upload or deletion controls and never exposes private storage paths.
+`requirementsOf(marketplace.documents)` in `vendorRequests.ts` lists what an applicant is asked for: every Embed and
+Link requirement (each one is a different form or link), and each upload type once. Earlier code de-duplicated every
+type, so only the first Embed and the first Link appeared. The same list drives the wizard, the review checklist and the
+list's "2 of 3" column. Missing uploads are counted like `App\Storefront\Vendors\VendorRequestStates`: Embed and Link
+store no file, so they never count as missing.
 
-Successful modern decisions merge the returned request into the current model, preserving loaded relations. Existing `update` and `close` events remain; the additional `updated` event carries that merged model once so the owning page can refresh its filtered server list. The pending badge decrements only for an originally pending application. Duplicate submissions and callbacks from an old shop, request, mode or disposed component cannot affect the current review. Failed current-context decisions keep the explicit choice available for retry. Legacy decision event/counter behavior remains unchanged.
+## Modern review
 
-The parent owns the native fullscreen dialog. Feature-scoped geometry uses a square `100dvh` surface, separate fixed header/footer rows and independently scrolling content. Tab content never determines the dialog's height. Header typography is 21px/29px at weight 600, with 22px/24px/18px insets. The body uses a 174px navigation rail, 30px gap and 28px/24px/30px insets; the content column is capped at 760px and white widgets have 26px insets with 17px corners. Section titles are 23px/31px at weight 600, field labels 12px/19px and values 14px/23px. The footer uses 16px/24px insets and 10px action gaps, reserving its read-only-label space on the Decision section to avoid a mobile action-bar jump. Below 851px, navigation wraps above the independently scrolling content; all sections/fields retain 44px touch targets and the value/choice grids stack where needed. Valid section changes reset the content scroll position, while invalid values leave the current section and scroll untouched. Native verification motion is disabled for reduced-motion preferences within this opt-in branch.
+- `BVendorRequestReview.vue`: fullscreen review with a 208px section rail (a section select at 720px and below), a
+  summary box, the Company, Person, Merchandise and Payout details, the documents checklist and the decision step.
+  Props: `shop`, `modelValue`, `readOnly`, `section` (where it opens) and `decision` (`accept`/`reject`, preselected
+  from the row menu; ignored when read only). Emits `update`, `updated(request, createdVendor | null)` and `close`.
+- `BVendorRequestDecision.vue`: the two choices and what each does, from the controller: accepting creates a vendor
+  only when the applicant has none (on, with vendor-panel access, details and bank copied, every attachment copied, no
+  pricing plan, no email, one vendor from the daily limit); rejecting only sets the decision date and never changes an
+  existing vendor. Read only shows the choices disabled with a view-only notice.
+- `BVendorRequestDocsBar.vue`: the small required-files bar. `BVendorRequestAvatar.vue`: the applicant's avatar, or
+  initials on a name-hash color.
+- `vendorRequests.ts`: requirement, progress, checklist, status and date helpers shared with the Requests page.
 
-Run the focused check from the components repository:
+A decision is sent only from the Decision section, with edit access and an explicit choice, as `{ accept: boolean }`.
+The reply is merged into the request (relations kept); a created vendor is attached as `request.vendor`. Only a request
+that was awaiting a decision decrements the waiting badge. Replies for an older request or shop are ignored.
+
+## Checks
+
+From the components repository:
 
 ```powershell
-node --test "backoffice/vendor/onboarding/BVendorOnboarding.test.mjs"
+node --test "backoffice/vendor/onboarding/BVendorOnboarding.test.mjs" "backoffice/vendor/onboarding/BVendorRequestReview.test.mjs"
 ```
 
-All 15 isolated tests pass. They compile the real SFC/template/scoped SCSS, render through Vue and exercise native event handlers and request methods using inert UI/request fixtures. They cover review fields, verification and context guards, server timestamp/model/event behavior, configured document metadata and legacy vendor contracts. They do not open attachments, execute configured document scripts, contact application/provider APIs, start servers or perform live decisions.
+The tests compile the real SFCs, render them with Vue and use inert request fixtures. They never open attachments, run
+configured scripts or send a live decision.

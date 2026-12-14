@@ -1,0 +1,325 @@
+// The frame of the payout dialogs (Add, Details, Reverse, Refund & delete):
+// 20px card, 19px title, a pinned footer with a hint and the actions.
+// Used as a scoped `src` style, so every selector stays inside its dialog.
+.b-payout-dialog {
+  // Teleported out of the page: the modern tokens of `.sd-modern-widget`.
+  --sd-modern-border: rgba(var(--v-theme-on-surface), 0.09);
+  --sd-modern-muted: rgba(var(--v-theme-on-surface), 0.66);
+  --sd-modern-inset: rgba(var(--v-theme-on-surface), 0.025);
+  --b-payout-red: #c2333a;
+  --b-payout-amber: #9a5b00;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  border-radius: 20px !important;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  line-height: 20px;
+  text-align: start;
+
+  &__head {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 22px 22px 0 26px;
+  }
+  &__heading {
+    min-width: 0;
+  }
+  &__title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 27px;
+    letter-spacing: -0.2px;
+  }
+  &__sub {
+    margin: 3px 0 0;
+    color: var(--sd-modern-muted);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  &__close.v-btn {
+    flex: none;
+    --sd-modern-icon-button-size: 36px;
+  }
+  &__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 26px 4px;
+  }
+  &__foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    margin-block-start: 14px;
+    padding: 16px 22px 20px 26px;
+    border-block-start: 1px solid var(--sd-modern-border);
+  }
+  &__hint {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    margin: 0;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  &__spacer {
+    flex: 1 1 auto;
+  }
+  &__danger-text.v-btn {
+    height: 36px;
+    margin-inline-start: -12px;
+    padding-inline: 12px;
+    color: var(--b-payout-red) !important;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  // ― Shared pieces
+  &__caption {
+    color: var(--sd-modern-muted);
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.65px;
+    line-height: 15px;
+    text-transform: uppercase;
+  }
+  &__label {
+    display: block;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  &__field-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 5px 0 0;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+    &--amber {
+      color: var(--b-payout-amber);
+    }
+  }
+  &__section-title {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  &__notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: var(--sd-modern-inset);
+    font-size: 12px;
+    line-height: 18px;
+    > .v-icon {
+      flex: none;
+      margin-block-start: 1px;
+      color: var(--sd-modern-muted);
+    }
+    b {
+      font-weight: 600;
+    }
+  }
+  &__notice-body {
+    flex: 1;
+    min-width: 0;
+  }
+  // A vendor and payout bar with the original / reversed / remaining totals.
+  &__bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #f5f5f5;
+  }
+  &__bar-copy {
+    flex: 1;
+    min-width: 0;
+    b {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 19px;
+    }
+    small {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 17px;
+    }
+  }
+  &__totals {
+    display: grid;
+    grid-auto-flow: column;
+    gap: 18px;
+    > div {
+      min-width: 0;
+    }
+    strong {
+      display: block;
+      margin-block-start: 2px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 22px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .b-payout-dialog__total--strong {
+      font-size: 16px;
+    }
+  }
+  &__note-box :deep(.v-field) {
+    border-radius: 10px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  &__seen {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-block-start: 5px;
+    color: var(--sd-modern-muted);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  &__suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-block-start: 8px;
+    > span {
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 28px;
+    }
+  }
+  &__suggestion {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 8px;
+    background: rgb(var(--v-theme-surface));
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    cursor: pointer;
+    &:hover {
+      background: var(--sd-modern-inset);
+    }
+    &:focus-visible {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 1px;
+    }
+  }
+  &__check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    cursor: pointer;
+    :deep(.v-selection-control) {
+      flex: none;
+      min-height: 0;
+      margin: -9px -6px -9px -10px;
+    }
+  }
+  &__red {
+    color: var(--b-payout-red);
+  }
+  // The big amount fields: 22px, the symbol and code muted around the number.
+  &__amount :deep(.v-field__input) {
+    min-height: 48px;
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  &__amount :deep(.v-text-field__prefix),
+  &__amount :deep(.v-text-field__suffix) {
+    min-height: 48px;
+    color: var(--sd-modern-muted);
+    font-weight: 400;
+    opacity: 1;
+  }
+  &__amount :deep(.v-text-field__prefix) {
+    font-size: 22px;
+  }
+  &__amount :deep(.v-text-field__suffix) {
+    font-size: 13px;
+  }
+  &__amount :deep(.v-field-label) {
+    font-size: 12px;
+  }
+  &__small-button.v-btn {
+    height: 32px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}
+
+@media (max-width: 599px) {
+  .b-payout-dialog {
+    border-radius: 0 !important;
+    &__head {
+      padding: 16px 12px 0 16px;
+    }
+    &__body {
+      padding: 16px 16px 4px;
+    }
+    &__foot {
+      padding: 12px 16px 16px;
+      > .v-btn {
+        flex: 1 1 0;
+        height: 44px;
+      }
+    }
+    &__hint {
+      flex-basis: 100%;
+    }
+    &__totals {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    &__bar {
+      flex-wrap: wrap;
+    }
+  }
+}
+@media (pointer: coarse) {
+  .b-payout-dialog {
+    &__close.v-btn {
+      --sd-modern-icon-button-size: 44px;
+    }
+    &__suggestion {
+      height: 36px;
+    }
+  }
+}

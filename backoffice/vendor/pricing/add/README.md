@@ -1,20 +1,46 @@
 # Marketplace pricing editor
 
-`BVendorPricingAdd` retains the native create/edit/remove endpoints and `add`, `update`, `remove` and `close` events. The opt-in `modern` prop defaults to `false`, keeping legacy callers unchanged. Its owning Marketplace page supplies a fullscreen dialog at every viewport size.
+`BVendorPricingAdd` keeps the native create/edit/remove endpoints. The opt-in `modern` prop defaults to `false`, so legacy callers keep the old form, its 0–1000 clamped commission input and the one-argument `update(pricing)` event. With `modern` it renders `BVendorPricingAddModern` and forwards its events unchanged. The Pricing list page opens the modern editor in a fullscreen dialog.
 
-The Refined form preserves the three native inputs: title, commission (0–1000%) and optional description. `UNumberInput` keeps its default whole-percentage behavior; all title suggestions and their native More menu remain available. Existing plans retain both translation buttons, configured-language editing and the shared premium auto-translation flow; translations save separately from the ordinary plan. The wrapper and shared translation implementation are unchanged.
+## Files
 
-The modern dialog has a quiet gray scrolling body within the shared `sd-modern-content` limiter (up to 1040px). A compact introduction explains reusable plan assignment and commission updates. White Plan details and Pricing rule widgets share two equal columns from 900px upward, stacking below that width; a separate critical disclosure follows for existing plans. The white header and native `VCardActions` footer stay fixed within the square-cornered `100dvh` card. The card overrides Vuetify's percentage flex basis locally so opening critical controls cannot grow the dialog. Close and Save/Add remain visible while the body scrolls. The primary action remains a native submit button associated with the input form through a unique `useId` identifier, preserving Enter submission and native validation. Critical controls remain outside that input form in the scrolling body. Legacy footer behavior is unchanged.
+| File | Owns |
+| --- | --- |
+| `BVendorPricingAdd.vue` | The switch and the legacy form, with the same props and events as before. |
+| `BVendorPricingAddModern.vue` | The modern editor: draft, header, layout, footer status, delete intent and the guarded requests. |
+| `BVendorPricingAddDetails.vue` | Plan details card: title, suggestions, description and translation buttons. |
+| `BVendorPricingAddRule.vue` | Pricing rule card: commission, Try it and the reprice notice. |
+| `BVendorPricingAddFlow.vue` | How this plan prices an offer. |
+| `BVendorPricingAddUsage.vue` | Where it is used, with View assigned products. |
+| `BVendorPricingAddDelete.vue` | The Delete pricing plan disclosure. |
+| `vendorPricingAdd.ts` | Shared validation (`validTitle`, `validCommission`), `pricedAt` rounding and the `PricingCopy` copy mixin. |
 
-The editor focuses on creating and editing a plan. Assigned products are opened from the owning pricing list's row action beside Edit, in a separate fullscreen list dialog. This editor has no products launcher or product lookup.
+The parts are presentational: they take props, emit `update:*` (or `products`/`remove`) and send no request. `BVendorPricingAddModern` holds the shared card, field and phone styles; its scope reaches each part's root card.
 
-Commission is markup on the vendor raw price: `price = raw × (1 + commission / 100)`. The live unitless example labels vendor price 100 and the resulting product price, so 25% yields 125. Separate offer fixed commissions, discounts, currency and quantity tiers are not added as plan settings. Changing an existing commission recalculates linked vendor offers and tiers; title/description edits do not reprice. Backend precision and assignment semantics remain unchanged.
+## Modern editor
 
-Removal lives in a separate critical disclosure outside the routine form. It retains native `USmartVerify`, with keyboard checkbox semantics, and the authenticated removal request. The method requires an assigned current record/shop, an open disclosure, verified intent and no request in progress. Intent resets on collapse, Close, reassignment, shop change and unmount. The warning retains the instruction to reassign linked products; deletion does not delete product records. No automatic cleanup of vendor-default assignments is claimed.
+The layout follows the approved Pricing canvas (New plan, Edit and Invalid boards):
 
-Modern writes validate a trimmed nonempty title of at most 255 characters and a finite percentage from 0 through 1000; duplicate-title validation remains on the server. Request callbacks belong to the submitting record/shop/context. Stale success/errors cannot close a new dialog, emit into a new context or clear its pending request, including synchronous event-listener reentry. Submitted server operations are not canceled. The owning page remounts on every opening and destroys the closed editor after leave.
+- **Header**: a 40px percent mark, "New pricing plan" or "Edit pricing plan" with `title · #id · created date`, and Close.
+- **Plan details**: title (255 characters, counter and inline error), the native title suggestions (new plans only; seven shown, the rest under More), the optional description, and the existing translation buttons for saved plans. A translation button shows how many languages hold that field.
+- **Pricing rule**: the commission as a left-aligned value with `%` beside it. It is not clamped: an out-of-range value shows the inline error, and Try it and the flow show `—`. Try it reprices any vendor price with the backend rounding (`ROUND(raw × factor, 2)`), shows the old price struck through while the commission changes, and what the merchant earns.
+- **Reprice notice**: when an edit changes the commission of a plan with offers or tiers, "Saving reprices N offers and M quantity tiers" with the before/after example for 100.
+- **How this plan prices an offer**: vendor price → plan commission (the merchant's tile) → product price → the product's own fixed commission and discount.
+- **Where it is used**: for a saved plan, its offers, tiers and vendor defaults from the list's `offers_count`, `tiers_count` and `vendors_count`, with **View assigned products** (emits `products(pricing)`, sends nothing); for a new plan, the two places a plan is picked.
+- **Delete pricing plan**: a separate critical disclosure outside the form with what changes, `USmartVerify` (keyboard checkbox semantics) and the authenticated delete. Offers keep today's prices; nothing else is removed. There is no move step.
+- **Footer**: the status ("Unsaved: commission 20% → 18%", "Unsaved changes" or "Fix the highlighted fields to save."), Close and Save changes/Add plan. The submit button belongs to the form through a `useId` form id. Save stays off for an unchanged plan.
 
-Scoped geometry uses 24px header/footer and widget insets, a 30px/24px/34px canvas inset, 24px desktop widget gaps and 16px widget corners. The title is 21px/29px medium; body and input text use the shared 14px token, with readable 13px/21px guidance. Suggestions and existing translation operations stay with the title and optional description. Footer actions retain 10px gaps and 13px/22px text. Narrow layouts use 16px horizontal insets, 16px widget gaps, 16px/24px input text and at least 44px action targets. Shared native field, suggestion, operational-button, tooltip and danger primitives preserve application font, keyboard, RTL and touch behavior. No global styles change.
+Copy lives in the `marketplace_pricings_list` namespace. Validation text uses on-surface colour with a warning icon, as the product UI guide requires.
+
+## Events
+
+`add(pricing)`, `update(pricing, { offers, tiers })` (what the save repriced, from `updated_products_count` and `updated_extra_pricings_count`), `remove(id)`, `products(pricing)` and `close`.
+
+## Request safety
+
+Writes require a trimmed title of 1–255 characters, a finite commission from 0 to 1000 and, for edits, a valid record of the current shop. Callbacks belong to the submitting record, shop and context: a stale success or error cannot close a newer dialog, emit into it or release its pending request, including synchronous listener reentry. Removal intent resets on collapse, Close, reassignment, shop change and unmount.
+
+## Test
 
 Run from the application repository root:
 
@@ -22,4 +48,4 @@ Run from the application repository root:
 node --test '@selldone/components-vue/backoffice/vendor/pricing/add/BVendorPricingAdd.test.mjs'
 ```
 
-All 14 tests pass. The test compiles the actual Vue script/template/scoped Sass, renders native control leaves in isolation and exercises form grouping, native fields, retained plan guidance without an editor products launcher, payloads, events, validation, critical guards, retries and deferred responses across context changes. All requests are inert doubles. No Laravel bootstrap, database, provider, live mutation or production build runs.
+All 23 tests pass. They compile every file's real script, template and scoped Sass, render the real parts with native leaves stubbed, and cover the switch and its event forwarding, the legacy form, each part (Details, Rule, Flow, Usage, Delete), Try it rounding, reprice text, footer status, payloads, events, validation, critical guards, retries and stale responses. All requests are inert doubles; no Laravel, database or live data is touched.

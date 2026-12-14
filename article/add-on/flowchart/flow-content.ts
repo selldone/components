@@ -27,12 +27,20 @@ export interface ApiDocFlowNode {
   outcome: ApiDocFlowOutcome | null;
   /** Shape of the tile; absent means "step". */
   kind?: ApiDocFlowNodeKind;
+  /** Runtime only, card variant: a step the reader takes, drawn with a primary border. Never stored. */
+  action?: boolean;
+  /** Runtime only, card variant: zero-based grid place on wide stages; column alone moves a tile, both pin it. Never stored. */
+  column?: number;
+  row?: number;
 }
 
 export interface ApiDocFlowEdge {
   from: string;
   to: string;
   label: string;
+  /** Runtime only, card variant: a dashed exception path and a toned wire. Never stored. */
+  dashed?: boolean;
+  tone?: ApiDocFlowTone;
 }
 
 export interface ApiDocFlowBlock {
@@ -52,6 +60,43 @@ export interface ApiDocFlowCell {
   column: number;
   row: number;
   span: number;
+  /** Narrow card stack: a side branch indented under the step before it. */
+  indent?: boolean;
+}
+
+/**
+ * Card variant route of one edge, chosen from the grid cells (see cardRouting):
+ * side: to a later column through a vertical bus before the target (or after the source);
+ * back: one straight arrow to the neighbour in the previous column on a shared row;
+ * down: straight down (or back up) its column; bypass: around tiles through a lane after the column;
+ * drop / rise: through the row gap next to the target, to an earlier column below / above;
+ * over / under: a return edge around the top / bottom of the diagram;
+ * gutter: narrow stack, down the lane at the inline start past indented branches.
+ */
+export interface ApiDocFlowCardRoute {
+  kind:
+    | "side"
+    | "back"
+    | "down"
+    | "bypass"
+    | "drop"
+    | "rise"
+    | "over"
+    | "under"
+    | "gutter";
+  /** Lane within its channel and the channel's lane count; edges that join or split share a lane. */
+  lane: number;
+  lanes: number;
+  /** side: the bus sits in the gap before the target or after the source. */
+  via?: "before" | "after";
+  /** side: crosses at least one column, so its run is checked against that column's tiles. */
+  long?: boolean;
+  /** A labelled bus sits near one end so its label fits on the longer run. */
+  near?: "source" | "target";
+  /** drop / rise / over: leaves from the source's side because its column is taken. */
+  exit?: boolean;
+  /** The label's place in the stack above its target. */
+  stack?: number;
 }
 
 export interface ApiDocFlowLayout {
@@ -70,6 +115,12 @@ export interface ApiDocFlowLayout {
   edgeStacks?: number[];
   lanes?: number;
   stacked?: number;
+  /** Card variant: per-edge routes and gap sizes in px, index g before column/row g (0 and the last are the outer padding). */
+  card?: {
+    routes: ApiDocFlowCardRoute[];
+    columnGaps: number[];
+    rowGaps: number[];
+  };
 }
 
 export interface ApiDocFlowBox {
@@ -91,6 +142,14 @@ export interface ApiDocFlowConnector {
   align?: "end";
   /** The lower of two opposite links between the same neighbours carries its label under the line. */
   below?: boolean;
+  /** Card variant: where the label sits, beside or over a straight segment, and how wide it may wrap, in stage pixels. */
+  note?: {
+    x: number;
+    y: number;
+    align: "left" | "center" | "right";
+    place: "above" | "below" | "middle";
+    room: number;
+  };
 }
 
 const TONES: ApiDocFlowTone[] = ["success", "error", "warning", "neutral"];
@@ -463,18 +522,474 @@ export function laneGutter(layout: ApiDocFlowLayout): number {
   return layout.lanes ? LANE_INSET + layout.lanes * LANE_WIDTH : 0;
 }
 
+/** Card variant: narrowest tile, default gaps, the stage width below which it stacks, the branch indent. */
+export const CARD_TILE_MIN = 150;
+export const CARD_INDENT = 32;
+const CARD_GAP = 44;
+const CARD_ROW_GAP = 18;
+const CARD_STACK_GAP = 16;
+const CARD_NARROW_STAGE = 660;
+const CARD_LANE = 10;
+
+/** A runtime grid place, when the node gives a whole non-negative number. */
+const pinned = (value: unknown): number | undefined =>
+  Number.isInteger(value) && (value as number) >= 0
+    ? (value as number)
+    : undefined;
+
+/**
+ * Card depth columns: each tile sits level with the tiles that feed it. A tile fed from several single rows spans
+ * them, so its inputs join on one bus, unless the next tile in the column needs that room; with a wider input it
+ * lines up with that one, so the main path stays straight. Cycles keep their forward
+ * depth and the return edge runs around the diagram. Runtime `column` moves a tile; `column` and `row` pin it.
+ */
+function cardColumns(block: ApiDocFlowBlock): ApiDocFlowLayout {
+  const forward = forwardEdges(block);
+  const depth = forwardDepths(block);
+  const cells = new Map<string, ApiDocFlowCell>();
+  const taken = new Set<string>();
+  const put = (id: string, column: number, row: number, span: number) => {
+    cells.set(id, { id, column, row, span });
+    for (let r = row; r < row + span; r++) taken.add(`${column}:${r}`);
+  };
+  for (const node of block.nodes) {
+    const column = pinned(node.column);
+    const row = pinned(node.row);
+    if (column !== undefined && row !== undefined) put(node.id, column, row, 1);
+  }
+  const columnOf = (node: ApiDocFlowNode) =>
+    pinned(node.column) ?? depth.get(node.id) ?? 0;
+  const last = Math.max(...block.nodes.map(columnOf));
+  for (let column = 0; column <= last; column++) {
+    const members = block.nodes
+      .filter((node) => !cells.has(node.id) && columnOf(node) === column)
+      .map((node) => {
+        const feeds = block.edges
+          .filter((edge, index) => forward[index] && edge.to === node.id)
+          .map((edge) => cells.get(edge.from))
+          .filter(
+            (cell): cell is ApiDocFlowCell => !!cell && cell.column < column,
+          );
+        // Single-row inputs are joined across their rows; otherwise the tile lines up with its widest input.
+        const widest = feeds.reduce(
+          (best, cell) => (cell.span > best.span ? cell : best),
+          feeds[0],
+        );
+        return {
+          id: node.id,
+          want: !feeds.length
+            ? null
+            : feeds.every((cell) => cell.span === 1)
+              ? [
+                  Math.min(...feeds.map((cell) => cell.row)),
+                  Math.max(...feeds.map((cell) => cell.row + 1)),
+                ]
+              : [widest.row, widest.row + widest.span],
+        };
+      });
+    // Stable: tiles without placed inputs keep their authored order after the others.
+    const centre = (member: (typeof members)[number]) =>
+      member.want ? member.want[0] + member.want[1] : Infinity;
+    members.sort((a, b) => centre(a) - centre(b) || 0);
+    let cursor = 0;
+    members.forEach((member, index) => {
+      let row = Math.max(member.want?.[0] ?? cursor, cursor);
+      while (taken.has(`${column}:${row}`)) row++;
+      const next = members[index + 1]?.want?.[0] ?? Infinity;
+      let end = Math.max(row + 1, Math.min(member.want?.[1] ?? 0, next));
+      for (let r = row + 1; r < end; r++)
+        if (taken.has(`${column}:${r}`)) end = r;
+      put(member.id, column, row, end - row);
+      cursor = end;
+    });
+  }
+  const placed = block.nodes.map((node) => cells.get(node.id)!);
+  return {
+    kind: "layered",
+    columns: Math.max(...placed.map((cell) => cell.column)) + 1,
+    rows: Math.max(...placed.map((cell) => cell.row + cell.span)),
+    cells: placed,
+  };
+}
+
+/**
+ * Card stack for narrow stages: the tree order, so each side branch follows the step that decides it and is
+ * indented under it, while the main path continues down the lane at the inline start. Pinned flows keep the
+ * order they were drawn in (see pinnedStack).
+ */
+function cardStack(block: ApiDocFlowBlock): ApiDocFlowLayout {
+  if (block.nodes.some((node) => pinned(node.column) !== undefined))
+    return pinnedStack(block);
+  const order = [...tree(block).cells].sort(
+    (a, b) => a.row - b.row || a.column - b.column,
+  );
+  return {
+    kind: "tree",
+    columns: 1,
+    rows: order.length,
+    cells: order.map((cell, row) => ({
+      id: cell.id,
+      column: 0,
+      row,
+      span: 1,
+      ...(cell.column ? { indent: true } : {}),
+    })),
+  };
+}
+
+/**
+ * Narrow stack of a pinned flow, read lane by lane: each step follows its predecessors and the stack runs down
+ * one lane until it ends or reaches a step still waiting for another lane, then starts the next. So the sources
+ * of one step come right before it as a list. Siblings go by pinned row, then column, then as authored. Only a
+ * real side branch, a final step leaving a fork, is indented; it comes right after the fork.
+ */
+function pinnedStack(block: ApiDocFlowBlock): ApiDocFlowLayout {
+  const isForward = forwardEdges(block);
+  const forward = block.edges.filter((_, index) => isForward[index]);
+  const children = (id: string) =>
+    forward.filter((edge) => edge.from === id).map((edge) => edge.to);
+  const parents = (id: string) =>
+    forward.filter((edge) => edge.to === id).map((edge) => edge.from);
+  const branch = new Set(
+    block.nodes
+      .filter((node) => {
+        const [parent, ...more] = parents(node.id);
+        return (
+          !children(node.id).length &&
+          parent !== undefined &&
+          !more.length &&
+          children(parent).length > 1
+        );
+      })
+      .map((node) => node.id),
+  );
+  const authored = new Map(block.nodes.map((node, index) => [node.id, index]));
+  const byId = new Map(block.nodes.map((node) => [node.id, node]));
+  const key = (id: string) => {
+    const node = byId.get(id)!;
+    return [
+      branch.has(id) ? 0 : 1,
+      pinned(node.row) ?? Infinity,
+      pinned(node.column) ?? Infinity,
+      authored.get(id)!,
+    ];
+  };
+  const sorted = (ids: string[]) =>
+    [...new Set(ids)].sort((a, b) => {
+      const [x, y] = [key(a), key(b)];
+      const k = x.findIndex((value, i) => value !== y[i]);
+      return k < 0 ? 0 : x[k] - y[k];
+    });
+  const order: string[] = [];
+  const walk = (id: string) => {
+    if (order.includes(id) || parents(id).some((p) => !order.includes(p)))
+      return;
+    order.push(id);
+    sorted(children(id)).forEach(walk);
+  };
+  sorted(
+    block.nodes
+      .filter((node) => !parents(node.id).length)
+      .map((node) => node.id),
+  ).forEach(walk);
+  // Safety net; the forward edges form a DAG, so every step is reached above.
+  for (const node of block.nodes)
+    if (!order.includes(node.id)) order.push(node.id);
+  return {
+    kind: "tree",
+    columns: 1,
+    rows: order.length,
+    cells: order.map((id, row) => ({
+      id,
+      column: 0,
+      row,
+      span: 1,
+      ...(branch.has(id) ? { indent: true } : {}),
+    })),
+  };
+}
+
+/** Room a card label needs on a straight run: ~6.2px per 11px character, wrapping at 120px. */
+const noteRoom = (label: string) =>
+  Math.min(120, Math.ceil(Array.from(label).length * 6.2) + 8) + 36;
+
+/**
+ * Picks every edge's card route from the grid cells and sizes the gaps it needs: a column gap wide enough for
+ * its label, a taller row gap for a channel or a label beside a drop, outer padding for lanes and return edges.
+ * Edges that join one target or leave one source through the same gap share a lane; others whose spans
+ * overlap get their own, so their vertical runs never merge by accident.
+ */
+function cardRouting(
+  block: ApiDocFlowBlock,
+  layout: ApiDocFlowLayout,
+  narrow: boolean,
+): ApiDocFlowLayout {
+  const cell = new Map(layout.cells.map((item) => [item.id, item]));
+  const columnGaps = Array.from({ length: layout.columns + 1 }, (_, g) =>
+    g && g < layout.columns ? CARD_GAP : 0,
+  );
+  const rowGaps = Array.from({ length: layout.rows + 1 }, (_, r) =>
+    r && r < layout.rows ? (narrow ? CARD_STACK_GAP : CARD_ROW_GAP) : 0,
+  );
+  const grow = (gaps: number[], index: number, size: number) =>
+    (gaps[index] = Math.max(gaps[index], size));
+  const middle = (item: ApiDocFlowCell) => item.row + item.span / 2;
+  const taken = (column: number, from: number, to: number) =>
+    layout.cells.some(
+      (item) =>
+        item.column === column && item.row < to && item.row + item.span > from,
+    );
+  const segments: {
+    index: number;
+    channel: string;
+    key: string;
+    a: number;
+    b: number;
+  }[] = [];
+  const stacks = new Map<string, number>();
+  const outside = new Set<string>();
+
+  const routes = block.edges.map((edge, index): ApiDocFlowCardRoute => {
+    const a = cell.get(edge.from)!;
+    const b = cell.get(edge.to)!;
+    const route = (
+      kind: ApiDocFlowCardRoute["kind"],
+      extra: Partial<ApiDocFlowCardRoute> = {},
+    ): ApiDocFlowCardRoute => ({ kind, lane: 0, lanes: 1, ...extra });
+    const lane = (channel: string, key: string, from: number, to: number) =>
+      segments.push({ index, channel, key, a: from, b: to });
+
+    if (narrow) {
+      // Labels stack in the gap above their target.
+      const stack = edge.label ? (stacks.get(edge.to) ?? 0) : 0;
+      if (edge.label) {
+        stacks.set(edge.to, stack + 1);
+        grow(rowGaps, b.row, CARD_STACK_GAP + 18 * (stack + 1));
+      }
+      const low = Math.min(a.row, b.row);
+      const high = Math.max(a.row, b.row);
+      const passes = layout.cells.filter(
+        (item) => item.row > low && item.row < high,
+      );
+      const indents = layout.cells.some((item) => item.indent);
+      if (b.row > a.row && passes.every((item) => item.indent))
+        return route(
+          indents && !(a.indent && b.indent && b.row === a.row + 1)
+            ? "gutter"
+            : "down",
+          { stack },
+        );
+      // Inputs into one tile share its bus, as on wide stages.
+      lane("v1", `t:${edge.to}`, a.row, b.row);
+      return route("bypass", { stack });
+    }
+
+    if (b.column > a.column) {
+      const crossed = (from: number, to: number) =>
+        layout.cells.some(
+          (item) =>
+            item.column > a.column &&
+            item.column < b.column &&
+            item.row < to &&
+            item.row + item.span > from,
+        );
+      const via =
+        crossed(a.row, a.row + a.span) && !crossed(b.row, b.row + b.span)
+          ? "after"
+          : "before";
+      const long = b.column > a.column + 1;
+      if (edge.label && !long) grow(columnGaps, b.column, noteRoom(edge.label));
+      lane(
+        `v${via === "before" ? b.column : a.column + 1}`,
+        "",
+        middle(a),
+        middle(b),
+      );
+      return route("side", { via, ...(long ? { long } : {}) });
+    }
+    if (b.column === a.column) {
+      // Nothing between them in the column: one straight arrow, down or back up.
+      const below = b.row >= a.row + a.span;
+      if (
+        (below || a.row >= b.row + b.span) &&
+        (below
+          ? !taken(a.column, a.row + a.span, b.row)
+          : !taken(a.column, b.row + b.span, a.row))
+      ) {
+        if (edge.label) grow(rowGaps, below ? b.row : a.row, 44);
+        return route("down");
+      }
+      if (edge.label) grow(rowGaps, b.row, 36);
+      lane(`v${a.column + 1}`, `e${index}`, middle(a), middle(b));
+      return route("bypass");
+    }
+    // The neighbour before it on a shared row: nothing sits between, so one short arrow back.
+    if (
+      b.column === a.column - 1 &&
+      a.row < b.row + b.span &&
+      b.row < a.row + a.span
+    ) {
+      if (edge.label) grow(columnGaps, a.column, noteRoom(edge.label));
+      return route("back");
+    }
+    // An earlier column: through the row gap beside the target, or around the diagram.
+    if (b.row >= a.row + a.span || a.row >= b.row + b.span) {
+      const down = b.row >= a.row + a.span;
+      const gap = down ? b.row : b.row + b.span;
+      const exit = down
+        ? taken(a.column, a.row + a.span, b.row)
+        : taken(a.column, b.row + b.span, a.row);
+      grow(rowGaps, gap, edge.label ? 64 : 44);
+      lane(`h${gap}`, `s:${edge.from}`, b.column, a.column);
+      if (exit)
+        lane(`v${a.column}`, `e${index}`, middle(a), down ? b.row : gap);
+      return route(down ? "drop" : "rise", exit ? { exit } : {});
+    }
+    const clear = (item: ApiDocFlowCell, above: boolean) =>
+      above
+        ? !taken(item.column, 0, item.row)
+        : !taken(item.column, item.row + item.span, layout.rows);
+    const over =
+      (clear(a, true) && clear(b, true)) ||
+      !(clear(a, false) && clear(b, false));
+    const exit = over && !(clear(a, true) && clear(b, true));
+    if (edge.label) outside.add(over ? "over" : "under");
+    lane(over ? "over" : "under", `e${index}`, b.column, a.column);
+    if (exit) {
+      lane(`v${a.column + 1}`, `e${index}`, 0, middle(a));
+      lane(`v${b.column}`, `e${index}`, 0, middle(b));
+    }
+    return route(over ? "over" : "under", exit ? { exit } : {});
+  });
+
+  // Side edges into one target through a gap join its bus; otherwise edges leaving one source share theirs.
+  const sharing = (channel: string, end: "from" | "to", id: string) =>
+    segments.filter(
+      (segment) =>
+        segment.channel === channel &&
+        routes[segment.index].kind === "side" &&
+        block.edges[segment.index][end] === id,
+    ).length;
+  for (const segment of segments) {
+    if (segment.key) continue;
+    const edge = block.edges[segment.index];
+    segment.key =
+      sharing(segment.channel, "to", edge.to) < 2 &&
+      sharing(segment.channel, "from", edge.from) > 1
+        ? `s:${edge.from}`
+        : `t:${edge.to}`;
+    if (edge.label)
+      routes[segment.index].near = segment.key[0] === "s" ? "source" : "target";
+  }
+
+  // Interval colouring per channel; a straight side edge has no vertical run and needs no lane.
+  const groups = new Map<
+    string,
+    { channel: string; a: number; b: number; lane: number }
+  >();
+  for (const segment of segments) {
+    const id = `${segment.channel}|${segment.key}`;
+    const low = Math.min(segment.a, segment.b);
+    const high = Math.max(segment.a, segment.b);
+    const group = groups.get(id);
+    if (group) {
+      group.a = Math.min(group.a, low);
+      group.b = Math.max(group.b, high);
+    } else
+      groups.set(id, { channel: segment.channel, a: low, b: high, lane: 0 });
+  }
+  const lanes = new Map<string, number>();
+  for (const channel of new Set(segments.map((segment) => segment.channel))) {
+    const ends: number[] = [];
+    [...groups.values()]
+      .filter((group) => group.channel === channel && group.b > group.a)
+      .sort((x, y) => x.a - y.a)
+      .forEach((group) => {
+        let free = ends.findIndex((end) => end < group.a);
+        if (free < 0) free = ends.push(group.b) - 1;
+        else ends[free] = group.b;
+        group.lane = free;
+      });
+    lanes.set(channel, Math.max(1, ends.length));
+  }
+  // A route takes the lane of its main channel, its first segment; an exit's side bus only reserves room.
+  const assigned = new Set<number>();
+  for (const segment of segments) {
+    if (assigned.has(segment.index)) continue;
+    assigned.add(segment.index);
+    routes[segment.index].lane = groups.get(
+      `${segment.channel}|${segment.key}`,
+    )!.lane;
+    routes[segment.index].lanes = lanes.get(segment.channel)!;
+  }
+
+  // Lanes need room: inner gaps fit them, the outer padding grows by one lane each.
+  for (const [channel, count] of lanes) {
+    const lead = channel[0];
+    const index = Number(channel.slice(1));
+    if (lead === "v") {
+      const outer = index === 0 || index >= layout.columns;
+      grow(
+        columnGaps,
+        Math.min(index, layout.columns),
+        outer ? 16 + CARD_LANE * count : CARD_LANE * (count + 1) + 8,
+      );
+    } else if (channel === "over" || channel === "under")
+      // A labelled return edge carries its label outside the line, in this padding.
+      grow(
+        rowGaps,
+        channel === "over" ? 0 : layout.rows,
+        (outside.has(channel) ? 48 : 30) + CARD_LANE * (count - 1),
+      );
+  }
+  return { ...layout, card: { routes, columnGaps, rowGaps } };
+}
+
+/** Card arrangement on a wide stage: the default choice of layout, with depth columns built by cardColumns. */
+function cardArrange(
+  block: ApiDocFlowBlock,
+  preferredRailColumns: number,
+): ApiDocFlowLayout {
+  const base = layoutFlow(block, false, preferredRailColumns);
+  if (base.kind === "layered" || block.layout === "columns")
+    return cardColumns(block);
+  const cells = base.cells.map((item) => {
+    const node = block.nodes.find((candidate) => candidate.id === item.id)!;
+    const column = pinned(node.column);
+    const row = pinned(node.row);
+    return column !== undefined && row !== undefined
+      ? { ...item, column, row, span: 1 }
+      : item;
+  });
+  return {
+    kind: base.kind,
+    columns: Math.max(...cells.map((item) => item.column)) + 1,
+    rows: Math.max(...cells.map((item) => item.row + item.span)),
+    cells,
+  };
+}
+
 /**
  * Where each tile goes. A linear sequence becomes a rail of up to three tiles per row (two rows of two for
  * four steps) so the stage stays short; branches become columns ordered by depth with their tiles stacked
  * and centred; branching flows too deep for that become a top-down tree. Narrow containers stack everything in
  * one column with bypass lanes for links that skip a tile. An authored `layout` picks one arrangement for wide
  * containers. Runtime callers can prefer another rail width without changing the stored article definition.
+ * The runtime card variant keeps that choice, builds depth columns that line up with their inputs, stacks narrow
+ * stages with indented branches and adds orthogonal routes (see cardRouting).
  */
 export function layoutFlow(
   block: ApiDocFlowBlock,
   narrow = false,
   preferredRailColumns = 0,
+  card = false,
 ): ApiDocFlowLayout {
+  if (card)
+    return cardRouting(
+      block,
+      narrow ? cardStack(block) : cardArrange(block, preferredRailColumns),
+      narrow,
+    );
   const count = block.nodes.length;
   if (narrow) return column(block);
   const choice = block.layout ?? "auto";
@@ -535,7 +1050,16 @@ export function narrowThreshold(
   preferredRailColumns = 0,
   compact = false,
   compactRail = COMPACT_RAIL,
+  card = false,
 ): number {
+  if (card) {
+    // Card tiles hug their text from CARD_TILE_MIN; the gaps already include label room and outer lanes.
+    const wide = layoutFlow(block, false, preferredRailColumns, true);
+    const gaps = wide.card!.columnGaps.reduce((sum, gap) => sum + gap, 0);
+    // One threshold both ways: the card stage's width never depends on its own layout, so a dialog that
+    // opens or resizes always lands on the layout its width allows.
+    return Math.max(CARD_NARROW_STAGE, wide.columns * CARD_TILE_MIN + gaps);
+  }
   const layout = layoutFlow(block, false, preferredRailColumns);
   const columns = layout.columns;
   const tile = compact ? compactRail.tile : MIN_TILE;
@@ -699,8 +1223,10 @@ function bypass(
 }
 
 /** Polyline with rounded corners; the length follows the drawn path closely enough for the dash animation. */
-function orthogonal(points: [number, number][]): { d: string; length: number } {
-  const corner = 10;
+function orthogonal(
+  points: [number, number][],
+  corner = 10,
+): { d: string; length: number } {
   let d = `M${round(points[0][0])},${round(points[0][1])}`;
   let length = 0;
   let previous = points[0];
@@ -834,6 +1360,266 @@ function treeDetour(
 }
 
 /**
+ * Card variant connector: straight segments with small rounded elbows along the route picked from the grid
+ * (see ApiDocFlowCardRoute). Buses run in the gaps between columns, channels in the gaps between rows and return
+ * edges around the measured tiles, so a wire never crosses a tile. Geometry is worked out for the inline start
+ * on the left and mirrored for RTL, which mirrors the grid itself. The label sits on a straight segment.
+ */
+function cardConnector(
+  source: ApiDocFlowBox,
+  target: ApiDocFlowBox,
+  all: ApiDocFlowBox[],
+  rtl: boolean,
+  width: number,
+  route: ApiDocFlowCardRoute,
+  offset = 0,
+): ApiDocFlowConnector {
+  const flip = (box: ApiDocFlowBox): ApiDocFlowBox =>
+    rtl ? { ...box, x: width - box.x - box.w } : box;
+  const a = flip(source);
+  const b = flip(target);
+  const boxes = all.map(flip);
+  const right = (box: ApiDocFlowBox) => box.x + box.w;
+  const bottom = (box: ApiDocFlowBox) => box.y + box.h;
+  const cx = (box: ApiDocFlowBox) => box.x + box.w / 2;
+  const cy = (box: ApiDocFlowBox) => box.y + box.h / 2;
+  const shift = CARD_LANE * route.lane;
+  /** Bus x in the gap [left, right]: near a labelled end, otherwise lanes centred in the gap. */
+  const bus = (left: number, end: number) =>
+    route.near === "target"
+      ? end - 14 - shift
+      : route.near === "source"
+        ? left + 14 + shift
+        : (left + end) / 2 + (route.lane - (route.lanes - 1) / 2) * CARD_LANE;
+  const busAfter = (box: ApiDocFlowBox) => {
+    const next = boxes.map((o) => o.x).filter((x) => x >= right(box) - 1);
+    return next.length
+      ? bus(right(box), Math.min(...next))
+      : right(box) + 14 + shift;
+  };
+  const busBefore = (box: ApiDocFlowBox) => {
+    const ends = boxes.map(right).filter((x) => x <= box.x + 1);
+    return ends.length ? bus(Math.max(...ends), box.x) : box.x - 14 - shift;
+  };
+  /** Horizontal channel in the row gap above / below a tile, kept nearer the far row so a label fits by the tile. */
+  const channel = (box: ApiDocFlowBox, above: boolean) => {
+    const edges = above
+      ? boxes.map(bottom).filter((y) => y <= box.y + 1)
+      : boxes.map((o) => o.y).filter((y) => y >= bottom(box) - 1);
+    const far = edges.length
+      ? above
+        ? Math.max(...edges)
+        : Math.min(...edges)
+      : above
+        ? box.y - 40
+        : bottom(box) + 40;
+    const room = Math.abs((above ? box.y : bottom(box)) - far);
+    return far + (above ? 1 : -1) * (Math.min(18, room / 2) + shift * 0.8);
+  };
+  type Point = [number, number];
+  type Note = NonNullable<ApiDocFlowConnector["note"]>;
+  let points: Point[];
+  /** Label beside the last vertical segment, close to the tile it enters. */
+  const beside = (x: number, from: number, to: number): Note => ({
+    x: x + 8,
+    y: to + Math.sign(from - to) * Math.min(22, Math.abs(to - from) / 2),
+    align: "left",
+    place: "middle",
+    room: 160,
+  });
+  /** Label in the gap above the target, stacked when several end there. */
+  const stacked = (x: number, align: Note["align"]): Note => ({
+    x,
+    y: b.y - 17 - 18 * (route.stack ?? 0),
+    align,
+    place: "middle",
+    room: 200,
+  });
+  /** Label over a horizontal segment, as wide as the segment allows. */
+  const over = (from: Point, to: Point, place: Note["place"]): Note => ({
+    x: (from[0] + to[0]) / 2,
+    y: from[1] + (place === "above" ? -3 : place === "below" ? 3 : 0),
+    align: "center",
+    place,
+    room: Math.max(60, Math.min(240, Math.abs(to[0] - from[0]) - 16)),
+  });
+  let note: Note;
+
+  if (route.kind === "side") {
+    const within = (y: number, box: ApiDocFlowBox) =>
+      y >= box.y + 10 && y <= bottom(box) - 10;
+    const before = route.via !== "after";
+    let y1 = cy(a);
+    let y2 = cy(b);
+    // Enter or leave level with the other tile when it covers that line, so a link stays straight.
+    if (Math.abs(y1 - y2) >= 1) {
+      if ((before || !route.long) && within(y1, b)) y2 = y1;
+      else if ((!before || !route.long) && within(y2, a)) y1 = y2;
+    }
+    if (Math.abs(y1 - y2) < 1) {
+      // Opposite links between the same neighbours run either side of the line.
+      points = [
+        [right(a), y1 + offset],
+        [b.x, y1 + offset],
+      ];
+      note = over(points[0], points[1], "above");
+    } else {
+      const x = before ? busBefore(b) : busAfter(a);
+      points = [
+        [right(a), y1],
+        [x, y1],
+        [x, y2],
+        [b.x, y2],
+      ];
+      note =
+        x - right(a) >= b.x - x
+          ? over(points[0], points[1], "above")
+          : over(points[2], points[3], "above");
+    }
+  } else if (route.kind === "back") {
+    // Level with a centre the other tile also covers, else the middle of the band they share.
+    const top = Math.max(a.y, b.y);
+    const end = Math.min(bottom(a), bottom(b));
+    const shared = (y: number) => y >= top + 10 && y <= end - 10;
+    const y =
+      (shared(cy(a)) ? cy(a) : shared(cy(b)) ? cy(b) : (top + end) / 2) +
+      offset;
+    points = [
+      [a.x, y],
+      [right(b), y],
+    ];
+    note = over(points[0], points[1], "above");
+  } else if (route.kind === "down") {
+    // Between facing edges, down or back up; straight at a centre both tiles cover, else with one jog.
+    const up = bottom(b) <= a.y + 0.5;
+    const from = up ? a.y : bottom(a);
+    const to = up ? bottom(b) : b.y;
+    const left = Math.max(a.x, b.x);
+    const end = Math.min(right(a), right(b));
+    const shared = (x: number) => x >= left + 10 && x <= end - 10;
+    const straight = shared(cx(a)) ? cx(a) : shared(cx(b)) ? cx(b) : null;
+    const x1 = (straight ?? cx(a)) + offset;
+    const x2 = (straight ?? cx(b)) + offset;
+    const y = (from + to) / 2;
+    points =
+      Math.abs(x1 - x2) < 1
+        ? [
+            [x1, from],
+            [x1, to],
+          ]
+        : [
+            [x1, from],
+            [x1, y],
+            [x2, y],
+            [x2, to],
+          ];
+    note =
+      route.stack !== undefined
+        ? stacked(x2 + 8, "left")
+        : beside(x2, points[points.length - 2][1], to);
+  } else if (route.kind === "gutter") {
+    const x = Math.min(...boxes.map((o) => o.x)) + CARD_INDENT / 2;
+    points = [
+      ...((a.x > x
+        ? [
+            [a.x, cy(a)],
+            [x, cy(a)],
+          ]
+        : [[x, bottom(a)]]) as Point[]),
+      ...((b.x > x
+        ? [
+            [x, cy(b)],
+            [b.x, cy(b)],
+          ]
+        : [[x, b.y]]) as Point[]),
+    ];
+    note = stacked(x + 8, "left");
+  } else if (route.kind === "bypass") {
+    const x = busAfter(a);
+    // Leave below the middle and arrive above it, so a tile passed on by one bypass and fed by another keeps them apart.
+    const y1 = cy(a) + Math.min(8, a.h / 4);
+    const y2 = cy(b) - Math.min(8, b.h / 4);
+    points = [
+      [right(a), y1],
+      [x, y1],
+      [x, y2],
+      [right(b), y2],
+    ];
+    note = stacked(x - 6, "right");
+  } else if (route.kind === "drop" || route.kind === "rise") {
+    const down = route.kind === "drop";
+    const y = channel(b, down);
+    const x = busBefore(a);
+    points = [
+      ...((route.exit
+        ? [
+            [a.x, cy(a)],
+            [x, cy(a)],
+            [x, y],
+          ]
+        : [
+            [cx(a), down ? bottom(a) : a.y],
+            [cx(a), y],
+          ]) as Point[]),
+      [cx(b), y],
+      [cx(b), down ? b.y : bottom(b)],
+    ];
+    note = beside(cx(b), y, down ? b.y : bottom(b));
+  } else {
+    const top = route.kind === "over";
+    const y = top
+      ? Math.min(...boxes.map((o) => o.y)) - 22 - shift
+      : Math.max(...boxes.map(bottom)) + 22 + shift;
+    if (route.exit) {
+      const x1 = busAfter(a);
+      const x2 = busBefore(b);
+      points = [
+        [right(a), cy(a)],
+        [x1, cy(a)],
+        [x1, y],
+        [x2, y],
+        [x2, cy(b)],
+        [b.x, cy(b)],
+      ];
+      note = over(points[2], points[3], top ? "above" : "below");
+    } else {
+      points = [
+        [cx(a), top ? a.y : bottom(a)],
+        [cx(a), y],
+        [cx(b), y],
+        [cx(b), top ? b.y : bottom(b)],
+      ];
+      note = over(points[1], points[2], top ? "above" : "below");
+    }
+  }
+
+  const mirror = (x: number) => (rtl ? width - x : x);
+  const drawn = points
+    .filter(
+      (point, index) =>
+        !index ||
+        Math.abs(point[0] - points[index - 1][0]) +
+          Math.abs(point[1] - points[index - 1][1]) >
+          0.5,
+    )
+    .map(([x, y]): Point => [mirror(x), y]);
+  const { d, length } = orthogonal(drawn, 6);
+  const align: Note["align"] =
+    rtl && note.align !== "center"
+      ? note.align === "left"
+        ? "right"
+        : "left"
+      : note.align;
+  return {
+    d,
+    mid: { x: round(mirror(note.x)), y: round(note.y) },
+    horizontal: false,
+    length,
+    note: { ...note, x: round(mirror(note.x)), y: round(note.y), align },
+  };
+}
+
+/**
  * Curve between two measured tiles. Tiles in one row join at their facing edges; a tile in a later row is
  * reached from the bottom of the source with an S-curve into its top; layered branches leave the inline end
  * of the source and enter the inline start of the target. Ports follow the writing direction.
@@ -854,9 +1640,22 @@ export function connectorPath(
     boxes?: ApiDocFlowBox[];
     /** Shifts a link between row neighbours off the centre line, so two opposite links stay apart. */
     offset?: number;
+    /** Card variant: the edge's route from layoutFlow, drawn against every measured tile and the stage width. */
+    card?: ApiDocFlowCardRoute;
+    width?: number;
   } = {},
 ): ApiDocFlowConnector {
   const rtl = options.rtl === true;
+  if (options.card && options.boxes)
+    return cardConnector(
+      from,
+      to,
+      options.boxes,
+      rtl,
+      options.width ?? 0,
+      options.card,
+      options.offset,
+    );
   if (options.lane !== undefined && options.lane >= 0)
     return bypass(from, to, rtl, options.lane, options.stack ?? 0);
   if (options.boxes && options.detour !== undefined && options.detour !== -1)

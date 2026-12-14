@@ -2010,3 +2010,793 @@ test("compact rails fit one row when they can and otherwise balance their rows",
   // Article rails keep their readable 150px tiles and 40px gaps.
   assert.equal(narrowThreshold(block, false, 9), 9 * 150 + 8 * 40);
 });
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ Card variant ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+const cardNode = (id, extra = {}) => ({
+  id,
+  label: id,
+  description: "",
+  icon: "mdi-circle-outline",
+  caption: `${id} caption`,
+  outcome: null,
+  ...extra,
+});
+const cardEdge = (from, to, label = "", extra = {}) => ({
+  from,
+  to,
+  label,
+  ...extra,
+});
+const cardFlow = (nodes, edges, layout) => ({
+  type: "flow",
+  title: "Card flow",
+  description: "",
+  animated: false,
+  ...(layout ? { layout } : {}),
+  nodes,
+  edges,
+});
+const cardFlows = {
+  // Dashboard: three actions feed the wallet and checkout, the shop pays a share back to the wallet.
+  dashboard: cardFlow(
+    [
+      cardNode("funds", { action: true }),
+      cardNode("client", { action: true }),
+      cardNode("link", { action: true }),
+      cardNode("wallet"),
+      cardNode("checkout"),
+      cardNode("license"),
+      cardNode("shop"),
+      cardNode("payout", { column: 3 }),
+    ],
+    [
+      cardEdge("funds", "wallet"),
+      cardEdge("client", "wallet"),
+      cardEdge("wallet", "license"),
+      cardEdge("link", "checkout"),
+      cardEdge("checkout", "license"),
+      cardEdge("checkout", "payout", "Your share of the sale"),
+      cardEdge("license", "shop"),
+      cardEdge("shop", "wallet", "Order fee share", { tone: "success" }),
+    ],
+    "columns",
+  ),
+  // Four inputs converge on one license, which branches to a bottom row pinned in place.
+  clients: cardFlow(
+    [
+      ...["add", "api", "salelink", "transfer"].map((id) => cardNode(id)),
+      ...["charge", "checkout", "replace", "license", "shop"].map((id) =>
+        cardNode(id),
+      ),
+      cardNode("cancel", { column: 0, row: 4 }),
+      cardNode("unused", { column: 1, row: 4 }),
+      cardNode("expires", { column: 2, row: 4 }),
+    ],
+    [
+      cardEdge("add", "charge"),
+      cardEdge("api", "charge"),
+      cardEdge("salelink", "checkout"),
+      cardEdge("transfer", "replace"),
+      cardEdge("charge", "license"),
+      cardEdge("checkout", "license"),
+      cardEdge("replace", "license"),
+      cardEdge("license", "shop"),
+      cardEdge("license", "cancel", "Direct, fixed-term"),
+      cardEdge("cancel", "unused"),
+      cardEdge("license", "expires", "Fixed-term plans"),
+    ],
+    "columns",
+  ),
+  // A vertical main lane with labelled, dashed side branches.
+  links: cardFlow(
+    [
+      "share",
+      "checkout",
+      "collects",
+      "commission",
+      "refund",
+      "held",
+      "stripe",
+    ].map((id) => cardNode(id)),
+    [
+      cardEdge("share", "checkout"),
+      cardEdge("checkout", "collects"),
+      cardEdge("collects", "refund"),
+      cardEdge("refund", "stripe"),
+      cardEdge("collects", "commission", "affiliate link", { dashed: true }),
+      cardEdge("refund", "held", "dispute or refund", { dashed: true }),
+    ],
+    "tree",
+  ),
+  // A wrapped rail.
+  rail: cardFlow(
+    ["a", "b", "c", "d", "e", "f"].map((id) => cardNode(id)),
+    ["b", "c", "d", "e", "f"].map((id, index) =>
+      cardEdge(["a", "b", "c", "d", "e"][index], id),
+    ),
+    "rail",
+  ),
+};
+
+/** Synthetic measured boxes for a card layout: 190px tracks, 64px rows, tiles of varied height centred in their span. */
+function cardBoxes(layout, { rtl = false } = {}) {
+  const { columnGaps, rowGaps } = layout.card;
+  const tile = 190;
+  const x = [columnGaps[0]];
+  for (let c = 1; c < layout.columns; c++)
+    x[c] = x[c - 1] + tile + columnGaps[c];
+  const y = [rowGaps[0]];
+  for (let r = 1; r < layout.rows; r++) y[r] = y[r - 1] + 64 + rowGaps[r];
+  const width = x[layout.columns - 1] + tile + columnGaps[layout.columns];
+  const boxes = {};
+  layout.cells.forEach((cell, index) => {
+    const top = y[cell.row];
+    const bottom = y[cell.row + cell.span - 1] + 64;
+    const h = 44 + (index % 3) * 8;
+    const left = x[cell.column] + (cell.indent ? flowHelpers.CARD_INDENT : 0);
+    const w = tile - (cell.indent ? flowHelpers.CARD_INDENT : 0);
+    boxes[cell.id] = {
+      x: rtl ? width - left - w : left,
+      y: (top + bottom) / 2 - h / 2,
+      w,
+      h,
+    };
+  });
+  return { boxes, width };
+}
+
+/** The path's points, asserting it only draws axis-aligned lines and right-angle corners. */
+function orthogonalPoints(d) {
+  const commands = [...d.matchAll(/([A-Z])([^A-Z]*)/g)].map(
+    ([, name, args]) => [
+      name,
+      (args.match(/-?\d+(?:\.\d+)?/g) || []).map(Number),
+    ],
+  );
+  assert.equal(commands[0][0], "M", d);
+  let at = commands[0][1];
+  const points = [at];
+  const straight = (p, q) =>
+    Math.abs(p[0] - q[0]) < 0.01 || Math.abs(p[1] - q[1]) < 0.01;
+  for (const [name, args] of commands.slice(1)) {
+    assert(name === "L" || name === "Q", `${name} in ${d}`);
+    if (name === "L") {
+      assert(straight(at, args), `diagonal line in ${d}`);
+      at = args;
+      points.push(at);
+    } else {
+      const control = args.slice(0, 2);
+      const end = args.slice(2);
+      assert(
+        straight(at, control) && straight(control, end),
+        `bent corner in ${d}`,
+      );
+      const horizontal = (p, q) => Math.abs(p[1] - q[1]) < 0.01;
+      assert.notEqual(horizontal(at, control), horizontal(control, end), d);
+      points.push(control, end);
+      at = end;
+    }
+  }
+  return points;
+}
+
+const inside = (box, x, y) =>
+  x > box.x + 1 &&
+  x < box.x + box.w - 1 &&
+  y > box.y + 1 &&
+  y < box.y + box.h - 1;
+
+/** Every route of a card layout, drawn against synthetic boxes, with the checks shared by each case. */
+function drawCard(block, layout, options = {}) {
+  const { boxes, width } = cardBoxes(layout, options);
+  const all = Object.values(boxes);
+  return block.edges.map((edge, index) => {
+    const connector = flowHelpers.connectorPath(
+      boxes[edge.from],
+      boxes[edge.to],
+      {
+        rtl: options.rtl,
+        boxes: all,
+        width,
+        card: layout.card.routes[index],
+      },
+    );
+    const points = orthogonalPoints(connector.d);
+    for (let i = 1; i < points.length; i++) {
+      const [x1, y1] = points[i - 1];
+      const [x2, y2] = points[i];
+      for (const box of all) {
+        const crosses =
+          Math.max(x1, x2) > box.x + 1 &&
+          Math.min(x1, x2) < box.x + box.w - 1 &&
+          Math.max(y1, y2) > box.y + 1 &&
+          Math.min(y1, y2) < box.y + box.h - 1;
+        assert(
+          !crosses,
+          `${edge.from}->${edge.to} crosses a tile: ${connector.d}`,
+        );
+      }
+    }
+    if (edge.label) {
+      const { note } = connector;
+      const lift = { above: -8, below: 8, middle: 0 }[note.place];
+      assert(
+        all.every((box) => !inside(box, note.x, note.y + lift)),
+        `${edge.from}->${edge.to} label sits on a tile`,
+      );
+    }
+    return { connector, points, width };
+  });
+}
+
+test("card layouts keep tiles apart and route every edge with straight segments around the tiles", () => {
+  const { layoutFlow } = flowHelpers;
+  for (const [name, block] of Object.entries(cardFlows))
+    for (const narrow of [false, true]) {
+      const layout = layoutFlow(block, narrow, 0, true);
+      assert.equal(layout.cells.length, block.nodes.length, name);
+      for (const a of layout.cells)
+        for (const b of layout.cells)
+          if (a !== b && a.column === b.column)
+            assert(
+              a.row + a.span <= b.row || b.row + b.span <= a.row,
+              `${name}: ${a.id} overlaps ${b.id}`,
+            );
+      assert.equal(layout.card.routes.length, block.edges.length);
+      assert.equal(layout.card.columnGaps.length, layout.columns + 1);
+      assert.equal(layout.card.rowGaps.length, layout.rows + 1);
+      drawCard(block, layout);
+    }
+
+  // Inputs from single rows share one bus into a spanning tile; the main path stays straight.
+  const dashboard = layoutFlow(cardFlows.dashboard, false, 0, true);
+  const at = (layout, id) => {
+    const { column, row, span } = layout.cells.find((cell) => cell.id === id);
+    return [column, row, span];
+  };
+  assert.deepEqual(at(dashboard, "wallet"), [1, 0, 2]);
+  assert.deepEqual(at(dashboard, "license"), [2, 0, 2]);
+  assert.deepEqual(at(dashboard, "payout"), [3, 2, 1]);
+  const route = (block, layout, from, to) =>
+    layout.card.routes[
+      block.edges.findIndex((edge) => edge.from === from && edge.to === to)
+    ];
+  // The return edge runs over the diagram, with room for its label above the tiles.
+  assert.equal(
+    route(cardFlows.dashboard, dashboard, "shop", "wallet").kind,
+    "over",
+  );
+  assert(dashboard.card.rowGaps[0] >= 48);
+  const drawn = drawCard(cardFlows.dashboard, dashboard);
+  const top = Math.min(
+    ...drawn.flatMap(({ points }) => points.map((p) => p[1])),
+  );
+  const tiles = Object.values(cardBoxes(dashboard).boxes);
+  assert.equal(Math.min(...drawn[7].points.map((p) => p[1])), top);
+  assert(top < Math.min(...tiles.map((box) => box.y)));
+  // Pinned tiles keep their place; a labelled branch to the bottom row gets a taller row gap.
+  const clients = layoutFlow(cardFlows.clients, false, 0, true);
+  assert.deepEqual(at(clients, "cancel"), [0, 4, 1]);
+  assert.equal(
+    route(cardFlows.clients, clients, "license", "cancel").kind,
+    "drop",
+  );
+  assert(clients.card.rowGaps[4] >= 64);
+  // A labelled adjacent side branch widens its gap for the label.
+  const links = layoutFlow(cardFlows.links, false, 0, true);
+  assert(links.card.columnGaps[1] > 100);
+});
+
+test("card connectors mirror exactly in RTL", () => {
+  for (const block of Object.values(cardFlows)) {
+    const layout = flowHelpers.layoutFlow(block, false, 0, true);
+    const ltr = drawCard(block, layout);
+    const rtl = drawCard(block, layout, { rtl: true });
+    ltr.forEach(({ points, connector, width }, index) => {
+      assert.deepEqual(
+        rtl[index].points.map(([x, y]) => [Math.round(width - x), y]),
+        points.map(([x, y]) => [Math.round(x), y]),
+      );
+      if (!connector.note) return;
+      const mirrored = rtl[index].connector.note;
+      assert.equal(
+        Math.round(width - mirrored.x),
+        Math.round(connector.note.x),
+      );
+      assert.equal(
+        mirrored.align,
+        { left: "right", right: "left", center: "center" }[
+          connector.note.align
+        ],
+      );
+    });
+  }
+});
+
+test("a card edge back to the neighbour on the same row is one short straight arrow", () => {
+  // The shop lifecycle: row 2 turns back under row 1, from the open session to the dashboard before it.
+  const block = cardFlow(
+    [
+      cardNode("linked", { column: 0, row: 0 }),
+      cardNode("owner-on", { column: 1, row: 0 }),
+      cardNode("approved", { column: 2, row: 0 }),
+      cardNode("start", { column: 3, row: 0, action: true }),
+      cardNode("open", { column: 3, row: 1 }),
+      cardNode("dashboard", { column: 2, row: 1, action: true }),
+    ],
+    [
+      cardEdge("linked", "owner-on"),
+      cardEdge("owner-on", "approved"),
+      cardEdge("approved", "start"),
+      cardEdge("start", "open"),
+      cardEdge("open", "dashboard", "Use it"),
+    ],
+  );
+  const layout = flowHelpers.layoutFlow(block, false, 0, true);
+  assert.equal(layout.card.routes[4].kind, "back");
+  // Its label widens the gap it sits in.
+  assert(layout.card.columnGaps[3] > layout.card.columnGaps[2]);
+  for (const rtl of [false, true]) {
+    const { boxes } = cardBoxes(layout, { rtl });
+    const { points, connector } = drawCard(block, layout, { rtl })[4];
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+    const [open, dashboard] = [boxes.open, boxes.dashboard];
+    // From the open session's inline-start edge to the dashboard's facing edge.
+    assert.deepEqual(
+      plain(points.map(([x]) => Math.round(x))),
+      rtl
+        ? [Math.round(open.x + open.w), Math.round(dashboard.x)]
+        : [Math.round(open.x), Math.round(dashboard.x + dashboard.w)],
+    );
+    assert.equal(connector.note.place, "above");
+  }
+  // Across rows, an edge into an earlier column keeps its channel route.
+  const across = flowHelpers.layoutFlow(
+    cardFlow(block.nodes, [
+      ...block.edges.slice(0, 4),
+      cardEdge("open", "owner-on"),
+    ]),
+    false,
+    0,
+    true,
+  );
+  assert.equal(across.card.routes[4].kind, "rise");
+});
+
+// The Dashboard's Official flow: actions and checkout at the start, license and sale beside them.
+const officialFlow = () =>
+  cardFlow(
+    [
+      cardNode("action-assign", { column: 0, row: 0, action: true }),
+      cardNode("license", { column: 1, row: 0 }),
+      cardNode("checkout", { column: 0, row: 1 }),
+      cardNode("sale", { column: 1, row: 1 }),
+      cardNode("action-affiliate", { column: 0, row: 2, action: true }),
+    ],
+    [
+      cardEdge("action-assign", "license"),
+      cardEdge("checkout", "sale"),
+      cardEdge("sale", "license"),
+      cardEdge("action-affiliate", "checkout"),
+    ],
+    "columns",
+  );
+
+test("a card edge to the neighbour above in the same column is one short straight arrow", () => {
+  const block = officialFlow();
+  const layout = flowHelpers.layoutFlow(block, false, 0, true);
+  for (const rtl of [false, true]) {
+    const { boxes } = cardBoxes(layout, { rtl });
+    const drawn = drawCard(block, layout, { rtl });
+    for (const [index, from, to] of [
+      [2, "sale", "license"],
+      [3, "action-affiliate", "checkout"],
+    ]) {
+      assert.equal(layout.card.routes[index].kind, "down");
+      const { points } = drawn[index];
+      assert.equal(points.length, 2);
+      assert.equal(points[0][0], points[1][0]);
+      // From the source's top edge up to the target's bottom edge.
+      assert.equal(points[0][1], boxes[from].y);
+      assert.equal(points[1][1], boxes[to].y + boxes[to].h);
+    }
+  }
+});
+
+test("narrow stacks of pinned flows run lane by lane, with sources before the step they feed", () => {
+  const { layoutFlow } = flowHelpers;
+  const stack = (block) =>
+    layoutFlow(block, true, 0, true).cells.map(
+      (cell) => cell.id + (cell.indent ? ">" : ""),
+    );
+  // Plans: independent channels.
+  const plans = cardFlow(
+    [
+      cardNode("plan", { column: 0, row: 1 }),
+      cardNode("action-assign", { column: 1, row: 0 }),
+      cardNode("action-api", { column: 1, row: 1 }),
+      cardNode("action-checkout", { column: 1, row: 2 }),
+      cardNode("split"),
+      cardNode("issued"),
+      cardNode("payout"),
+      cardNode("wallet"),
+    ],
+    [
+      cardEdge("plan", "action-assign"),
+      cardEdge("plan", "action-api"),
+      cardEdge("action-assign", "issued"),
+      cardEdge("action-api", "issued"),
+      cardEdge("plan", "action-checkout"),
+      cardEdge("action-checkout", "split"),
+      cardEdge("split", "payout"),
+      cardEdge("issued", "wallet"),
+    ],
+    "columns",
+  );
+  assert.deepEqual(plain(stack(plans)), [
+    "plan",
+    "action-assign",
+    "action-api",
+    "issued",
+    "wallet",
+    "action-checkout",
+    "split",
+    "payout",
+  ]);
+  // API trace: the three outcomes hang off the checks, in their pinned order.
+  const trace = cardFlow(
+    [
+      cardNode("action-server", { column: 0, row: 1 }),
+      cardNode("checks", { column: 1, row: 1 }),
+      cardNode("out-wallet", { column: 2, row: 0 }),
+      cardNode("out-license", { column: 2, row: 1 }),
+      cardNode("out-log", { column: 2, row: 2 }),
+    ],
+    [
+      cardEdge("action-server", "checks"),
+      ...["out-wallet", "out-license", "out-log"].map((to) =>
+        cardEdge("checks", to),
+      ),
+    ],
+    "columns",
+  );
+  assert.deepEqual(plain(stack(trace)), [
+    "action-server",
+    "checks",
+    "out-wallet>",
+    "out-license>",
+    "out-log>",
+  ]);
+  // Dashboard money: two sources before the wallet, the sale lane unbroken, the payout branch under checkout.
+  assert.deepEqual(plain(stack(cardFlows.dashboard)), [
+    "funds",
+    "client",
+    "wallet",
+    "link",
+    "checkout",
+    "payout>",
+    "license",
+    "shop",
+  ]);
+  assert.deepEqual(plain(stack(officialFlow())), [
+    "action-assign",
+    "action-affiliate",
+    "checkout",
+    "sale",
+    "license",
+  ]);
+  // Every pinned stack still routes in the stack's own lanes, around the tiles.
+  for (const block of [plans, trace, cardFlows.dashboard, officialFlow()]) {
+    const layout = layoutFlow(block, true, 0, true);
+    for (const route of layout.card.routes)
+      assert(["gutter", "down", "bypass"].includes(route.kind), route.kind);
+    drawCard(block, layout);
+  }
+});
+
+test("a mounted card flow follows its stage width, in layout pixels, whatever its earlier layout", async () => {
+  const block = officialFlow();
+  const app = configure(Vue.createApp(SharedFlow, { block, variant: "card" }));
+  const state = app.mount(dom.window.document.getElementById("app"));
+  await Vue.nextTick();
+  const stage = dom.window.document.querySelector(".api-doc-content__stage");
+  let width = 1000;
+  let layoutWidth = 1000;
+  stage.getBoundingClientRect = () => ({ left: 0, top: 0, width, height: 400 });
+  Object.defineProperty(stage, "offsetWidth", {
+    configurable: true,
+    get: () => layoutWidth,
+  });
+  const threshold = flowHelpers.narrowThreshold(
+    block,
+    false,
+    0,
+    false,
+    undefined,
+    true,
+  );
+  assert.equal(threshold, 660);
+  const at = async (next, layout = next) => {
+    width = next;
+    layoutWidth = layout;
+    state.measure();
+    await Vue.nextTick();
+    await Vue.nextTick();
+    return stage.classList.contains("api-doc-content__stage--card-narrow");
+  };
+  assert.equal(await at(1000), false);
+  assert.equal(await at(390), true);
+  // One threshold: a stage just over it returns to columns at once.
+  assert.equal(await at(671), false);
+  // A dialog still scaling open reports half its width on screen; the layout width decides.
+  assert.equal(await at(500, 1000), false);
+  // A hidden dialog has no width and keeps its layout for when it opens again.
+  assert.equal(await at(0, 0), false);
+  app.unmount();
+});
+
+test("a card flow inside a scaled dialog measures and draws in layout pixels", async () => {
+  const block = officialFlow();
+  const layout = flowHelpers.layoutFlow(block, false, 0, true);
+  const app = configure(Vue.createApp(SharedFlow, { block, variant: "card" }));
+  const state = app.mount(dom.window.document.getElementById("app"));
+  await Vue.nextTick();
+  const stage = dom.window.document.querySelector(".api-doc-content__stage");
+  Object.defineProperty(stage, "offsetWidth", {
+    configurable: true,
+    get: () => 900,
+  });
+  // A wrapper scaled around the stage's corner, as a dialog's enter transition does.
+  const draw = async (scale) => {
+    const view = (x, y, w, h) => ({
+      left: 20 + x * scale,
+      top: 30 + y * scale,
+      width: w * scale,
+      height: h * scale,
+      right: 20 + (x + w) * scale,
+      bottom: 30 + (y + h) * scale,
+    });
+    stage.getBoundingClientRect = () => view(0, 0, 900, 400);
+    for (const cell of layout.cells)
+      state.tiles[0][cell.id].getBoundingClientRect = () =>
+        view(cell.column * 260, cell.row * 100, 200, 60);
+    state.measure();
+    await Vue.nextTick();
+    await Vue.nextTick();
+    return plain({
+      narrow: Boolean(state.narrow[0]),
+      boxes: state.boxes[0],
+      wires: state.wires[0].map((wire) => [wire.d, wire.note]),
+    });
+  };
+  const flat = await draw(1);
+  assert.equal(flat.narrow, false);
+  assert.equal(flat.boxes.license.x, 260);
+  assert.deepEqual(await draw(0.5), flat);
+  app.unmount();
+});
+
+test("card styles keep their zero padding, dashes and tones over the shared rules at every width", async () => {
+  const filename = fileURLToPath(
+    new URL("./SArticleFlow.vue", import.meta.url),
+  );
+  const { descriptor } = parse(readFileSync(filename, "utf8"), { filename });
+  const css = (
+    await Promise.all(
+      descriptor.styles.map((style) =>
+        compileStyleAsync({
+          source: style.content,
+          filename,
+          id: "flow",
+          scoped: style.scoped,
+          preprocessLang: style.lang,
+        }),
+      ),
+    )
+  )
+    .map((result) => result.code)
+    .join("\n");
+  /** Rules in force on a desktop or phone: the phone width query unwraps there, other media rules drop. */
+  const rulesAt = (phone) =>
+    [
+      ...css
+        .replace(
+          /@media([^{]*)\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g,
+          (_, query, inner) =>
+            phone && /max-width:\s*640px/.test(query) ? inner : "",
+        )
+        .matchAll(/([^{}]+)\{([^{}]*)\}/g),
+    ].flatMap(([, selectors, body], order) =>
+      selectors.split(",").map((selector) => ({
+        selector: selector.trim(),
+        body,
+        order,
+      })),
+    );
+  const ancestors = [
+    "api-doc-content",
+    "api-doc-content__flow",
+    "api-doc-content__flow--card",
+    "api-doc-content__stage",
+    "api-doc-content__stage--card",
+    "api-doc-content__wires",
+  ];
+  /** The declaration that wins for an element with these classes, by specificity and then order. */
+  const winner = (classes, property, phone = false) =>
+    rulesAt(phone)
+      .filter(({ selector, body }) => {
+        if (!new RegExp(`(^|;|\\s)${property}\\s*:`).test(body)) return false;
+        if (/[>+~]|:(?!:)/.test(selector.replace(/\[data-v-flow\]/g, "")))
+          return false;
+        const compounds = selector.split(/\s+/);
+        const own = compounds.at(-1).match(/\.[\w-]+/g) || [];
+        const all = selector.match(/\.[\w-]+/g) || [];
+        return (
+          own.every((name) => classes.includes(name.slice(1))) &&
+          all.every((name) =>
+            [...classes, ...ancestors].includes(name.slice(1)),
+          )
+        );
+      })
+      .map((rule) => ({
+        ...rule,
+        weight: (rule.selector.match(/\.[\w-]+|\[[^\]]+\]/g) || []).length,
+      }))
+      .sort((a, b) => a.weight - b.weight || a.order - b.order)
+      .at(-1)?.body;
+  assert.match(
+    winner(
+      ["api-doc-content__wire", "api-doc-content__wire--dashed"],
+      "stroke-dasharray",
+    ),
+    /stroke-dasharray:\s*4 3/,
+  );
+  assert.match(
+    winner(
+      ["api-doc-content__wire", "api-doc-content__wire--success"],
+      "stroke",
+    ),
+    /--v-theme-success/,
+  );
+  assert.match(
+    winner(["api-doc-content__head", "api-doc-content__head--error"], "fill"),
+    /--v-theme-error/,
+  );
+  // The card figure sits flush in its card on phones too; the article figure keeps its phone padding.
+  for (const phone of [false, true])
+    assert.match(
+      winner(
+        ["api-doc-content__flow", "api-doc-content__flow--card"],
+        "padding",
+        phone,
+      ),
+      /padding:\s*0\s*(;|$)/,
+    );
+  assert.match(
+    winner(["api-doc-content__flow"], "padding", true),
+    /padding:\s*16px/,
+  );
+  // Plain wires keep the length-based dash the draw-on animation needs.
+  assert.match(
+    winner(["api-doc-content__wire"], "stroke-dasharray"),
+    /--doc-flow-length/,
+  );
+});
+
+test("narrow card stacks put indented side branches right after the step that decides them", () => {
+  const { layoutFlow, narrowThreshold, CARD_TILE_MIN } = flowHelpers;
+  const block = cardFlows.links;
+  const layout = layoutFlow(block, true, 0, true);
+  assert.equal(layout.columns, 1);
+  const cell = Object.fromEntries(layout.cells.map((item) => [item.id, item]));
+  assert.deepEqual(
+    plain(layout.cells.filter((item) => item.indent).map((item) => item.id)),
+    ["commission", "held"],
+  );
+  for (const branch of ["commission", "held"]) {
+    const parent = block.edges.find((edge) => edge.to === branch).from;
+    assert.equal(cell[branch].row, cell[parent].row + 1);
+  }
+  for (const route of layout.card.routes)
+    assert(["gutter", "down", "bypass"].includes(route.kind), route.kind);
+  // Four minimum tracks and their gaps decide when a card flow stacks, the same threshold in both directions.
+  const dashboard = layoutFlow(cardFlows.dashboard, false, 0, true);
+  const wide =
+    4 * CARD_TILE_MIN +
+    dashboard.card.columnGaps.reduce((sum, gap) => sum + gap, 0);
+  for (const stacked of [false, true])
+    assert.equal(
+      narrowThreshold(cardFlows.dashboard, stacked, 0, false, undefined, true),
+      wide,
+    );
+  // Without the variant, layouts and connectors are unchanged.
+  assert.equal(layoutFlow(cardFlows.dashboard).card, undefined);
+  assert.deepEqual(
+    plain(layoutFlow(cardFlows.dashboard)),
+    plain(layoutFlow(cardFlows.dashboard, false, 0, false)),
+  );
+});
+
+test("the card variant renders hugging tiles, primary action steps and toned, dashed wires with plain labels", async () => {
+  const block = cardFlows.dashboard;
+  block.edges[3] = cardEdge("link", "checkout", "", { dashed: true });
+  const app = configure(
+    Vue.createApp(SharedFlow, { block, variant: "card", compact: true }),
+  );
+  const state = app.mount(dom.window.document.getElementById("app"));
+  await Vue.nextTick();
+  const document = dom.window.document;
+  const stage = document.querySelector(".api-doc-content__stage");
+  assert(document.querySelector(".api-doc-content__flow--card"));
+  assert(stage.classList.contains("api-doc-content__stage--card"));
+  assert(!stage.classList.contains("api-doc-content__stage--compact"));
+  assert.equal(document.querySelectorAll(".api-doc-content__index").length, 0);
+  assert.equal(
+    document.querySelectorAll(".api-doc-content__tile--indent").length,
+    0,
+  );
+  assert.deepEqual(
+    [...document.querySelectorAll(".api-doc-content__tile--action")].map(
+      (tile) => tile.dataset.nodeId,
+    ),
+    ["funds", "client", "link"],
+  );
+  assert.match(stage.style.gridTemplateColumns, /minmax\(150px, max-content\)/);
+  // Tiles keep their native button semantics.
+  assert.equal(
+    document.querySelector(".api-doc-content__tile").tagName,
+    "BUTTON",
+  );
+
+  const layout = state.layouts[0];
+  const { boxes, width } = cardBoxes(layout);
+  stage.getBoundingClientRect = () => ({
+    left: 40,
+    top: 20,
+    width,
+    height: 400,
+  });
+  for (const tile of document.querySelectorAll(".api-doc-content__tile")) {
+    const box = boxes[tile.dataset.nodeId];
+    tile.getBoundingClientRect = () => ({
+      left: box.x + 40,
+      top: box.y + 20,
+      width: box.w,
+      height: box.h,
+    });
+  }
+  assert(
+    width >=
+      flowHelpers.narrowThreshold(block, false, 0, false, undefined, true),
+  );
+  state.measure();
+  await Vue.nextTick();
+  const wires = document.querySelectorAll(".api-doc-content__wire");
+  assert.equal(wires.length, block.edges.length);
+  for (const wire of wires) orthogonalPoints(wire.getAttribute("d"));
+  assert(wires[7].classList.contains("api-doc-content__wire--success"));
+  assert.match(wires[7].getAttribute("marker-end"), /-card-0-success\)$/);
+  assert(wires[3].classList.contains("api-doc-content__wire--dashed"));
+  assert.equal(document.querySelectorAll(".api-doc-content__pill").length, 0);
+  assert.deepEqual(
+    [...document.querySelectorAll(".api-doc-content__note")].map(
+      (note) => note.textContent,
+    ),
+    ["Your share of the sale", "Order fee share"],
+  );
+  app.unmount();
+
+  // The same block without the variant keeps the article renderer: numbered tiles, pills, no card classes.
+  const ordinary = configure(Vue.createApp(SharedFlow, { block }));
+  const plainState = ordinary.mount(document.getElementById("app"));
+  await Vue.nextTick();
+  assert.equal(document.querySelector(".api-doc-content__stage--card"), null);
+  assert.equal(document.querySelector(".api-doc-content__tile--action"), null);
+  assert.equal(
+    document.querySelectorAll(".api-doc-content__index").length,
+    block.nodes.length,
+  );
+  assert.equal(plainState.layouts[0].card, undefined);
+  ordinary.unmount();
+});

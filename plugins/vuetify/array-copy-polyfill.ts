@@ -5,12 +5,16 @@
  * Web: https://selldone.com
  */
 
-/**
- * Vuetify 4 (through `@vuetify/v0`) calls the ES2023 copy methods
- * `Array#toSorted` and `Array#toReversed` while creating the display service.
- * The apps still target Chrome 107 and Firefox 104, which lack them, so the
- * whole app crashed on start there. Add only these two, before `createVuetify()`.
- */
+// Vuetify merges display options and sorts breakpoints during startup.
+if (typeof Object.hasOwn !== "function") {
+  Object.defineProperty(Object, "hasOwn", {
+    value: (target: object, key: PropertyKey) =>
+      Object.prototype.hasOwnProperty.call(target, key),
+    writable: true,
+    configurable: true,
+  });
+}
+
 const copies: Record<
   string,
   (this: ArrayLike<unknown>, ...args: any[]) => unknown[]

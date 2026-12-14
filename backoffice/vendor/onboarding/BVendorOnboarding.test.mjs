@@ -21,6 +21,8 @@ const transpile = source => ts.transpileModule(source, { compilerOptions: { esMo
 const enumExports = {};
 vm.runInNewContext(transpile(readFileSync(new URL('../../../../core-js/enums/vendor/VendorDocumentType.ts', import.meta.url), 'utf8')), { exports: enumExports });
 const documentTypes = enumExports.default;
+const helperExports = {};
+vm.runInNewContext(transpile(readFileSync(new URL('./vendorRequests.ts', import.meta.url), 'utf8')), { exports: helperExports, Intl, Date, Set, Math });
 const plain = value => JSON.parse(JSON.stringify(value));
 const record = (id = 17, accepted = null) => ({
   id, shop_id: 7, user_id: 99, user: { id: 99, name: 'Native applicant' }, created_at: '2024-12-01T10:00:00Z', accepted_at: accepted, rejected_at: null,
@@ -59,6 +61,7 @@ function fixture({ request = record(), modern = true, adminMode = true, marketpl
       if (name.includes('HtmlHelper')) return { SmartConvertTextToHtml: value => { guides.push(value); return value; } };
       if (name.includes('DynamicScriptDirective')) return { default: { getSSRProps: () => ({}) } };
       if (name.includes('DateMixin')) return { default: {} };
+      if (name.endsWith('/vendorRequests')) return helperExports;
       return { default: leaf(name.split('/').at(-1).replace('.vue', '')) };
     },
   });
@@ -72,22 +75,40 @@ function fixture({ request = record(), modern = true, adminMode = true, marketpl
     const rendered = {};
     vm.runInNewContext(transpile(template.code), { exports: rendered, require: () => Vue });
     const data = Object.fromEntries(Object.keys(component.data()).map(key => [key, state[key]]));
-    const app = Vue.createSSRApp({ ...component, created() { renderedState = this; }, watch: {}, data: () => ({ ...data }), render: rendered.render }, { modern: state.modern, adminMode: state.adminMode, shop: state.shop, modelValue: state.modelValue });
+    const app = Vue.createSSRApp({ ...component, created() { renderedState = this; }, watch: {}, data: () => ({ ...data }), render: rendered.render }, { modern: state.modern, adminMode: state.adminMode, shop: state.shop, modelValue: state.modelValue, ...Object.fromEntries(['update', 'updated', 'close'].map(name => [`on${name[0].toUpperCase()}${name.slice(1)}`, (...args) => events.push([name, ...args])])) });
     Object.assign(app.config.globalProperties, { $t: key => key, GlobalRules: { required: () => () => true, email: () => () => true }, getFromNowString: value => `relative:${value}`, getLocalTimeString: value => `exact:${value}`, getCountryName: value => `Country ${value}`, numeralFormat: value => `bytes:${value}` });
     for (const name of ['v-card', 'v-card-title', 'v-card-text', 'v-card-actions', 'v-icon', 'v-btn', 'v-tooltip', 'v-spacer', 'v-list-subheader', 'v-stepper', 'v-stepper-header', 'v-stepper-item', 'v-expand-transition', 'v-scroll-y-reverse-transition', 'v-form', 'v-text-field', 'v-textarea', 'v-chip', 'v-list-item', 'v-avatar', 'v-file-input', 'v-dialog', 'v-container', 'v-sheet', 'u-loading-progress', 'flag']) app.component(name, leaf(name));
     return renderToString(app);
   }
   return { state, component, requests, events, notices, calls, guides, icons, render, get renderedState() { return renderedState; } };
 }
-function choose(state, accepted) { state.step = 100; state.setDecision(accepted, true); }
 function response(accepted) { return { vendor_request: { accepted_at: accepted ? '2026-10-30T10:00:00Z' : null, rejected_at: accepted ? null : '2026-10-30T11:00:00Z' } }; }
 
-test('modern admin review is opt-in; the legacy/vendor wizard and native fetch remain available', async () => {
-  const f = fixture({ modern: false, adminMode: false });
+test('modern admin mode delegates the whole review to BVendorRequestReview with its context', async () => {
+  const f = fixture();
   assert.equal(f.component.props.modern.default, false);
+  assert.equal(f.state.modernReview, true);
+  assert.ok(f.component.components.BVendorRequestReview);
+  await f.render();
+  const review = f.calls.find(call => call.name === 'BVendorRequestReview');
+  assert.ok(review, 'the review renders in modern admin mode');
+  assert.equal(review.attrs.shop, f.state.shop);
+  assert.equal(review.attrs['model-value'], f.state.modelValue);
+  assert.ok(!f.calls.some(call => call.name === 'v-stepper'), 'the legacy wizard stays hidden');
+  // Re-emits the review's events for the page: update(request), updated(request, vendor), close.
+  const vendor = { id: 5 };
+  review.attrs.onUpdate({ id: 17 });
+  review.attrs.onUpdated(f.state.modelValue, vendor);
+  review.attrs.onClose();
+  assert.deepEqual(f.events.map(event => event[0]), ['update', 'updated', 'close']);
+  assert.equal(f.events[1][2], vendor);
+});
+
+test('the legacy/vendor wizard and native fetch remain available outside modern admin mode', async () => {
+  const f = fixture({ modern: false, adminMode: false });
   assert.equal(f.state.modernReview, false);
-  const html = await f.render();
-  assert.doesNotMatch(html, /b-vendor-onboarding-modern/);
+  await f.render();
+  assert.ok(!f.calls.some(call => call.name === 'BVendorRequestReview'));
   assert.ok(f.calls.some(call => call.name === 'v-stepper'));
   assert.ok(f.calls.some(call => call.name === 'v-text-field' && call.attrs.modelValue === 'Example business'));
   f.component.created.call(f.state);
@@ -96,167 +117,39 @@ test('modern admin review is opt-in; the legacy/vendor wizard and native fetch r
   await Promise.resolve();
   const vendorOptIn = fixture({ modern: true, adminMode: false });
   assert.equal(vendorOptIn.state.modernReview, false);
-  assert.doesNotMatch(await vendorOptIn.render(), /b-vendor-onboarding-modern/);
+  await vendorOptIn.render();
+  assert.ok(!vendorOptIn.calls.some(call => call.name === 'BVendorRequestReview'));
   vendorOptIn.state.acceptRequest(true);
-  assert.equal(vendorOptIn.requests.length, 0);
+  assert.equal(vendorOptIn.requests.length, 0, 'a vendor never sends an admin decision');
 });
 
-test('all six modern sections preserve every company/person/product/bank field as read-only values', async () => {
-  const f = fixture();
-  assert.deepEqual(plain(f.state.reviewSections.map(tab => tab.value)), [1, 2, 3, 4, 5, 100]);
-  const fields = { 1: ['name', 'address', 'postal_code', 'phone', 'email', 'web'], 2: ['name', 'country'], 3: ['description'], 4: ['name', 'account_name', 'account_number', 'routing_number', 'iban', 'swift', 'branch_address'] };
-  for (const [step, keys] of Object.entries(fields)) {
-    f.state.setReviewStep(Number(step));
-    assert.deepEqual(plain(f.state.reviewFields.map(field => field.key)), keys);
-    const html = await f.render();
-    for (const field of f.state.reviewFields) assert.ok(html.includes(field.key === 'country' ? 'Country DK' : field.value), field.key);
-    assert.ok(!f.calls.some(call => ['v-text-field', 'v-textarea', 'v-file-input', 'SCountrySelect'].includes(call.name)));
-    assert.equal(f.calls.filter(call => call.name === 'v-btn' && call.attrs['prepend-icon'] === 'save').length, 0);
-  }
-  f.state.$refs.reviewContent = { scrollTop: 160 };
-  f.state.setReviewStep(1);
-  assert.equal(f.state.step, 1);
-  assert.equal(f.state.$refs.reviewContent.scrollTop, 0);
-  f.state.$refs.reviewContent.scrollTop = 80;
-  f.state.setReviewStep(999);
-  assert.equal(f.state.step, 1);
-  assert.equal(f.state.$refs.reviewContent.scrollTop, 80);
-});
-
-test('existing accepted/rejected requests start with unchecked native verification choices', async () => {
-  const f = fixture({ request: record(17, '2024-12-07T20:25:00Z') });
-  assert.equal(f.state.accept, false); assert.equal(f.state.reject, false);
-  f.state.step = 100;
-  const html = await f.render();
-  const verifies = f.calls.filter(call => call.name === 'USmartVerify');
-  assert.equal(verifies.length, 2);
-  assert.ok(verifies.every(call => call.attrs['model-value'] === false && call.attrs.role === 'checkbox' && call.attrs.tabindex === 0));
-  assert.match(html, /exact:2024-12-07T20:25:00Z/);
-  f.state.setDecision(true, true); assert.equal(f.state.accept, true); assert.equal(f.state.reject, false);
-  f.state.setDecision(false, true); assert.equal(f.state.accept, false); assert.equal(f.state.reject, true);
-  f.state.setDecision(false, false); assert.equal(f.state.accept, false); assert.equal(f.state.reject, false);
-});
-
-test('native modern verification events and keyboard actions retain exclusive intent', async () => {
-  const f = fixture(); f.state.step = 100; await f.render();
-  const verifies = f.calls.filter(call => call.name === 'USmartVerify');
-  verifies[0].attrs['onUpdate:modelValue'](true);
-  assert.equal(f.renderedState.accept, true); assert.equal(f.renderedState.reject, false);
-  const event = { key: 'Enter', preventDefault() {} };
-  assert.ok(verifies.every(call => Array.isArray(call.attrs.onKeydown)));
-  verifies[1].attrs.onKeydown[0](event);
-  assert.equal(f.renderedState.accept, false); assert.equal(f.renderedState.reject, true);
-  f.renderedState.busy_accept = 'true'; verifies[0].attrs['onUpdate:modelValue'](true);
-  assert.equal(f.renderedState.accept, false); assert.equal(f.renderedState.reject, true);
-});
-
-test('missing bank, company and document values never gate an explicit administrator decision', async () => {
-  const request = { ...record(), company: {}, personal: {}, product: {}, bank: {}, attachments: [] };
-  const f = fixture({ request });
-  f.state.step = 4; assert.match(await f.render(), /marketplace_requests.modern.review.missing/);
-  choose(f.state, true); f.state.$refs.form.validate = () => { throw new Error('read-only review must not validate vendor submission fields'); };
-  const done = f.state.acceptRequest(true);
-  assert.equal(f.requests.length, 1); assert.deepEqual(plain(f.requests[0].payload), { accept: true });
-  f.requests[0].resolve(response(true)); await done;
-  assert.equal(request.accepted_at, '2026-10-30T10:00:00Z');
-});
-
-test('modern decision boundary requires admin mode, current Decision section, exact intent and no pending save', async () => {
-  const f = fixture();
-  f.state.acceptRequest(true); assert.equal(f.requests.length, 0);
-  f.state.accept = true; f.state.acceptRequest(true); assert.equal(f.requests.length, 0);
-  f.state.step = 100; f.state.reject = true; f.state.acceptRequest(true); assert.equal(f.requests.length, 0);
-  f.state.reject = false; f.state.acceptRequest('true'); assert.equal(f.requests.length, 0);
-  const done = f.state.acceptRequest(true); f.state.acceptRequest(true);
-  assert.equal(f.requests.length, 1); assert.equal(f.requests[0].url, '/fixture/shops/7/requests/17/accept');
-  f.requests[0].resolve(response(true)); await done; assert.equal(f.state.busy_accept, null);
-});
-
-test('success merges native request data, preserves relations and emits updated once for a filtered parent refresh', async () => {
-  const f = fixture(); const original = f.state.modelValue; const user = original.user;
-  choose(f.state, true); const done = f.state.acceptRequest(true); const data = response(true);
-  f.requests[0].resolve(data); await done;
-  assert.equal(f.state.modelValue, original); assert.equal(original.user, user);
-  assert.deepEqual(f.events.map(event => event[0]), ['update', 'updated', 'close']);
-  assert.equal(f.events[0][1], data.vendor_request); assert.equal(f.events[1][1], original);
-  assert.equal(f.state.shop.vendors.waiting_count, 2);
-  assert.equal(f.state.accept, false); assert.equal(f.state.reject, false);
-});
-
-test('re-review clears only the opposite server timestamp and does not decrement pending counts', async () => {
-  const f = fixture({ request: record(17, '2024-12-07T20:25:00Z') });
-  choose(f.state, false); const rejected = f.state.acceptRequest(false); f.requests[0].resolve(response(false)); await rejected;
-  assert.equal(f.state.modelValue.accepted_at, null); assert.equal(f.state.modelValue.rejected_at, '2026-10-30T11:00:00Z');
-  assert.equal(f.state.reviewStatus, 'rejected'); assert.equal(f.state.reviewDecisionDate, '2026-10-30T11:00:00Z');
-  assert.equal(f.state.shop.vendors.waiting_count, 3);
-  choose(f.state, true); const accepted = f.state.acceptRequest(true); f.requests[1].resolve(response(true)); await accepted;
-  assert.equal(f.state.modelValue.rejected_at, null); assert.equal(f.state.reviewStatus, 'accepted'); assert.equal(f.state.shop.vendors.waiting_count, 3);
-});
-
-test('denied and failed decisions retain explicit intent and allow a current-context retry', async () => {
-  for (const network of [false, true]) {
-    const f = fixture(); choose(f.state, false); const done = f.state.acceptRequest(false);
-    if (network) f.requests[0].reject(new Error('offline fixture')); else f.requests[0].resolve({ error: true, error_msg: 'Denied fixture' });
-    await done; assert.equal(f.events.length, 0); assert.equal(f.state.reject, true); assert.equal(f.state.busy_accept, null); assert.equal(f.state.modelValue.accepted_at, null);
-    assert.equal(f.notices[0][0], network ? 'network' : 'application');
-    const retry = f.state.acceptRequest(false); f.requests[1].resolve(response(false)); await retry;
-    assert.equal(f.events.filter(event => event[0] === 'updated').length, 1);
-  }
-});
-
-test('late successes/errors from a replaced request cannot mutate the new record or finish its busy state', async () => {
-  const f = fixture(); const old = f.state.modelValue; choose(f.state, true); const first = f.state.acceptRequest(true);
-  f.state.modelValue = record(18); f.component.watch.modelValue.call(f.state); choose(f.state, false); const second = f.state.acceptRequest(false);
-  f.requests[0].resolve(response(true)); await first;
-  assert.equal(f.state.busy_accept, 'false'); assert.equal(old.accepted_at, null); assert.equal(f.state.modelValue.accepted_at, null); assert.equal(f.events.length, 0);
-  f.requests[1].resolve(response(false)); await second;
-  assert.equal(f.state.modelValue.id, 18); assert.equal(f.state.reviewStatus, 'rejected'); assert.equal(f.state.shop.vendors.waiting_count, 2);
-  const stale = fixture(); choose(stale.state, true); const failed = stale.state.acceptRequest(true); stale.state.modelValue = record(19); stale.state.assign(); stale.requests[0].reject(new Error('late fixture')); await failed;
-  assert.equal(stale.notices.length, 0); assert.equal(stale.events.length, 0);
-});
-
-test('shop changes, mode changes and component disposal invalidate modern decision responses', async () => {
-  for (const change of ['shop', 'mode', 'unmount']) {
-    const f = fixture(); choose(f.state, true); const done = f.state.acceptRequest(true);
-    if (change === 'shop') { f.state.shop = { ...shop(), id: 8 }; f.component.watch['shop.id'].call(f.state); }
-    else if (change === 'mode') { f.state.adminMode = false; f.component.watch.modernReview.call(f.state); }
-    else f.component.beforeUnmount.call(f.state);
-    f.requests[0].resolve(response(true)); await done;
-    assert.equal(f.events.length, 0); assert.equal(f.notices.length, 0); assert.equal(f.state.modelValue.accepted_at, null);
-  }
-});
-
-test('modern documents retain every configured type, repeated embeds/links and orphaned attachment metadata', async () => {
-  const f = fixture();
-  f.state.shop.marketplace.documents = Object.values(documentTypes).map(type => ({ type: type.code, title: `Configured ${type.code}`, name: `Native ${type.code}`, guide: `<p>Guide ${type.code}</p>`, link: 'https://example.test/form', code: '<p>Configured form</p>' }));
-  f.state.shop.marketplace.documents.push({ type: 'Embed', title: 'Second embed', code: '<p>Second configured form</p>' }, { type: 'Link', title: 'Second link', link: 'https://example.test/second' });
-  f.state.modelValue.attachments = [{ id: 44, type: 'Business', name: 'registration.pdf', size: 1536, path: 'private-fixture-do-not-render', note: 'Native file note' }, { id: 45, type: 'FormerType', name: 'prior.jpg', size: 200 }];
-  assert.equal(f.state.reviewDocuments.length, Object.keys(documentTypes).length + 3);
-  f.state.step = 5; const html = await f.render();
-  for (const type of Object.keys(documentTypes)) assert.ok(html.includes(`Configured ${type}`), type);
-  for (const value of ['Second embed', 'Second link', 'registration.pdf', 'bytes:1536', 'PDF', 'Native file note', 'prior.jpg']) assert.ok(html.includes(value), value);
-  assert.doesNotMatch(html, /private-fixture-do-not-render/);
-  const downloads = f.calls.filter(call => call.name === 'v-btn' && call.attrs.href?.includes('/attachments/'));
-  assert.deepEqual(downloads.map(call => call.attrs.href), ['/fixture/shops/7/requests/17/attachments/44', '/fixture/shops/7/requests/17/attachments/45']);
-  assert.ok(downloads.every(call => call.attrs.target === '_blank' && call.attrs.rel === 'noopener noreferrer'));
-  assert.ok(f.calls.filter(call => call.name === 'v-btn' && call.attrs.href?.startsWith('https:')).every(call => call.attrs.target === '_blank' && call.attrs.rel === 'noopener noreferrer'));
-  assert.ok(f.icons.includes('registration.pdf')); assert.ok(f.guides.includes('<p>Guide Business</p>'));
-  assert.ok(!f.calls.some(call => call.name === 'v-file-input'));
-  const embed = f.state.reviewDocuments.find(doc => doc.type === 'Embed'); f.state.showEmbedForm(embed);
-  assert.equal(f.state.selected_embed, embed); assert.equal(f.state.dialog_embed, true); assert.equal(f.requests.length, 0);
-});
-
-test('empty and unsubmitted configured documents are explicit read-only states', async () => {
-  const f = fixture(); f.state.step = 5;
-  assert.match(await f.render(), /marketplace_requests.modern.review.emptyDocuments/);
-  f.state.shop.marketplace.documents = [{ type: 'Business' }];
-  assert.match(await f.render(), /marketplace_requests.modern.review.missingDocument/);
-  assert.ok(!f.calls.some(call => call.name === 'v-file-input'));
-  assert.equal(f.requests.length, 0);
+test('every Embed and Link requirement appears; each upload type appears once', async () => {
+  const marketplaceShop = shop();
+  marketplaceShop.marketplace.documents = [
+    { type: 'Embed', title: 'Tax form', code: '<form>tax</form>' },
+    { type: 'Business', title: 'Business license' },
+    { type: 'Link', title: 'Seller agreement', link: 'https://agreement.example.test' },
+    { type: 'Embed', title: 'Shipping survey', code: '<form>survey</form>' },
+    { type: 'Business', title: 'Second business file' },
+    { type: 'Link', title: 'Return policy', link: 'https://returns.example.test' },
+    { type: 'Identification', title: 'ID card' },
+  ];
+  const f = fixture({ modern: false, adminMode: false, marketplaceShop });
+  assert.deepEqual(plain(f.state.documents_embed.map(doc => doc.title)), ['Tax form', 'Shipping survey']);
+  assert.deepEqual(plain(f.state.documents_link.map(doc => doc.title)), ['Seller agreement', 'Return policy']);
+  assert.deepEqual(plain(f.state.documents_upload.map(doc => doc.title)), ['Business license', 'ID card']);
+  f.state.step = 5;
+  await f.render();
+  const headers = f.calls.filter(call => call.name === 'UWidgetHeader').map(call => call.attrs.title);
+  for (const title of ['Tax form', 'Shipping survey', 'Seller agreement', 'Return policy', 'Business license', 'ID card']) assert.ok(headers.includes(title), `${title} is shown`);
+  assert.ok(!headers.includes('Second business file'), 'a repeated upload type is shown once');
+  const links = f.calls.filter(call => call.name === 'v-btn' && call.attrs.href).map(call => call.attrs.href);
+  assert.deepEqual(links, ['https://agreement.example.test', 'https://returns.example.test']);
 });
 
 test('legacy administrator decision events and existing counter semantics remain unchanged', async () => {
   const f = fixture({ modern: false, request: record(17, '2024-12-07T20:25:00Z') });
+  assert.equal(f.state.modernReview, false);
   const done = f.state.acceptRequest(false); f.requests[0].resolve(response(false)); await done;
   assert.deepEqual(f.events.map(event => event[0]), ['update', 'close']);
   assert.equal(f.state.shop.vendors.waiting_count, 2);

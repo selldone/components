@@ -7,7 +7,8 @@
         :class="{
           'api-doc-content__flow--armed': block.animated && !played[blockIndex],
           'api-doc-content__flow--play': block.animated && played[blockIndex],
-          'api-doc-content__flow--compact': compact,
+          'api-doc-content__flow--compact': compactRail,
+          'api-doc-content__flow--card': card,
         }"
       >
         <slot v-if="$slots.caption" name="caption" />
@@ -25,28 +26,35 @@
           :class="[
             `api-doc-content__stage--${layouts[blockIndex].kind}`,
             {
-              'api-doc-content__stage--compact': compact && !narrow[blockIndex],
+              'api-doc-content__stage--compact':
+                compactRail && !narrow[blockIndex],
               'api-doc-content__stage--compact-column':
-                compact && narrow[blockIndex],
+                compactRail && narrow[blockIndex],
+              'api-doc-content__stage--card': card,
+              'api-doc-content__stage--card-narrow': card && narrow[blockIndex],
               'api-doc-content__stage--disclosure': detailMode,
               'api-doc-content__stage--extended':
-                !compact &&
+                !compactRail &&
+                !card &&
                 block.nodes.length > 6 &&
                 layouts[blockIndex].kind === 'rail' &&
                 layouts[blockIndex].columns > 1,
             },
           ]"
-          :style="{
-            '--doc-flow-columns': layouts[blockIndex].columns,
-            '--doc-flow-rows': layouts[blockIndex].rows,
-            '--doc-flow-step': `${steps[blockIndex]}s`,
-            '--doc-flow-gutter': `${stageGutter(blockIndex)}px`,
-            '--doc-flow-gap-extra': `${(layouts[blockIndex].stacked || 0) * 28}px`,
-            '--doc-flow-label-room': `${labelRoom(blockIndex)}px`,
-            '--doc-flow-compact-gap': detailMode
-              ? `${detailRail.gap}px`
-              : undefined,
-          }"
+          :style="[
+            {
+              '--doc-flow-columns': layouts[blockIndex].columns,
+              '--doc-flow-rows': layouts[blockIndex].rows,
+              '--doc-flow-step': `${steps[blockIndex]}s`,
+              '--doc-flow-gutter': `${stageGutter(blockIndex)}px`,
+              '--doc-flow-gap-extra': `${(layouts[blockIndex].stacked || 0) * 28}px`,
+              '--doc-flow-label-room': `${labelRoom(blockIndex)}px`,
+              '--doc-flow-compact-gap': detailMode
+                ? `${detailRail.gap}px`
+                : undefined,
+            },
+            cardStage(blockIndex),
+          ]"
         >
           <slot
             name="stage-decoration"
@@ -72,13 +80,43 @@
               >
                 <path class="api-doc-content__head" d="M0 0 L8 4 L0 8 Z" />
               </marker>
+              <!-- Card variant: a smaller solid head, one per wire tone. -->
+              <template v-if="card">
+                <marker
+                  v-for="tone in ['', 'success', 'error', 'warning']"
+                  :id="`${uid}-card-${blockIndex}-${tone}`"
+                  :key="tone"
+                  orient="auto"
+                  markerWidth="6"
+                  markerHeight="6"
+                  refX="5.5"
+                  refY="3"
+                  overflow="visible"
+                >
+                  <path
+                    class="api-doc-content__head"
+                    :class="tone && `api-doc-content__head--${tone}`"
+                    d="M0 0 L6 3 L0 6 Z"
+                  />
+                </marker>
+              </template>
             </defs>
             <path
               v-for="(wire, wireIndex) in wires[blockIndex] || []"
               :key="`wire-${wireIndex}`"
               class="api-doc-content__wire"
+              :class="
+                card && [
+                  wire.tone && `api-doc-content__wire--${wire.tone}`,
+                  { 'api-doc-content__wire--dashed': wire.dashed },
+                ]
+              "
               :d="wire.d"
-              :marker-end="`url(#${uid}-head-${blockIndex})`"
+              :marker-end="
+                card
+                  ? `url(#${uid}-card-${blockIndex}-${wire.tone || ''})`
+                  : `url(#${uid}-head-${blockIndex})`
+              "
               :style="{
                 '--doc-flow-length': wire.length,
                 '--doc-flow-stage': wire.stage,
@@ -110,7 +148,10 @@
                     arrivals[blockIndex]?.[node.id],
                   // Captions and outcomes line up with the label after the shared icon.
                   'api-doc-content__tile--indent':
-                    node.icon && !$slots['node-icon'],
+                    node.icon && !$slots['node-icon'] && !card,
+                  'api-doc-content__tile--action': card && node.action === true,
+                  'api-doc-content__tile--bare':
+                    card && !node.icon && !$slots['node-icon'],
                 },
               ]"
               :style="tileStyle(blockIndex, node.id)"
@@ -135,9 +176,12 @@
                 </slot>
                 <strong>{{ node.label }}</strong>
                 <slot name="node-indicator" :node="node" :index="index">
-                  <span class="api-doc-content__index" aria-hidden="true">{{
-                    index + 1
-                  }}</span>
+                  <span
+                    v-if="!card"
+                    class="api-doc-content__index"
+                    aria-hidden="true"
+                    >{{ index + 1 }}</span
+                  >
                 </slot>
               </span>
               <slot name="node-caption" :node="node">
@@ -185,7 +229,15 @@
 
           <template v-for="(wire, wireIndex) in wires[blockIndex] || []">
             <span
-              v-if="wire.label"
+              v-if="wire.label && wire.note"
+              :key="`note-${wireIndex}`"
+              class="api-doc-content__note"
+              aria-hidden="true"
+              :style="noteStyle(wire.note)"
+              >{{ wire.label }}</span
+            >
+            <span
+              v-else-if="wire.label"
               :key="`pill-${wireIndex}`"
               class="api-doc-content__pill"
               :class="{ 'api-doc-content__pill--end': wire.align === 'end' }"
@@ -272,6 +324,8 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import {
+  CARD_INDENT,
+  CARD_TILE_MIN,
   connectorPath,
   edgeStages,
   laneGutter,
@@ -282,6 +336,7 @@ import {
   sideLabelRoom,
   type ApiDocFlowBlock,
   type ApiDocFlowBox,
+  type ApiDocFlowConnector,
   type ApiDocFlowLayout,
   type ApiDocFlowTone,
 } from "./flow-content";
@@ -293,10 +348,15 @@ interface Wire {
   length: number;
   align?: "end";
   below?: boolean;
+  note?: ApiDocFlowConnector["note"];
   label: string;
   stage: number;
   travel: number;
+  /** Card variant only. */
+  dashed?: boolean;
+  tone?: ApiDocFlowTone;
 }
+const WIRE_TONES: ApiDocFlowTone[] = ["success", "error", "warning"];
 
 /** Template refs arrive as elements or component instances; only real elements can be measured. */
 const asElement = (el: unknown): HTMLElement | null =>
@@ -319,6 +379,11 @@ export default defineComponent({
     railColumns: { type: Number, default: 0 },
     /** Runtime product rails: icon-over-label tiles, as many per row as the measured stage fits. */
     compact: { type: Boolean, default: false },
+    /**
+     * Runtime presentation. "card": tiles that hug their text with the icon beside it, orthogonal wires through
+     * the gaps and an indented stack on narrow stages; it replaces `compact`. Empty keeps the article renderer.
+     */
+    variant: { type: String as PropType<"" | "card">, default: "" },
     legendLabels: {
       type: Object as PropType<
         Partial<Record<ApiDocFlowTone | "data", string>>
@@ -349,6 +414,13 @@ export default defineComponent({
     };
   },
   computed: {
+    card(): boolean {
+      return this.variant === "card";
+    },
+    /** The compact rail applies only without the card variant. */
+    compactRail(): boolean {
+      return this.compact && !this.card;
+    },
     detailMode(): boolean {
       return this.interactive && !!this.$slots["node-detail"];
     },
@@ -377,6 +449,7 @@ export default defineComponent({
             block,
             this.narrow[index] === true,
             this.railColumnsFor(index),
+            this.card,
           );
       });
       return out;
@@ -425,16 +498,27 @@ export default defineComponent({
     activeNode() {
       this.$nextTick(() => this.measure());
     },
+    variant() {
+      this.$nextTick(() => this.measure());
+    },
   },
   mounted() {
     if (typeof ResizeObserver !== "undefined") {
       // Layout writes must run after observer delivery, coalesced into one frame.
       this.resize = new ResizeObserver(() => {
         if (this.resizeFrame !== null) return;
-        this.resizeFrame = requestAnimationFrame(() => {
+        const frame = (this.resizeFrame = requestAnimationFrame(() => {
           this.resizeFrame = null;
           this.measure();
-        });
+        }));
+        // Background tabs pause animation frames; a card flow still follows a dialog resized out of view.
+        if (this.card)
+          setTimeout(() => {
+            if (this.resizeFrame !== frame) return;
+            cancelAnimationFrame(frame);
+            this.resizeFrame = null;
+            this.measure();
+          }, 120);
       });
     }
     if (typeof IntersectionObserver !== "undefined") {
@@ -479,6 +563,7 @@ export default defineComponent({
   beforeUnmount() {
     this.resize?.disconnect();
     if (this.resizeFrame !== null) cancelAnimationFrame(this.resizeFrame);
+    this.resizeFrame = null;
     this.intersection?.disconnect();
     this.direction?.disconnect();
   },
@@ -523,6 +608,15 @@ export default defineComponent({
     tileStyle(index: number, id: string) {
       const cell = this.layouts[index]?.cells.find((item) => item.id === id);
       const arrival = this.arrivals[index]?.[id];
+      if (this.card && cell)
+        // Card grids interleave tile tracks with sized gap tracks (see cardStage).
+        return {
+          gridColumn: `${cell.column * 2 + 1}`,
+          gridRow: `${cell.row * 2 + 1} / span ${cell.span * 2 - 1}`,
+          marginInlineStart: cell.indent ? `${CARD_INDENT}px` : undefined,
+          "--doc-flow-stage": arrival?.stage ?? 0,
+          "--doc-flow-travel": `${arrival?.travel ?? 0.6}s`,
+        };
       const detailRow = this.inlineDetailRow(index);
       let row = cell ? cell.row + 1 : 0;
       if (detailRow && row >= detailRow) row++;
@@ -533,8 +627,41 @@ export default defineComponent({
         "--doc-flow-travel": `${arrival?.travel ?? 0.6}s`,
       };
     },
+    /** Card variant: tile tracks between CARD_TILE_MIN and their content, gap tracks and outer padding from the layout. */
+    cardStage(index: number) {
+      const layout = this.layouts[index];
+      if (!this.card || !layout?.card) return {};
+      const { columnGaps, rowGaps } = layout.card;
+      const tracks = (count: number, track: string, gaps: number[]) =>
+        Array.from({ length: count }, (_, at) =>
+          at ? `${gaps[at]}px ${track}` : track,
+        ).join(" ");
+      return {
+        gridTemplateColumns: tracks(
+          layout.columns,
+          this.narrow[index]
+            ? "minmax(0, 1fr)"
+            : `minmax(${CARD_TILE_MIN}px, max-content)`,
+          columnGaps,
+        ),
+        gridTemplateRows: tracks(layout.rows, "auto", rowGaps),
+        paddingBlock: `${rowGaps[0]}px ${rowGaps[layout.rows]}px`,
+        paddingInline: `${columnGaps[0]}px ${columnGaps[layout.columns]}px`,
+      };
+    },
+    noteStyle(note: NonNullable<Wire["note"]>) {
+      const x = { left: "0", center: "-50%", right: "-100%" }[note.align];
+      const y = { above: "-100%", middle: "-50%", below: "0" }[note.place];
+      return {
+        left: `${note.x}px`,
+        top: `${note.y}px`,
+        maxWidth: `${note.room}px`,
+        transform: `translate(${x}, ${y})`,
+      };
+    },
     inlineDetailRow(index: number): number {
-      if (!this.compact || !this.narrow[index] || !this.activeDetail) return 0;
+      if (!this.compactRail || !this.narrow[index] || !this.activeDetail)
+        return 0;
       const cell = this.layouts[index]?.cells.find(
         (item) => item.id === this.activeNode,
       );
@@ -557,7 +684,7 @@ export default defineComponent({
     },
     /** Narrow columns reserve their bypass lanes at the inline end so a skip link never crosses a tile. */
     railColumnsFor(index: number): number {
-      return (this.compact && this.fits[index]) || this.railColumns;
+      return (this.compactRail && this.fits[index]) || this.railColumns;
     },
     stageGutter(index: number): number {
       const layout = this.layouts[index];
@@ -573,9 +700,24 @@ export default defineComponent({
         if (block.type !== "flow") return;
         const stage = this.stages[index];
         if (!stage) return;
-        const rect = stage.getBoundingClientRect();
+        let rect = stage.getBoundingClientRect();
+        // Card flows measure in layout pixels: an opening dialog scales the stage, and a hidden one has no width.
+        const scale =
+          this.card &&
+          stage.offsetWidth > 0 &&
+          Math.abs(rect.width / stage.offsetWidth - 1) > 0.01
+            ? rect.width / stage.offsetWidth
+            : 1;
+        if (this.card && rect.width === 0) return;
+        if (scale !== 1)
+          rect = {
+            left: rect.left,
+            top: rect.top,
+            width: rect.width / scale,
+            height: rect.height / scale,
+          } as DOMRect;
         // Compact rails fit their columns to the stage width; the stage width does not depend on them.
-        if (this.compact && rect.width > 0) {
+        if (this.compactRail && rect.width > 0) {
           const fit = compactRailColumns(
             block.nodes.length,
             rect.width,
@@ -597,8 +739,9 @@ export default defineComponent({
               block,
               wasNarrow,
               this.railColumnsFor(index),
-              this.compact,
+              this.compactRail,
               this.detailMode ? detailRail : undefined,
+              this.card,
             );
         // A layout that keeps flipping (the container resizes with the column) stays as it is and is drawn.
         const now = Date.now();
@@ -610,6 +753,9 @@ export default defineComponent({
           this.$nextTick(() => this.measure());
           return;
         }
+        // A card stage's width never depends on its layout, so try again once the flips have aged out.
+        if (narrow !== wasNarrow && this.card)
+          setTimeout(() => this.measure(), 520);
         const rtl =
           typeof getComputedStyle === "function" &&
           getComputedStyle(stage).direction === "rtl";
@@ -628,20 +774,20 @@ export default defineComponent({
             ? Math.max(box.height, inlineDetail.bottom - box.top)
             : box.height;
           const measured: ApiDocFlowBox = {
-            x: box.left - rect.left,
-            y: box.top - rect.top,
-            w: box.width,
-            h: height,
+            x: (box.left - rect.left) / scale,
+            y: (box.top - rect.top) / scale,
+            w: box.width / scale,
+            h: height / scale,
           };
           const anchor = tile
             .querySelector?.("[data-flow-anchor]")
             ?.getBoundingClientRect();
           if (anchor && anchor.width > 0 && anchor.height > 0) {
             measured.anchor = {
-              x: anchor.left - rect.left,
-              y: anchor.top - rect.top,
-              w: anchor.width,
-              h: anchor.height,
+              x: (anchor.left - rect.left) / scale,
+              y: (anchor.top - rect.top) / scale,
+              w: anchor.width / scale,
+              h: anchor.height / scale,
             };
           }
           boxes[node.id] = measured;
@@ -668,15 +814,20 @@ export default defineComponent({
             lane: layout.edgeLanes?.[edgeIndex] ?? -1,
             stack: layout.edgeStacks?.[edgeIndex] ?? 0,
             railBoxes:
-              !this.compact &&
+              !this.compactRail &&
               block.nodes.length > 6 &&
               layout.kind === "rail" &&
               layout.columns > 1
                 ? Object.values(boxes)
                 : undefined,
             detour: layout.detours?.[edgeIndex],
-            boxes: layout.kind === "tree" ? Object.values(boxes) : undefined,
+            boxes:
+              layout.kind === "tree" || layout.card
+                ? Object.values(boxes)
+                : undefined,
             offset: reverse < 0 ? 0 : reverse > edgeIndex ? -5 : 5,
+            card: layout.card?.routes[edgeIndex],
+            width: rect.width,
           });
           return [
             {
@@ -684,6 +835,14 @@ export default defineComponent({
               label: edge.label,
               stage: stages[edgeIndex],
               travel: this.travelTime(index, edgeIndex),
+              ...(layout.card
+                ? {
+                    dashed: edge.dashed === true,
+                    tone: WIRE_TONES.includes(edge.tone as ApiDocFlowTone)
+                      ? edge.tone
+                      : undefined,
+                  }
+                : {}),
             },
           ];
         });
@@ -844,6 +1003,122 @@ export default defineComponent({
     min-height: 0;
     padding: 9px 12px;
   }
+  // Card variant: the figure sits inside a product card, so it adds no second surface. Tiles hug their text
+  // beside a soft icon square; the layout sizes every gap track, so the diagram keeps its inline-start edge
+  // instead of stretching. Two classes outrank the shared stage gaps and the phone padding.
+  &__flow.api-doc-content__flow--card {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  &__stage.api-doc-content__stage--card {
+    --doc-flow-wire: color-mix(
+      in srgb,
+      rgb(var(--v-theme-on-surface)) 38%,
+      rgb(var(--v-theme-surface))
+    );
+    gap: 0;
+    justify-content: start;
+    margin-top: 0;
+  }
+  &__caption + &__stage--card {
+    margin-top: 16px;
+  }
+  &__stage--card &__tile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    align-self: center;
+    gap: 0 10px;
+    max-width: 240px;
+    min-height: 0;
+    padding: 10px 12px;
+    border-color: rgba(var(--v-theme-on-surface), 0.12);
+    box-shadow: 0 1px 2px rgba(var(--v-theme-on-surface), 0.04);
+  }
+  &__stage--card-narrow &__tile {
+    max-width: none;
+  }
+  &__stage--card &__tile-head {
+    display: contents;
+    strong {
+      grid-column: 2;
+      grid-row: 1;
+      overflow-wrap: break-word;
+    }
+  }
+  &__stage--card &__icon {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    color: rgba(var(--v-theme-on-surface), 0.66);
+    background: rgba(var(--v-theme-on-surface), 0.05);
+  }
+  &__stage--card &__tile--decision &__icon {
+    background: none;
+  }
+  &__stage--card &__tile-caption,
+  &__stage--card &__outcome {
+    grid-column: 2;
+    margin-top: 2px;
+  }
+  &__stage--card &__tile-caption {
+    font-size: 12px;
+    line-height: 17px;
+    direction: inherit;
+    overflow-wrap: break-word;
+  }
+  &__stage--card &__tile--bare {
+    grid-template-columns: minmax(0, 1fr) auto;
+    strong,
+    .api-doc-content__tile-caption,
+    .api-doc-content__outcome {
+      grid-column: 1;
+    }
+  }
+  // Steps the reader takes: a primary border and icon, kept on hover.
+  &__stage--card &__tile.api-doc-content__tile--action {
+    border-color: rgb(var(--v-theme-primary));
+    box-shadow: inset 0 0 0 0.5px rgb(var(--v-theme-primary));
+    .api-doc-content__icon {
+      color: rgb(var(--v-theme-primary));
+      background: rgba(var(--v-theme-primary), 0.1);
+    }
+  }
+  &__stage--card &__wires {
+    stroke-linejoin: round;
+  }
+  // Two classes: the shared wire and head rules below would otherwise reset the dash and the tone.
+  &__wire.api-doc-content__wire--dashed {
+    stroke-dasharray: 4 3;
+  }
+  @each $tone in success, error, warning {
+    &__wire.api-doc-content__wire--#{$tone} {
+      stroke: rgb(var(--v-theme-#{$tone}));
+    }
+    &__head.api-doc-content__head--#{$tone} {
+      fill: rgb(var(--v-theme-#{$tone}));
+    }
+  }
+  // A short label on a straight segment, over the surface so a wire behind it never runs through the text.
+  &__note {
+    position: absolute;
+    z-index: 2;
+    width: max-content;
+    max-width: 120px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgb(var(--v-theme-surface));
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 15px;
+    color: rgba(var(--v-theme-on-surface), 0.66);
+    text-align: center;
+    pointer-events: none;
+  }
+
   &__detail--inline {
     position: relative;
     z-index: 1;
@@ -1126,6 +1401,23 @@ export default defineComponent({
         var(--doc-flow-travel)
     );
   }
+  // A dashed wire cannot be drawn on by its dash offset, so it fades in at its stage.
+  &__flow--armed &__wire--dashed {
+    opacity: 0;
+  }
+  &__flow--play &__wire--dashed {
+    stroke-dashoffset: 0;
+    animation-name: api-doc-wire-fade;
+  }
+}
+
+@keyframes api-doc-wire-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .api-doc-content:dir(rtl) .api-doc-content__direction {
@@ -1202,6 +1494,9 @@ export default defineComponent({
   }
   .api-doc-content__flow--play .api-doc-content__pulse {
     opacity: 0;
+  }
+  .api-doc-content__flow--armed .api-doc-content__wire--dashed {
+    opacity: 1;
   }
   .api-doc-content__tile {
     transition: none;

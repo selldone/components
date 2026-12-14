@@ -12,205 +12,427 @@
   - Tread carefully, for you're treading on dreams.
   -->
 
+<!--
+  Add payout: the one payout editor of the Wallets ("Pay vendor") and Payouts
+  ("Add payout") tabs. Modern: a 960px dialog with the vendor's wallet now and
+  after, and a confirm tick above the balance (allowed, never blocked).
+  Without `modern` it keeps the older full-page form.
+-->
 <template>
-  <v-card flat :class="{ 'b-vendor-payout-add--modern sd-modern-widget text-start': modern, 'b-vendor-payout-add--detail': modern && payment, 'b-vendor-payout-add--create': modern && !payment }">
-    <v-card-title :class="{ 'b-vendor-payout-add__header': modern }">
-      <template v-if="modern">
-        <span v-if="!payment" class="b-vendor-payout-add__header-icon"><v-icon aria-hidden="true">payments</v-icon></span>
-        <div class="b-vendor-payout-add__header-copy">
-          <h2>{{ $t(payment ? 'marketplace_payouts.modern.detailTitle' : 'marketplace_wallets.payout.title') }}</h2>
-          <p v-if="!payment">{{ $t('marketplace_wallets.payout.subtitle') }}</p>
-        </div>
-        <v-btn icon variant="text" class="sd-modern-icon-button" :aria-label="$t('global.actions.close')" :disabled="busy || busy_delete" @click="close">
-          <v-icon aria-hidden="true">close</v-icon>
-          <v-tooltip activator="parent" location="top" open-on-focus content-class="sd-modern-tooltip text-start">{{ $t('global.actions.close') }}</v-tooltip>
-        </v-btn>
-      </template>
-    </v-card-title>
-    <v-card-text :class="{ 'b-vendor-payout-add__body': modern, 'sd-modern-canvas': modern && !payment }">
-      <template v-if="modern && payment">
-        <div class="b-vendor-payout-add__identity">
-          <b-vendor-box v-if="payment.vendor" :vendor="payment.vendor" modern />
-          <span v-else>{{ $t('global.commons.vendor') }} #{{ payment.vendor_id }}</span>
-          <span v-if="payment.option">{{ payment.option === 'bank' ? $t('vendor_payout_add.bank_transfer.title') : getName(payment.option) }}</span>
-        </div>
-        <dl class="b-vendor-payout-add__details">
-          <div><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.originalAmount') }}</dt><dd><u-price :amount="payment.amount" :currency="payment.currency" /><bdi class="ms-2 b-vendor-payout-add__detail-label">{{ payment.currency }}</bdi></dd></div>
-          <div><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.totalReversed') }}</dt><dd><u-price :amount="-Number(payment.reversal || 0)" :currency="payment.currency" /></dd></div>
-          <div><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.remaining') }}</dt><dd><u-price :amount="remainingAmount" :currency="payment.currency" /></dd></div>
-          <div><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.officer') }}</dt><dd class="b-vendor-payout-add__officer"><v-avatar v-if="payment.staff_id" size="28" class="avatar-gradient -thin -user"><v-img :src="getUserAvatar(payment.staff_id)" /></v-avatar><span>{{ payment.staff_id ? payment.staff?.name || $t('marketplace_payouts.modern.userId', { id: payment.staff_id }) : $t('global.commons.system') }}</span></dd></div>
-          <div><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.verified') }}</dt><dd><template v-if="payment.verified_at">{{ getFromNowString(payment.verified_at) }}<small>{{ getLocalTimeString(payment.verified_at) }}</small></template><span v-else>{{ $t('marketplace_payouts.modern.unverified') }}</span></dd></div>
-          <div><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.created') }}</dt><dd>{{ getFromNowString(payment.created_at) }}<small>{{ getLocalTimeString(payment.created_at) }}</small></dd></div>
-          <div v-if="payment.deleted_at"><dt class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.deleted') }}</dt><dd>{{ getFromNowString(payment.deleted_at) }}<small>{{ getLocalTimeString(payment.deleted_at) }}</small></dd></div>
-        </dl>
-        <div class="b-vendor-payout-add__detail-note"><h3 class="b-vendor-payout-add__detail-label">{{ $t('marketplace_payouts.modern.note') }}</h3><p dir="auto">{{ payment.note || '—' }}</p></div>
-        <section class="b-vendor-payout-add__history">
-          <h3>{{ $t('marketplace_payouts.modern.reversalHistory') }}</h3>
-          <div v-for="(entry, index) in payment.reversal_detail || []" :key="index" class="b-vendor-payout-add__history-entry">
-            <u-price :amount="-entry.amount" :currency="entry.currency || payment.currency" />
-            <div><p>{{ entry.reason || $t('global.actions.reverse_fund') }}</p><span v-if="entry.user_id" class="b-vendor-payout-add__officer"><v-avatar size="24" class="avatar-gradient -thin -user"><v-img :src="getUserAvatar(entry.user_id)" /></v-avatar><small>{{ $t('marketplace_payouts.modern.userId', { id: entry.user_id }) }}</small></span><small v-if="entry.date">{{ getFromNowString(entry.date) }} · {{ getLocalTimeString(entry.date) }}</small></div>
+  <v-card
+    flat
+    :class="{ 'b-payout-dialog b-vendor-payout-add--modern': modern }"
+  >
+    <header v-if="modern" class="b-payout-dialog__head">
+      <div class="b-payout-dialog__heading">
+        <h2 class="b-payout-dialog__title">{{ t("title") }}</h2>
+        <p class="b-payout-dialog__sub">{{ t("subtitle") }}</p>
+      </div>
+      <v-btn
+        icon
+        variant="text"
+        class="sd-modern-icon-button b-payout-dialog__close"
+        :aria-label="$t('global.actions.close')"
+        :disabled="busy"
+        @click="close"
+      >
+        <v-icon aria-hidden="true">close</v-icon>
+        <v-tooltip
+          activator="parent"
+          location="top"
+          open-on-focus
+          content-class="sd-modern-tooltip text-start"
+          >{{ $t("global.actions.close") }}</v-tooltip
+        >
+      </v-btn>
+    </header>
+    <v-card-text :class="{ 'b-payout-dialog__body': modern }">
+      <div v-if="modern" class="b-vendor-payout-add__grid">
+        <div class="b-vendor-payout-add__form">
+          <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃ Vendor and currency ▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
+          <b-vendor-payout-vendor-field
+            v-model="picked_vendor"
+            :shop="shop"
+            :disabled="busy"
+          />
+          <div>
+            <span id="b-payout-add-currency" class="b-payout-dialog__label">{{
+              t("currency.label")
+            }}</span>
+            <div
+              role="radiogroup"
+              aria-labelledby="b-payout-add-currency"
+              class="b-vendor-payout-add__currencies"
+            >
+              <button
+                v-for="code in currencyChoices"
+                :key="code"
+                type="button"
+                role="radio"
+                :aria-checked="String(code === currency)"
+                class="b-vendor-payout-add__currency"
+                :disabled="busy"
+                @click="currency = code"
+              >
+                <b-vendor-payout-mark kind="currency" :currency="code" />
+                <span class="b-vendor-payout-add__currency-copy">
+                  <b>{{ code }}</b>
+                  <small>{{ walletLine(code) }}</small>
+                </span>
+                <v-icon
+                  v-if="code === currency"
+                  size="15"
+                  color="primary"
+                  aria-hidden="true"
+                  >check</v-icon
+                >
+              </button>
+            </div>
+            <p class="b-payout-dialog__field-hint">
+              {{ t("currency.hint", { currency }) }}
+            </p>
           </div>
-          <p v-if="!payment.reversal_detail?.length" class="b-vendor-payout-add__help">{{ $t('marketplace_payouts.modern.noReversals') }}</p>
-        </section>
-        <details v-if="Object.keys(payment.meta || {}).length" class="b-vendor-payout-add__metadata">
-          <summary>{{ $t('global.commons.meta') }}</summary>
-          <dl><div v-for="(value, key) in payment.meta" :key="key"><dt class="b-vendor-payout-add__detail-label">{{ getName(key) }}</dt><dd><span v-copy @click.stop>{{ value }}</span></dd></div></dl>
-        </details>
-        <p v-if="payment.deleted_at" class="sd-modern-notice">{{ $t('marketplace_payouts.modern.deletedHelp') }}</p>
-        <details v-else class="sd-modern-critical b-vendor-payout-add__critical" :open="critical_open" @toggle="onCriticalToggle">
-          <summary><v-icon size="17" aria-hidden="true">warning_amber</v-icon>{{ $t('marketplace_payouts.modern.refundRemove') }}</summary>
-          <p>{{ $t('marketplace_payouts.modern.refundScope') }}</p>
-          <u-smart-toggle v-model="accept_delete" color="error" :disabled="busy || busy_delete" :true-title="$t('marketplace_payouts.modern.refundIntent')" />
-          <div class="b-vendor-payout-add__actions"><v-btn class="sd-modern-button sd-modern-button--danger" color="error" variant="elevated" :disabled="!critical_open || !accept_delete || busy || busy_delete" :loading="busy_delete" @click="remove"><v-icon start aria-hidden="true">delete</v-icon>{{ $t('global.actions.refund') }}</v-btn></div>
-        </details>
-      </template>
-      <template v-else-if="modern">
-        <div class="b-vendor-payout-add__workspace">
-          <div class="b-vendor-payout-add__form">
-            <section class="sd-modern-widget b-vendor-payout-add__card" :aria-busy="busy_fetch">
-              <h3><v-icon size="17" aria-hidden="true">person_outline</v-icon>{{ $t('marketplace_wallets.payout.recipient_title') }}</h3>
-              <p class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.vendor_help') }}</p>
-              <b-vendor-input
-                v-model="vendor_id"
-                :shop="shop"
-                :disabled="busy || busy_delete"
-                class="sd-modern-underlined-field"
-                variant="underlined"
-                :label="$t('global.commons.vendor')"
-                :placeholder="$t('vendor_payout_add.inputs.vendor.placeholder')"
-                clearable
-                @click:clear="vendor_id = null"
-              />
-              <u-loading-progress v-if="busy_fetch" />
-              <div v-if="options_error" class="sd-modern-notice b-vendor-payout-add__options-error" role="alert">
-                <v-icon size="18" aria-hidden="true">error_outline</v-icon>
-                <span class="sd-modern-notice__content">{{ $t('marketplace_wallets.payout.options_error') }}</span>
-                <v-btn class="sd-modern-button sd-modern-button--compact" variant="text" :loading="busy_fetch" :disabled="busy || busy_delete" @click="fetchAvailablePaymentMethods">
-                  <v-icon start aria-hidden="true">refresh</v-icon>{{ $t('marketplace_wallets.payout.retry') }}
-                </v-btn>
-              </div>
-              <u-smart-select
-                v-if="vendor_id"
-                v-model="selected_option"
-                :items="options"
-                :item-text="modernOptionTitle"
-                :item-description="modernOptionDescription"
-                :aria-label="$t('marketplace_wallets.payout.method_label')"
-                item-value="code"
-                item-icon="icon"
-                item-image="image"
-                class="sd-modern-smart-select b-vendor-payout-add__methods"
+
+          <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃ Payment method ▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
+          <div :aria-busy="busy_fetch">
+            <h3 class="b-payout-dialog__section-title">
+              {{ t("method.title") }}
+            </h3>
+            <p v-if="!vendor_id" class="b-payout-dialog__field-hint">
+              <v-icon size="14" aria-hidden="true">info_outline</v-icon
+              >{{ t("method.pick_vendor") }}
+            </p>
+            <div
+              v-else-if="options_error"
+              class="b-payout-dialog__notice"
+              role="alert"
+            >
+              <v-icon size="16" aria-hidden="true">error_outline</v-icon>
+              <span class="b-payout-dialog__notice-body">{{
+                t("method.error")
+              }}</span>
+              <v-btn
+                class="sd-modern-button sd-modern-button--compact"
+                variant="text"
                 :loading="busy_fetch"
-                :disabled="busy || busy_delete"
-                border
-                accessible
-                force-show-all
-                clearable
+                @click="fetchAvailablePaymentMethods"
+                >{{ t("method.retry") }}</v-btn
               >
-                <template #append-title="{ item }">
-                  <span v-if="item.code !== 'bank'" class="sd-modern-status sd-modern-status--plain ms-2">
-                    <span class="sd-modern-status__dot" :class="item.livemode ? 'sd-modern-status__dot--success' : 'sd-modern-status__dot--warning'"></span>
-                    {{ $t(item.livemode ? 'global.commons.live' : 'global.commons.debug') }}
+            </div>
+            <v-progress-linear
+              v-else-if="busy_fetch && !options.length"
+              indeterminate
+              height="2"
+              color="primary"
+            />
+            <div
+              v-else
+              role="radiogroup"
+              :aria-label="t('method.title')"
+              class="b-vendor-payout-add__methods"
+            >
+              <div
+                v-for="option in options"
+                :key="option.code"
+                role="radio"
+                tabindex="0"
+                :aria-checked="String(option.code === selected_option)"
+                class="b-vendor-payout-add__method"
+                @click="selected_option = option.code"
+                @keydown.enter.space.prevent="selected_option = option.code"
+              >
+                <span class="b-vendor-payout-add__radio" aria-hidden="true"
+                  ><i></i
+                ></span>
+                <b-vendor-payout-mark
+                  :kind="option.code === 'bank' ? 'bank' : 'stripe'"
+                  :size="30"
+                />
+                <span class="b-vendor-payout-add__method-copy">
+                  <b
+                    >{{ methodTitle(option) }}
+                    <span
+                      v-if="option.code !== 'bank'"
+                      class="b-vendor-payout-add__live"
+                      ><i
+                        class="sd-modern-status__dot"
+                        :class="
+                          option.livemode
+                            ? 'sd-modern-status__dot--success'
+                            : 'sd-modern-status__dot--warning'
+                        "
+                      ></i
+                      >{{ t(option.livemode ? "method.live" : "method.test") }}</span
+                    ></b
+                  >
+                  <small>{{ methodDescription(option) }}</small>
+                  <span
+                    v-if="option.code !== 'bank' && option.code === selected_option"
+                    class="b-vendor-payout-add__provider"
+                    @click.stop
+                  >
+                    <span class="b-vendor-payout-add__provider-head">
+                      <b>{{ t("stripe.balance", { currency }) }}</b>
+                      <span>{{ t("stripe.reported") }}</span>
+                      <span class="b-payout-dialog__spacer"></span>
+                      <button
+                        type="button"
+                        class="b-vendor-payout-add__refresh"
+                        :disabled="busy_fetch"
+                        @click="fetchAvailablePaymentMethods(true)"
+                      >
+                        <v-icon size="13" aria-hidden="true">refresh</v-icon
+                        >{{ t("stripe.refresh") }}
+                      </button>
+                    </span>
+                    <span
+                      v-if="providerBalance"
+                      class="b-vendor-payout-add__provider-grid"
+                    >
+                      <span v-for="part in PROVIDER_PARTS" :key="part.key">
+                        <small class="b-payout-dialog__caption">{{
+                          t(`stripe.${part.key}`)
+                        }}</small>
+                        <strong
+                          ><bdi>{{
+                            format(providerBalance[part.field])
+                          }}</bdi></strong
+                        >
+                        <small>{{ t(`stripe.${part.key}_note`) }}</small>
+                      </span>
+                    </span>
+                    <small v-else>{{ t("stripe.unavailable", { currency }) }}</small>
+                    <small v-if="!option.livemode" class="b-payout-dialog__field-hint--amber">{{
+                      t("stripe.test_mode")
+                    }}</small>
                   </span>
-                </template>
-              </u-smart-select>
-              <v-checkbox
-                v-if="vendor_id"
-                v-model="with_balance"
-                :disabled="busy || busy_delete || busy_fetch"
-                :label="$t('marketplace_wallets.payout.with_balance')"
-                class="b-vendor-payout-add__balance-toggle"
-                color="primary"
-                density="compact"
-                hide-details
+                </span>
+              </div>
+              <p
+                v-if="loadedOptions && !hasProvider"
+                class="b-payout-dialog__field-hint b-vendor-payout-add__no-stripe"
               >
-                <template #append>
-                  <v-btn class="sd-modern-icon-button sd-modern-info-button" icon variant="text" :aria-label="$t('marketplace_wallets.payout.balance_help')">
-                    <v-icon aria-hidden="true">info_outline</v-icon>
-                    <v-tooltip activator="parent" location="top" open-on-focus open-on-click content-class="sd-modern-tooltip text-start">{{ $t('marketplace_wallets.payout.balance_help') }}</v-tooltip>
-                  </v-btn>
-                </template>
-              </v-checkbox>
-              <template v-if="selected_option === 'bank' && selected_vendor">
-                <div class="sd-modern-notice b-vendor-payout-add__method-notice">
-                  <v-icon size="18" aria-hidden="true">info_outline</v-icon>
-                  <span class="sd-modern-notice__content">{{ $t('marketplace_wallets.payout.bank_help') }}</span>
-                </div>
-                <details class="b-vendor-payout-add__connection">
-                  <summary><v-icon size="17" aria-hidden="true">account_balance</v-icon>{{ $t('marketplace_wallets.payout.bank_details_title') }}<v-icon size="16" aria-hidden="true">expand_more</v-icon></summary>
-                  <p class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.bank_reference_help') }}</p>
-                  <p v-if="!selected_vendor.bank" class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.bank_reference_unavailable') }}</p>
-                  <u-pods-panel class="b-vendor-payout-add__native-flow" dense small>
-                    <u-pod-node icon="business" :title="$t('global.commons.you')" />
-                    <u-pod-wire forward />
-                    <u-pod-node icon="account_balance" :title="$t('vendor_payout_add.vendor_bank')" />
-                  </u-pods-panel>
-                  <b-vendor-payout-bank-info :vendor="selected_vendor" class="b-vendor-payout-add__bank-info" />
-                </details>
-              </template>
-              <section v-else-if="selected_option_obj && selected_vendor" class="b-vendor-payout-add__provider">
-                <u-widget-header class="sd-modern-form-header" :src="getShopImagePath(selected_option_obj.image)" :title="selected_option_obj.title" />
-                <p v-if="selected_option_obj.description" class="b-vendor-payout-add__caption">{{ selected_option_obj.description }}</p>
-                <p class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.provider_help', { provider: selected_option_obj.title }) }}</p>
-                <u-pods-panel class="b-vendor-payout-add__native-flow" dense small>
-                  <u-pod-node icon="business" :title="$t('global.commons.you')" />
-                  <u-pod-wire forward />
-                  <u-pod-node :icon="selected_option_obj.icon" :image="selected_option_obj.image" :title="`${$t('global.commons.vendor')} ${selected_option_obj.title}`" />
-                </u-pods-panel>
-                <div v-if="!selected_option_obj.livemode" class="sd-modern-notice b-vendor-payout-add__method-notice">
-                  <v-icon size="18" color="warning" aria-hidden="true">warning_amber</v-icon>
-                  <span class="sd-modern-notice__content">{{ $t('marketplace_wallets.payout.debug_help') }}</span>
-                </div>
-                <template v-if="with_balance">
-                <div v-for="balance in selected_option_obj.balances || []" :key="balance.currency" class="b-vendor-payout-add__service-balance">
-                  <h4><u-currency-icon :currency="balance.currency" flag-only /><bdi>{{ balance.currency }}</bdi><span>{{ $t('marketplace_wallets.payout.provider_balance_title', { provider: selected_option_obj.title }) }}</span></h4>
-                  <dl>
-                    <div><dt>{{ $t('marketplace_wallets.payout.available') }}</dt><dd><u-price :amount="balance.amount" :currency="balance.currency" /></dd></div>
-                    <div><dt>{{ $t('marketplace_wallets.payout.pending') }}</dt><dd><u-price :amount="balance.pending_amount" :currency="balance.currency" /></dd></div>
-                    <div><dt>{{ $t('marketplace_wallets.payout.reserved') }}</dt><dd><u-price :amount="balance.reserved_amount" :currency="balance.currency" /></dd></div>
-                  </dl>
-                </div>
-                <p v-if="selected_option_obj.balances?.length" class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.provider_balance_help') }}</p>
-                <p v-else class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.provider_balances_unavailable') }}</p>
-                </template>
-                <details v-if="Object.keys(selected_vendor.meta || {}).length" class="b-vendor-payout-add__connection">
-                  <summary><v-icon size="17" aria-hidden="true">link</v-icon>{{ $t('global.commons.meta') }}<v-icon size="16" aria-hidden="true">expand_more</v-icon></summary>
-                  <dl class="b-vendor-payout-add__connection-data"><div v-for="(value, key) in selected_vendor.meta" :key="key"><dt>{{ getName(key) }}</dt><dd><span v-copy @click.stop>{{ value }}</span></dd></div></dl>
-                </details>
-              </section>
-            </section>
-            <section class="sd-modern-widget b-vendor-payout-add__card">
-              <h3><v-icon size="17" aria-hidden="true">receipt_long</v-icon>{{ $t('marketplace_wallets.payout.payment_title') }}</h3>
-              <p class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.amount_help') }}</p>
-              <div class="b-vendor-payout-add__amount-grid">
-                <u-currency-input v-model="currency" :active-currencies="shop.currencies" :return-object="false" :disabled="busy || busy_delete" :label="$t('global.commons.currency')" variant="underlined" class="sd-modern-underlined-field" />
-                <u-price-input v-model="amount" :currency="currency" :disabled="busy || busy_delete" :label="$t(selected_option === 'bank' ? 'marketplace_wallets.payout.amount_bank_label' : selected_option_obj ? 'marketplace_wallets.payout.amount_transfer_label' : 'global.commons.amount')" variant="underlined" class="sd-modern-underlined-field" />
-              </div>
-              <p class="b-vendor-payout-add__caption">{{ $t('marketplace_wallets.payout.currency_help') }}</p>
-              <v-textarea v-model="note" :disabled="busy || busy_delete" :label="`${$t('global.commons.note')} · ${$t('global.commons.optional')}`" :placeholder="$t('marketplace_wallets.payout.note_placeholder')" :messages="$t('marketplace_wallets.payout.note_help')" class="sd-modern-underlined-field b-vendor-payout-add__note-input" append-inner-icon="sticky_note_2" auto-grow persistent-placeholder rows="2" variant="underlined" />
-              <u-smart-suggestion :samples="$tm('suggestions.vendor_payment.note')" @select="(value) => (note = value)" />
-            </section>
+                <v-icon size="14" aria-hidden="true">info_outline</v-icon
+                >{{ t("method.stripe_later") }}
+              </p>
+            </div>
+            <details
+              v-if="selected_option === 'bank' && selected_vendor"
+              class="b-vendor-payout-add__disclosure"
+            >
+              <summary>
+                <v-icon size="17" aria-hidden="true">account_balance</v-icon>
+                <span
+                  >{{ t("bank.title")
+                  }}<span class="b-vendor-payout-add__muted">
+                    · {{ t("bank.sub") }}</span
+                  ></span
+                >
+                <v-icon size="16" aria-hidden="true">expand_more</v-icon>
+              </summary>
+              <p v-if="!selected_vendor.bank" class="b-payout-dialog__field-hint">
+                {{ t("bank.none") }}
+              </p>
+              <b-vendor-payout-bank-info
+                :vendor="selected_vendor"
+                class="b-vendor-payout-add__bank-info"
+              />
+            </details>
           </div>
-          <aside class="b-vendor-payout-add__summary" :aria-label="$t('marketplace_wallets.payout.summary_title')" aria-live="polite">
-            <section class="sd-modern-widget b-vendor-payout-add__card">
-              <h3><v-icon size="17" aria-hidden="true">fact_check</v-icon>{{ $t('marketplace_wallets.payout.summary_title') }}</h3>
-              <p class="b-vendor-payout-add__summary-label">{{ $t('marketplace_wallets.payout.summary_amount') }}</p>
-              <div class="b-vendor-payout-add__summary-amount"><u-price :amount="displayAmount" :currency="currency" /></div>
-              <dl class="b-vendor-payout-add__summary-data">
-                <div><dt>{{ $t('global.commons.vendor') }}</dt><dd>{{ selected_vendor?.name || '—' }}</dd></div>
-                <div><dt>{{ $t('global.commons.currency') }}</dt><dd><bdi>{{ currency || '—' }}</bdi></dd></div>
-                <div><dt>{{ $t('marketplace_wallets.payout.method_label') }}</dt><dd>{{ selected_option_obj ? selected_option === 'bank' ? $t('marketplace_wallets.payout.bank_choice_title') : selected_option_obj.title : $t('marketplace_wallets.payout.method_not_selected') }}</dd></div>
-              </dl>
-              <div class="b-vendor-payout-add__impact">
-                <h4>{{ $t('marketplace_wallets.payout.impact_title') }}</h4>
-                <p>{{ modernImpact }}</p>
-                <div v-if="selected_option_obj && displayAmount > 0" class="b-vendor-payout-add__wallet-entry"><span>{{ $t('marketplace_wallets.payout.wallet_entry') }}</span><u-price :amount="-displayAmount" :currency="currency" /></div>
-              </div>
-            </section>
-            <p class="b-vendor-payout-add__ledger-help">{{ $t('marketplace_wallets.payout.ledger_help') }}</p>
-          </aside>
+
+          <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃ Amount ▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
+          <div class="b-vendor-payout-add__amount-row">
+            <div class="b-vendor-payout-add__amount-field">
+              <u-price-input
+                v-model="amount"
+                :currency="currency"
+                :prefix="symbol"
+                :suffix="currency"
+                :label="t(isProvider ? 'amount.transfer' : 'amount.bank')"
+                :disabled="busy"
+                variant="underlined"
+                class="b-payout-dialog__amount"
+                update-on-input
+                hide-details
+              />
+              <p
+                class="b-payout-dialog__field-hint"
+                :class="{ 'b-payout-dialog__field-hint--amber': over }"
+                aria-live="polite"
+              >
+                {{ amountHint }}
+              </p>
+            </div>
+            <v-btn
+              v-if="canFullBalance"
+              class="b-payout-dialog__small-button b-vendor-payout-add__full"
+              variant="outlined"
+              :disabled="busy"
+              @click="amount = walletBalance"
+              >{{ t("amount.full", { amount: format(walletBalance) }) }}</v-btn
+            >
+          </div>
+
+          <b-vendor-payout-wallet-effect
+            v-if="vendor_id"
+            :vendor="picked_vendor"
+            :currency="currency"
+            :before="walletsLoaded ? walletBalance : null"
+            :after="walletsLoaded ? afterBalance : null"
+            :wallet-id="wallets[currency]?.id || null"
+            :title="t('wallet.title')"
+            :note="walletNote"
+          />
+
+          <div
+            v-if="over"
+            class="b-payout-dialog__notice b-vendor-payout-add__over"
+            role="group"
+          >
+            <v-icon size="16" aria-hidden="true">warning_amber</v-icon>
+            <div class="b-payout-dialog__notice-body">
+              <b>{{ t("over.title", { vendor: vendorName }) }}</b>
+              {{ t("over.text") }}
+              <label class="b-vendor-payout-add__confirm">
+                <v-checkbox-btn
+                  v-model="over_confirmed"
+                  color="primary"
+                  density="compact"
+                  :disabled="busy"
+                />
+                <span>{{ t("over.confirm", { amount: format(overAmount) }) }}</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃ Note ▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
+          <div>
+            <label for="b-payout-add-note" class="b-payout-dialog__label">{{
+              t("note.label")
+            }}</label>
+            <v-textarea
+              id="b-payout-add-note"
+              v-model="note"
+              :disabled="busy"
+              class="b-payout-dialog__note-box"
+              variant="outlined"
+              rows="2"
+              auto-grow
+              hide-details
+              dir="auto"
+            />
+            <p class="b-payout-dialog__seen">
+              <v-icon size="14" aria-hidden="true">visibility</v-icon
+              >{{
+                t(isProvider ? "note.seen_stripe" : "note.seen", {
+                  vendor: vendorName || t("note.the_vendor"),
+                })
+              }}
+            </p>
+            <div class="b-payout-dialog__suggestions">
+              <span>{{ t("note.suggestions") }}</span>
+              <button
+                v-for="key in NOTE_SUGGESTIONS"
+                :key="key"
+                type="button"
+                class="b-payout-dialog__suggestion"
+                :disabled="busy"
+                @click="note = t(`note.${key}`)"
+              >
+                {{ t(`note.${key}`) }}
+              </button>
+            </div>
+          </div>
         </div>
-      </template>
+
+        <!-- ▃▃▃▃▃▃▃▃▃▃▃▃▃ Summary ▃▃▃▃▃▃▃▃▃▃▃▃▃ -->
+        <aside
+          class="b-vendor-payout-add__summary"
+          :aria-label="t('summary.title')"
+          aria-live="polite"
+        >
+          <h3 class="b-payout-dialog__caption b-vendor-payout-add__summary-title">
+            {{ t("summary.title") }}
+          </h3>
+          <dl>
+            <div>
+              <dt>{{ t("summary.vendor") }}</dt>
+              <dd>
+                <template v-if="picked_vendor"
+                  ><b-vendor-payout-mark
+                    kind="vendor"
+                    :vendor="picked_vendor"
+                    :size="18"
+                  /><span dir="auto">{{ picked_vendor.name }}</span></template
+                ><template v-else>—</template>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("summary.method") }}</dt>
+              <dd>
+                {{ methodLabel }}
+                <span
+                  v-if="isProvider && selected_option_obj"
+                  class="b-vendor-payout-add__live"
+                  ><i
+                    class="sd-modern-status__dot"
+                    :class="
+                      selected_option_obj.livemode
+                        ? 'sd-modern-status__dot--success'
+                        : 'sd-modern-status__dot--warning'
+                    "
+                  ></i
+                  >{{
+                    t(selected_option_obj.livemode ? "method.live" : "method.test")
+                  }}</span
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("summary.amount") }}</dt>
+              <dd><bdi>{{ format(displayAmount) }}</bdi></dd>
+            </div>
+            <div>
+              <dt>{{ t("summary.entry") }}</dt>
+              <dd><bdi>{{ format(-displayAmount) }}</bdi></dd>
+            </div>
+            <div>
+              <dt>{{ t("summary.after") }}</dt>
+              <dd
+                :class="{
+                  'b-payout-dialog__red': walletsLoaded && afterBalance < 0,
+                }"
+              >
+                <bdi>{{ walletsLoaded && vendor_id ? format(afterBalance) : "—" }}</bdi>
+              </dd>
+            </div>
+          </dl>
+          <hr />
+          <h3 class="b-payout-dialog__caption b-vendor-payout-add__summary-title">
+            {{ t("summary.happens") }}
+          </h3>
+          <ol>
+            <li v-for="(step, index) in happens" :key="index">
+              <span aria-hidden="true">{{ $n(index + 1) }}</span>
+              <span>
+                <i18n-t
+                  v-if="step.state"
+                  :keypath="`marketplace_payouts_list.dialog.${step.key}`"
+                  tag="span"
+                  scope="global"
+                >
+                  <template #vendor>{{ vendorName || t("note.the_vendor") }}</template>
+                  <template #state
+                    ><b>{{ t("summary.awaiting") }}</b></template
+                  >
+                </i18n-t>
+                <template v-else>{{ step.text }}</template>
+              </span>
+            </li>
+          </ol>
+          <p class="b-vendor-payout-add__footnote">{{ t("summary.footnote") }}</p>
+        </aside>
+      </div>
       <template v-else>
       <!-- ███████████████████████ Select vendor ███████████████████████ -->
 
@@ -587,34 +809,58 @@
       </template>
     </v-card-text>
 
-    <v-card-actions :class="{ 'b-vendor-payout-add__footer': modern }">
-      <span v-if="modern && !payment" class="b-vendor-payout-add__footer-hint"><v-icon size="17" aria-hidden="true">info_outline</v-icon><span>{{ modernFooterHint }}</span></span>
-      <div :class="modern ? 'b-vendor-payout-add__actions' : 'widget-buttons'">
-        <v-btn :size="modern ? undefined : 'x-large'" :class="{ 'sd-modern-button': modern }" variant="text" :disabled="modern ? busy || busy_delete : undefined" @click="close">
+    <footer v-if="modern" class="b-payout-dialog__foot">
+      <p class="b-payout-dialog__hint">
+        <v-icon size="15" aria-hidden="true">{{
+          needsConfirm ? "warning_amber" : "info_outline"
+        }}</v-icon
+        ><span>{{ footerHint }}</span>
+      </p>
+      <v-btn
+        class="sd-modern-button"
+        variant="outlined"
+        :disabled="busy"
+        @click="close"
+        >{{ $t("global.actions.cancel") }}</v-btn
+      >
+      <v-btn
+        class="sd-modern-button sd-modern-button--primary"
+        color="primary"
+        variant="flat"
+        :prepend-icon="isProvider ? 'swap_horiz' : 'save'"
+        :disabled="!canSubmitModern"
+        :loading="busy"
+        @click="addPayment"
+        >{{ t(isProvider ? "actions.transfer" : "actions.record") }}</v-btn
+      >
+    </footer>
+    <v-card-actions v-else>
+      <div class="widget-buttons">
+        <v-btn size="x-large" variant="text" @click="close">
           <v-icon start>close</v-icon>
           {{ $t("global.actions.close") }}
         </v-btn>
 
         <v-btn
           v-if="!payment"
-          :class="{ disabled: !vendor_id || !currency || !amount, 'sd-modern-button sd-modern-button--primary': modern }"
-          :disabled="modern ? !canSubmitModern : undefined"
+          :class="{ disabled: !vendor_id || !currency || !amount }"
           :loading="busy"
           color="primary"
-          :size="modern ? undefined : 'x-large'"
+          size="x-large"
           variant="elevated"
           @click="addPayment"
         >
-          <template v-if="modern && !selected_option_obj">
-            <v-icon start aria-hidden="true">payments</v-icon>{{ $t('marketplace_wallets.payout.choose_method') }}
-          </template>
-          <template v-else-if="selected_option === 'bank'">
-            <v-icon start>{{ modern ? 'save' : 'add' }}</v-icon>
-            {{ $t(modern ? 'marketplace_wallets.payout.record_action' : 'global.actions.add') }}
+          <template v-if="selected_option === 'bank'">
+            <v-icon start>add</v-icon>
+            {{ $t("global.actions.add") }}
           </template>
           <template v-else>
-            <v-icon start>{{ modern ? 'swap_horiz' : 'add' }}</v-icon>
-            {{ $t(modern ? 'marketplace_wallets.payout.transfer_action' : 'global.actions.transfer_fund', { provider: selected_option_obj?.title || '' }) }}
+            <v-icon start>add</v-icon>
+            {{
+              $t("global.actions.transfer_fund", {
+                provider: selected_option_obj?.title || "",
+              })
+            }}
           </template>
         </v-btn>
       </div>
@@ -624,7 +870,6 @@
 
 <script lang="ts">
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
-import { escape } from "lodash-es";
 
 import UPriceInput from "../../../../ui/price/input/UPriceInput.vue";
 import UCurrencyInput from "../../../../ui/currency/input/UCurrencyInput.vue";
@@ -641,7 +886,22 @@ import USmartSuggestion from "../../../../ui/smart/suggestion/USmartSuggestion.v
 import UCurrencyIcon from "../../../../ui/currency/icon/UCurrencyIcon.vue";
 import BVendorBox from "../../../vendor/box/BVendorBox.vue";
 import DateMixin from "../../../../mixin/date/DateMixin.ts";
+import BVendorPayoutVendorField from "./BVendorPayoutVendorField.vue";
+import BVendorPayoutMark from "../wallet/BVendorPayoutMark.vue";
+import BVendorPayoutWalletEffect from "../wallet/BVendorPayoutWalletEffect.vue";
+import {
+  currencySymbol,
+  fetchVendorWallets,
+  money,
+  round,
+} from "../wallet/vendorWallets";
 
+const PROVIDER_PARTS = [
+  { key: "available", field: "amount" },
+  { key: "pending", field: "pending_amount" },
+  { key: "reserved", field: "reserved_amount" },
+];
+const NOTE_SUGGESTIONS = ["suggestion_sales", "suggestion_remittance"];
 
 export default {
   name: "BVendorPayoutAdd",
@@ -661,6 +921,9 @@ export default {
     BVendorInput,
     UCurrencyInput,
     UPriceInput,
+    BVendorPayoutVendorField,
+    BVendorPayoutMark,
+    BVendorPayoutWalletEffect,
   },
   props: {
     modern: {
@@ -671,16 +934,20 @@ export default {
       required: true,
     },
 
+    /** Older full-page form only: review a recorded payout. */
     payment: {},
 
     initialAmount: {},
     initialCurrency: {},
     initialVendor: {},
   },
+  emits: ["add", "update:account", "close", "remove"],
   data: () => ({
+    PROVIDER_PARTS,
+    NOTE_SUGGESTIONS,
+
     busy: false,
     busy_delete: false,
-    deleteRequest: null,
 
     vendor_id: null,
     currency: null,
@@ -689,46 +956,148 @@ export default {
     note: null,
 
     accept_delete: false,
-    critical_open: false,
 
     options: [],
     selected_vendor: null,
     busy_fetch: false,
     options_error: false,
     optionsRequestId: 0,
+    loadedOptions: false,
     selected_option: null,
 
     with_balance: !window.vendor_payment_options_fast_mode,
+
+    // ▃▃▃▃▃▃▃▃▃▃▃▃▃ Modern: the vendor's wallets and the over-balance tick ▃▃▃▃▃▃▃▃▃▃▃▃▃
+    picked_vendor: null, // { id, name, icon, enable }
+    wallets: {}, // { USD: { id, balance } }
+    walletsLoaded: false,
+    walletsRequest: 0,
+    over_confirmed: false,
   }),
   computed: {
     displayAmount() {
       return Number.isFinite(Number(this.amount)) ? Number(this.amount) : 0;
     },
-    modernImpact() {
-      return this.$t(
-        !this.selected_option_obj ? 'marketplace_wallets.payout.choose_method_help' : this.selected_option === 'bank' ? 'marketplace_wallets.payout.bank_impact' : 'marketplace_wallets.payout.provider_impact',
-        { provider: this.selected_option_obj?.title || '' },
+    selected_option_obj() {
+      return this.options?.find((x) => x.code === this.selected_option);
+    },
+
+    // ▃▃▃▃▃▃▃▃▃▃▃▃▃ Modern ▃▃▃▃▃▃▃▃▃▃▃▃▃
+    vendorName() {
+      return this.picked_vendor?.name || this.selected_vendor?.name || "";
+    },
+    /** The shop's currencies, plus any the vendor already has a wallet in. */
+    currencyChoices() {
+      const list = [...(this.shop?.currencies || [])];
+      for (const code of Object.keys(this.wallets))
+        if (!list.includes(code)) list.push(code);
+      if (this.currency && !list.includes(this.currency)) list.push(this.currency);
+      return list;
+    },
+    symbol() {
+      return this.currency
+        ? currencySymbol(this.currency, this.$i18n?.locale)
+        : "";
+    },
+    isProvider() {
+      return !!this.selected_option && this.selected_option !== "bank";
+    },
+    hasProvider() {
+      return this.options.some((option) => option.code !== "bank");
+    },
+    providerBalance() {
+      return (
+        this.selected_option_obj?.balances?.find(
+          (balance) => balance.currency === this.currency,
+        ) || null
       );
     },
-    modernFooterHint() {
-      return this.$t(
-        !this.selected_option_obj ? 'marketplace_wallets.payout.footer_choose' : this.selected_option === 'bank' ? 'marketplace_wallets.payout.footer_bank' : 'marketplace_wallets.payout.footer_provider',
-        { provider: this.selected_option_obj?.title || '' },
+    /** No wallet yet counts as zero: the first payout opens it below zero. */
+    walletBalance() {
+      return Number(this.wallets[this.currency]?.balance || 0);
+    },
+    afterBalance() {
+      return round(this.walletBalance - this.displayAmount, this.currency);
+    },
+    over() {
+      return (
+        !!this.vendor_id &&
+        this.walletsLoaded &&
+        this.displayAmount > 0 &&
+        this.afterBalance < 0 &&
+        this.displayAmount > this.walletBalance
       );
     },
-    remainingAmount() {
-      return Math.max(0, Number(this.payment?.amount || 0) - Number(this.payment?.reversal || 0));
+    overAmount() {
+      return round(this.displayAmount - this.walletBalance, this.currency);
+    },
+    needsConfirm() {
+      return this.over && !this.over_confirmed;
+    },
+    canFullBalance() {
+      return (
+        !!this.vendor_id &&
+        this.walletsLoaded &&
+        this.walletBalance > 0 &&
+        !this.over &&
+        this.displayAmount !== this.walletBalance
+      );
+    },
+    amountHint() {
+      if (this.over)
+        return this.t("amount.over", {
+          over: this.format(this.overAmount),
+          balance: this.format(this.walletBalance),
+        });
+      return this.t(this.isProvider ? "amount.hint_transfer" : "amount.hint_bank");
+    },
+    walletNote() {
+      if (this.over)
+        return this.t("wallet.note_negative", {
+          vendor: this.vendorName,
+          amount: this.format(-this.afterBalance),
+        });
+      return this.t(this.isProvider ? "wallet.note_transfer" : "wallet.note_bank");
+    },
+    methodLabel() {
+      if (!this.selected_option_obj) return "—";
+      return this.selected_option === "bank"
+        ? this.t("summary.bank")
+        : this.t("summary.stripe");
+    },
+    happens() {
+      const amount = this.format(this.displayAmount);
+      const vendor = this.vendorName || this.t("note.the_vendor");
+      if (this.isProvider)
+        return [
+          { text: this.t("happens.stripe_1", { amount, vendor }) },
+          { text: this.t("happens.stripe_2") },
+          { text: this.t("happens.stripe_3") },
+        ];
+      return [
+        { text: this.t("happens.bank_1", { amount }) },
+        { text: this.t("happens.bank_2") },
+        { key: "happens.bank_3", state: true },
+      ];
+    },
+    footerHint() {
+      if (this.needsConfirm) return this.t("footer.confirm");
+      return this.t(this.isProvider ? "footer.transfer" : "footer.bank");
     },
     canSubmitModern() {
       return !!(
-        !this.payment && !this.busy && !this.busy_delete && !this.busy_fetch &&
-        this.vendor_id && this.selected_vendor?.id == this.vendor_id &&
-        this.currency && this.selected_option_obj &&
-        Number.isFinite(Number(this.amount)) && Number(this.amount) > 0
+        !this.payment &&
+        !this.busy &&
+        !this.busy_fetch &&
+        this.vendor_id &&
+        this.selected_vendor?.id == this.vendor_id &&
+        this.currency &&
+        this.selected_option_obj &&
+        this.walletsLoaded &&
+        Number.isFinite(Number(this.amount)) &&
+        Number(this.amount) > 0 &&
+        !this.needsConfirm
       );
-    },
-    selected_option_obj() {
-      return this.options?.find((x) => x.code === this.selected_option);
     },
   },
 
@@ -736,21 +1105,26 @@ export default {
     payment() {
       this.assign();
     },
-    'shop.id'() {
-      if (!this.modern) return;
-      this.deleteRequest = null;
-      this.busy_delete = false;
-      this.accept_delete = false;
-      this.critical_open = false;
-    },
     vendor_id() {
       if (this.payment) return; // In view mode
 
       this.fetchAvailablePaymentMethods();
+      if (this.modern) this.fetchWallets();
+    },
+    picked_vendor(vendor) {
+      if (this.modern && vendor?.id !== this.vendor_id)
+        this.vendor_id = vendor?.id || null;
     },
     with_balance(val) {
       window.vendor_payment_options_fast_mode = val;
       if (val) this.fetchAvailablePaymentMethods();
+    },
+    // A tick confirms one amount in one wallet.
+    amount() {
+      this.over_confirmed = false;
+    },
+    currency() {
+      this.over_confirmed = false;
     },
   },
 
@@ -760,37 +1134,49 @@ export default {
 
   beforeUnmount() {
     this.optionsRequestId++;
-    this.deleteRequest = null;
+    this.walletsRequest++;
   },
 
   methods: {
-    modernOptionTitle(option) {
-      // USmartSelect renders its title as HTML; payment labels are plain text.
-      return escape(this.$t(option.code === 'bank' ? 'marketplace_wallets.payout.bank_choice_title' : 'marketplace_wallets.payout.provider_choice_title', { provider: option.title }));
+    t(key: string, values: Record<string, unknown> = {}) {
+      return this.$t(`marketplace_payouts_list.dialog.${key}`, values);
     },
-    modernOptionDescription(option) {
-      return this.$t(option.code === 'bank' ? 'marketplace_wallets.payout.bank_choice_description' : 'marketplace_wallets.payout.provider_choice_description', { provider: option.title });
+    format(value) {
+      return money(value, this.currency, this.$i18n?.locale);
+    },
+    walletLine(code) {
+      if (!this.vendor_id) return this.t("currency.pick_vendor");
+      if (!this.walletsLoaded) return "…";
+      const wallet = this.wallets[code];
+      return wallet
+        ? this.t("currency.balance", {
+            amount: money(wallet.balance, code, this.$i18n?.locale),
+          })
+        : this.t("currency.no_wallet");
+    },
+    methodTitle(option) {
+      return option.code === "bank"
+        ? this.t("method.bank")
+        : this.t("method.stripe", { provider: option.title });
+    },
+    methodDescription(option) {
+      if (option.code !== "bank")
+        return this.t("method.stripe_text", { vendor: this.vendorName });
+      return this.t(this.hasProvider && this.isProvider ? "method.bank_short" : "method.bank_text");
     },
     close() {
-      if (this.modern) {
-        this.accept_delete = false;
-        this.critical_open = false;
-      }
-      this.$emit('close');
+      this.$emit("close");
     },
-    onCriticalToggle(event) {
-      this.critical_open = event.target.open;
-      if (!this.critical_open) this.accept_delete = false;
-    },
-    fetchAvailablePaymentMethods() {
-      if (this.modern && this.payment) return;
+    fetchAvailablePaymentMethods(keepSelection = false) {
       const requestId = ++this.optionsRequestId;
+      const previous = this.selected_option;
       this.options = [];
       this.selected_option = null;
       this.selected_vendor = null;
       this.options_error = false;
+      this.loadedOptions = false;
       if (!this.vendor_id) {
-        if (this.modern) this.busy_fetch = false;
+        this.busy_fetch = false;
         return;
       }
 
@@ -804,38 +1190,81 @@ export default {
           ),
           {
             params: {
-              with_balance: this.with_balance,
+              // Modern: always show the provider balance; it is one call per dialog.
+              with_balance: this.modern || this.with_balance,
             },
           },
         )
         .then(({ data }) => {
-          if (this.modern && requestId !== this.optionsRequestId) return;
+          if (requestId !== this.optionsRequestId) return;
           if (!data.error) {
             this.selected_vendor = data.vendor;
-            this.options = data.options;
+            this.options = data.options || [];
+            this.loadedOptions = true;
+            if (this.modern) {
+              if (!this.picked_vendor && data.vendor)
+                this.picked_vendor = {
+                  id: data.vendor.id,
+                  name: data.vendor.name,
+                  icon: data.vendor.icon,
+                  enable: data.vendor.enable,
+                };
+              const keep =
+                keepSelection === true &&
+                this.options.some((option) => option.code === previous);
+              // Bank is always there; it is the safe first choice.
+              this.selected_option = keep
+                ? previous
+                : this.options.find((option) => option.code === "bank")?.code ||
+                  this.options[0]?.code ||
+                  null;
+            }
           } else {
-            if (this.modern) this.options_error = true;
+            this.options_error = true;
             NotificationService.showErrorAlert(null, data.error_msg);
           }
         })
         .catch((error) => {
-          if (this.modern && requestId !== this.optionsRequestId) return;
-          if (this.modern) this.options_error = true;
+          if (requestId !== this.optionsRequestId) return;
+          this.options_error = true;
           NotificationService.showLaravelError(error);
         })
 
         .finally(() => {
-          if (this.modern && requestId !== this.optionsRequestId) return;
+          if (requestId !== this.optionsRequestId) return;
           this.busy_fetch = false;
+        });
+    },
+    fetchWallets() {
+      const request = ++this.walletsRequest;
+      this.wallets = {};
+      this.walletsLoaded = false;
+      if (!this.vendor_id) return;
+      fetchVendorWallets(this.shop.id, this.vendor_id)
+        .then((wallets) => {
+          if (request !== this.walletsRequest) return;
+          this.wallets = wallets;
+          this.walletsLoaded = true;
+        })
+        .catch((error) => {
+          if (request !== this.walletsRequest) return;
+          // Unknown balance: no Full balance shortcut, and the tick check waits.
+          NotificationService.showLaravelError(error);
         });
     },
     //――――――――――――――――――――――― Edit Vendor ―――――――――――――――――――――――
 
     assign() {
-      const requestId = this.optionsRequestId;
+      // The reset must not reuse a request id: a late answer would land in the new form.
+      const requests = [this.optionsRequestId, this.walletsRequest];
       this.resetToDefault(); // 🞇 Reset to default
-      if (this.modern) this.optionsRequestId = requestId + 1;
-      this.currency = this.shop.currencies[0];
+      this.optionsRequestId = requests[0] + 1;
+      this.walletsRequest = requests[1] + 1;
+      const currencies = this.shop.currencies || [];
+      this.currency =
+        this.modern && currencies.includes(this.shop.currency)
+          ? this.shop.currency
+          : currencies[0];
 
       // Apply initialized amount and currency:
       this.currency = this.initialCurrency
@@ -846,6 +1275,12 @@ export default {
       if (this.initialVendor) {
         this.vendor_id = this.initialVendor.id;
         this.selected_vendor = this.initialVendor;
+        this.picked_vendor = {
+          id: this.initialVendor.id,
+          name: this.initialVendor.name,
+          icon: this.initialVendor.icon,
+          enable: this.initialVendor.enable,
+        };
       }
 
       if (this.payment) {
@@ -895,27 +1330,17 @@ export default {
         });
     },
 
+    /** Older form only; the modern Refund & delete dialog is BVendorPayoutDelete. */
     remove() {
-      if (this.modern && (!this.payment?.id || this.payment.deleted_at || !this.critical_open || !this.accept_delete || this.busy || this.busy_delete)) return;
-      const modern = this.modern;
-      const payment = this.payment;
-      const paymentId = payment.id;
-      const shopId = this.shop.id;
-      const request = Symbol();
-      if (modern) this.deleteRequest = request;
-      // A completed request must only affect the dialog that submitted it.
-      const isCurrent = () => !modern || (this.modern && this.deleteRequest === request && this.payment === payment && this.payment.id === paymentId && this.shop.id === shopId);
       this.busy_delete = true;
 
       return axios
         .delete(
-          window.API.DELETE_SHOP_VENDOR_PAYMENT(shopId, paymentId),
+          window.API.DELETE_SHOP_VENDOR_PAYMENT(this.shop.id, this.payment.id),
         )
         .then(({ data }) => {
-          if (!isCurrent()) return;
           if (!data.error) {
             this.$emit("remove", data.id);
-            if (!isCurrent()) return;
             this.close();
             NotificationService.showSuccessAlert(
               this.$t(
@@ -930,215 +1355,396 @@ export default {
           }
         })
         .catch((error) => {
-          if (!isCurrent()) return;
           NotificationService.showLaravelError(error);
         })
 
         .finally(() => {
-          if (!isCurrent()) return;
           this.busy_delete = false;
-          if (modern) this.deleteRequest = null;
         });
     },
   },
 };
 </script>
 
+<style lang="scss" scoped src="../wallet/payoutDialog.scss"></style>
 <style lang="scss" scoped>
-.b-vendor-payout-add--modern {
-  --sd-modern-icon-button-size: 33px;
-  padding: 24px;
-  border: 0;
-  border-radius: 18px !important;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 21px;
+.b-vendor-payout-add {
+  &__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    align-items: start;
+    gap: 26px;
+  }
+  &__form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+  }
+  &__muted {
+    color: var(--sd-modern-muted);
+    font-weight: 400;
+  }
 
-  &.b-vendor-payout-add--detail { line-height: 20px; > .b-vendor-payout-add__body { line-height: 20px; } }
+  // ― Currency: one radio card per currency, with the vendor's wallet in it.
+  &__currencies {
+    display: grid;
+    // Two cards a row: the wallet balance reads in full.
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 8px;
+    margin-block-start: 4px;
+  }
+  &__currency {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 10px;
+    background: rgb(var(--v-theme-surface));
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    &[aria-checked="true"] {
+      border-color: rgba(0, 97, 224, 0.55);
+      background: rgba(0, 97, 224, 0.045);
+    }
+    &:focus-visible {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 1px;
+    }
+    &:disabled {
+      cursor: default;
+    }
+  }
+  &__currency-copy {
+    flex: 1;
+    min-width: 0;
+    b {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 18px;
+    }
+    small {
+      display: block;
+      overflow: hidden;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 16px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
 
-  > .b-vendor-payout-add__header {
+  // ― Method: radio cards; the selected Stripe card shows the Stripe balance.
+  &__methods {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  &__method {
     display: flex;
     align-items: flex-start;
-    justify-content: space-between;
-    flex-shrink: 0;
-    gap: 15px;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 14px;
+    background: rgb(var(--v-theme-surface));
+    cursor: pointer;
+    &[aria-checked="true"] {
+      border-color: rgba(0, 97, 224, 0.55);
+      background: rgba(0, 97, 224, 0.035);
+    }
+    &:focus-visible {
+      outline: 2px solid rgb(var(--v-theme-primary));
+      outline-offset: 1px;
+    }
+  }
+  &__radio {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    margin-block-start: 6px;
+    border: 1.5px solid rgba(0, 0, 0, 0.38);
+    border-radius: 50%;
+    box-sizing: border-box;
+    [aria-checked="true"] > & {
+      border-color: rgb(var(--v-theme-primary));
+      i {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: rgb(var(--v-theme-primary));
+      }
+    }
+  }
+  &__method-copy {
+    flex: 1;
+    min-width: 0;
+    > b {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 19px;
+    }
+    > small {
+      display: block;
+      margin-block-start: 1px;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+  }
+  &__live {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--sd-modern-muted);
+    font-weight: 400;
+  }
+  &__provider {
+    display: block;
+    margin-block-start: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--sd-modern-inset);
+    cursor: default;
+    > small {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 17px;
+    }
+  }
+  &__provider-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-block-end: 8px;
+    font-size: 12px;
+    line-height: 18px;
+    b {
+      font-weight: 600;
+    }
+    > span {
+      color: var(--sd-modern-muted);
+    }
+  }
+  &__refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     padding: 0;
-    margin-block-end: 20px;
-    white-space: normal;
-
-    h2 { margin: 0; font-size: 21px; font-weight: 500; line-height: 29px; }
-    p { margin: 4px 0 0; font-size: 13px; font-weight: 400; line-height: 21px; color: var(--sd-modern-muted); }
+    border: 0;
+    background: transparent;
+    color: rgb(var(--v-theme-primary));
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
   }
-
-  > .b-vendor-payout-add__body { padding: 0 !important; font-size: 13px; line-height: 21px; }
-  .b-vendor-payout-add__group { margin-block-end: 24px; }
-  .b-vendor-payout-add__group:last-child { margin-block-end: 0; }
-  .b-vendor-payout-add__help { margin-block: 12px; color: var(--sd-modern-muted); font-size: 13px; line-height: 21px; }
-  :deep(.v-list-subheader) { min-height: 0; padding: 4px 0 14px; font-size: 13px; line-height: 21px; color: var(--sd-modern-muted); white-space: normal; }
-  :deep(.v-list-subheader__text) { max-width: 100%; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
-  .b-vendor-payout-add__group :deep(.sd-modern-form-header h2) { font-size: 15px; font-weight: 500; line-height: 21px; }
-  .b-vendor-payout-add__group :deep(.sd-modern-form-header .--icon) { font-size: 18px !important; }
-  :deep(.s--widget-header) { margin-block-end: 0; }
-  :deep(.widget-body) { margin: 0; }
-  .b-vendor-payout-add__amount-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
-  .b-vendor-payout-add__balances :deep(small) { font-size: 13px; line-height: 20px; }
-  .b-vendor-payout-add__balances :deep(.d-flex) { flex-wrap: wrap; gap: 6px; }
-  .b-vendor-payout-add__identity { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-block-end: 22px; min-width: 0; }
-  .b-vendor-payout-add__identity > span:last-child { color: var(--sd-modern-muted); font-size: 12px; overflow-wrap: anywhere; }
-  .b-vendor-payout-add__details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; margin: 0 0 24px; }
-  .b-vendor-payout-add__detail-label { margin: 0; color: var(--sd-modern-muted); font-size: 12px; line-height: 19px; font-weight: 400; }
-  .b-vendor-payout-add__details dd { margin: 6px 0 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-  .b-vendor-payout-add__details small { display: block; margin-block-start: 3px; color: var(--sd-modern-muted); font-size: 12px; line-height: 19px; }
-  .b-vendor-payout-add__officer { display: flex; align-items: center; gap: 8px; }
-  .b-vendor-payout-add__detail-note { margin-block-end: 24px; }
-  .b-vendor-payout-add__detail-note h3 { margin: 0; }
-  .b-vendor-payout-add__detail-note p, .b-vendor-payout-add__history-entry p { margin: 6px 0 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 13px; line-height: 20px; }
-  .b-vendor-payout-add__history h3 { margin: 0 0 12px; font-size: 15px; font-weight: 500; line-height: 22px; }
-  .b-vendor-payout-add__history-entry { display: grid; grid-template-columns: minmax(90px, .7fr) minmax(0, 1.3fr); align-items: start; gap: 16px; padding-block: 12px; border-block-end: 1px solid var(--sd-modern-border); }
-  .b-vendor-payout-add__history-entry > div > p { margin: 0; }
-  .b-vendor-payout-add__history-entry small { display: block; margin-block-start: 4px; color: var(--sd-modern-muted); font-size: 12px; line-height: 19px; overflow-wrap: anywhere; }
-  .b-vendor-payout-add__metadata, .b-vendor-payout-add__critical { margin-block-start: 24px; }
-  .b-vendor-payout-add__metadata summary, .b-vendor-payout-add__critical summary { min-height: 44px; padding-block: 12px; cursor: pointer; }
-  .b-vendor-payout-add__critical summary > .v-icon { margin-inline-end: 7px; }
-  .b-vendor-payout-add__critical > p { margin: 4px 0 16px; font-size: 13px; line-height: 20px; }
-  .b-vendor-payout-add__critical .b-vendor-payout-add__actions { margin-block-start: 18px; }
-  .b-vendor-payout-add__metadata dl { display: grid; gap: 14px; margin: 8px 0 0; }
-  .b-vendor-payout-add__metadata dd { margin: 5px 0 0; overflow-wrap: anywhere; }
-  summary:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
-  > .b-vendor-payout-add__footer { flex-shrink: 0; padding: 20px 0 0; }
-  .b-vendor-payout-add__actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; width: 100%; }
-}
-
-@media (max-width: 600px) {
-  .b-vendor-payout-add--modern {
-    padding: 19px 15px;
-    > .b-vendor-payout-add__header h2 { font-size: 19px; line-height: 27px; }
-    .b-vendor-payout-add__amount-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
-    .b-vendor-payout-add__identity { align-items: flex-start; flex-wrap: wrap; }
-    .b-vendor-payout-add__details { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .b-vendor-payout-add__history-entry { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  }
-}
-
-// Refined creation keeps the native fields and request flow inside one scroll surface.
-.b-vendor-payout-add--create {
-  --sd-modern-icon-button-size: 34px;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-  border-radius: 0 !important;
-  font-size: 14px;
-  line-height: 22px;
-
-  > .b-vendor-payout-add__header { align-items: center; gap: 14px; min-height: 96px; padding: 22px 24px; margin: 0; border-block-end: 1px solid var(--sd-modern-border); }
-  .b-vendor-payout-add__header-icon { display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px; border-radius: 10px; background: var(--sd-modern-inset); > .v-icon { font-size: 20px; } }
-  .b-vendor-payout-add__header-copy { flex: 1; min-width: 0;
-    h2 { font-family: inherit; font-size: 20px; font-weight: 500; line-height: 28px; letter-spacing: 0; }
-    p { max-width: 720px; margin: 3px 0 0; font-size: 13px; line-height: 20px; }
-  }
-  > .b-vendor-payout-add__body { flex: 1 1 auto; min-height: 0; padding: 0 !important; overflow-y: auto; font-size: 14px; line-height: 22px; }
-  .b-vendor-payout-add__workspace { display: grid; grid-template-columns: minmax(0, 1fr) 280px; align-items: start; gap: 24px; width: 100%; max-width: 1088px; min-width: 0; margin-inline: auto; padding: 28px 24px 32px; }
-  .b-vendor-payout-add__form { display: grid; gap: 18px; min-width: 0; }
-  .b-vendor-payout-add__card { min-width: 0; padding: 22px; border: 0; border-radius: 16px; box-shadow: none;
-    > h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-family: inherit; font-size: 14px; font-weight: 500; line-height: 22px; letter-spacing: 0; }
-    > h3 + .b-vendor-payout-add__caption { margin: 5px 0 18px; }
-    :deep(.v-field__input) { font-family: inherit; font-size: 14px; line-height: 22px; }
-    :deep(.v-field-label), :deep(.v-messages) { font-family: inherit; font-size: 13px; line-height: 20px; }
-  }
-  .b-vendor-payout-add__caption { margin: 5px 0 0; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); }
-  .b-vendor-payout-add__methods { margin-block-start: 18px;
-    :deep(.small) { font-size: 13px; line-height: 20px; }
-    :deep(.sd-modern-status) { font-size: 12px; line-height: 20px; }
-  }
-  .b-vendor-payout-add__balance-toggle { margin-block-start: 9px;
-    :deep(.v-label) { font-family: inherit; font-size: 13px; line-height: 20px; opacity: 1; }
-    :deep(.v-input__append) { align-items: center; padding: 0; }
-  }
-  .b-vendor-payout-add__options-error { margin-block-start: 16px; }
-  .b-vendor-payout-add__method-notice { margin-block-start: 14px; font-size: 13px; line-height: 20px; }
-  .b-vendor-payout-add__connection { min-width: 0; margin-block-start: 15px;
-    > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-block: 8px; font-size: 13px; line-height: 20px; list-style: none; cursor: pointer;
-      &::-webkit-details-marker { display: none; }
-      > .v-icon:last-child { margin-inline-start: auto; }
+  &__provider-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    > span {
+      display: grid;
+      min-width: 0;
     }
-    &[open] > summary > .v-icon:last-child { transform: rotate(180deg); }
+    strong {
+      margin-block-start: 2px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 20px;
+      font-variant-numeric: tabular-nums;
+    }
+    small:last-child {
+      color: var(--sd-modern-muted);
+      font-size: 11px;
+      line-height: 15px;
+    }
   }
-  .b-vendor-payout-add__native-flow { min-width: 0; margin: 14px 0 !important; padding: 12px 0 !important;
-    :deep(.pod) { flex: 1 1 0; width: auto; height: auto; min-width: 0; min-height: 70px; aspect-ratio: auto !important; padding: 12px 8px; border-width: 1px; background: rgb(var(--v-theme-surface)); box-shadow: none !important; }
-    :deep(.pod > small) { max-width: 100%; overflow: visible; white-space: normal; text-overflow: clip; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-    :deep(.min-width-50) { flex: 0 0 40px !important; min-width: 40px !important; }
+  &__no-stripe {
+    margin: 2px 2px 0;
   }
-  .b-vendor-payout-add__bank-info { font-size: 13px; line-height: 20px; }
-  .b-vendor-payout-add__provider { min-width: 0; margin-block-start: 16px;
-    :deep(.sd-modern-form-header h2) { font-size: 14px; font-weight: 500; line-height: 22px; }
+  &__disclosure {
+    margin-block-start: 4px;
+    > summary {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 0 2px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 19px;
+      list-style: none;
+      cursor: pointer;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      > span {
+        flex: 1;
+        min-width: 0;
+      }
+      > .v-icon {
+        color: var(--sd-modern-muted);
+      }
+    }
+    &[open] > summary > .v-icon:last-child {
+      transform: rotate(180deg);
+    }
   }
-  .b-vendor-payout-add__service-balance { margin-block-start: 16px;
-    > h4 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0; font-size: 13px; font-weight: 500; line-height: 20px; :deep(img) { width: 18px; } > span:last-child { color: var(--sd-modern-muted); font-weight: 400; } }
-    > dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 12px 0 0; > div { min-width: 0; } }
-    dt { margin-block-end: 4px; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); }
-    dd { margin: 0; font-size: 14px; line-height: 22px; }
+  &__bank-info {
+    font-size: 13px;
+    line-height: 20px;
   }
-  .b-vendor-payout-add__connection-data { display: grid; gap: 12px; margin: 9px 0 0; font-size: 13px; line-height: 20px;
-    > div { display: grid; grid-template-columns: minmax(95px, 35%) minmax(0, 1fr); gap: 14px; }
-    dt { color: var(--sd-modern-muted); }
-    dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+
+  // ― Amount and the Full balance shortcut beside it.
+  &__amount-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
   }
-  .b-vendor-payout-add__amount-grid { gap: 18px; margin-block: 18px; }
-  .b-vendor-payout-add__note-input { margin-block-start: 18px; }
-  .b-vendor-payout-add__summary { min-width: 0; }
-  .b-vendor-payout-add__summary-label { margin: 18px 0 5px; color: var(--sd-modern-muted); font-size: 13px; line-height: 20px; }
-  .b-vendor-payout-add__summary-amount { margin-block-end: 18px; overflow-wrap: anywhere;
-    :deep(.u--price) { font-size: 26px; font-weight: 500; line-height: 34px; }
+  &__amount-field {
+    min-width: 0;
   }
-  .b-vendor-payout-add__summary-data { display: grid; gap: 15px; margin: 0; font-size: 13px; line-height: 20px;
-    > div { display: flex; justify-content: space-between; gap: 14px; }
-    dt { color: var(--sd-modern-muted); }
-    dd { min-width: 0; max-width: 60%; margin: 0; text-align: end; overflow-wrap: anywhere; }
+  &__full.v-btn {
+    margin-block-end: 26px;
   }
-  .b-vendor-payout-add__impact { margin-block-start: 20px; padding-block-start: 18px; border-block-start: 1px solid var(--sd-modern-border);
-    > h4 { margin: 0 0 6px; font-size: 13px; font-weight: 500; line-height: 20px; }
-    > p { margin: 0; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); }
+  &__over {
+    > .v-icon {
+      color: #9a5b00 !important;
+    }
   }
-  .b-vendor-payout-add__wallet-entry { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-block-start: 14px; font-size: 13px; line-height: 20px; :deep(.u--price) { font-size: 13px; font-weight: 400; line-height: 20px; } }
-  .b-vendor-payout-add__ledger-help { margin: 0; padding: 14px 4px; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); }
-  > .b-vendor-payout-add__footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex: 0 0 auto; min-height: 84px; padding: 16px 24px; border-block-start: 1px solid var(--sd-modern-border); }
-  .b-vendor-payout-add__footer-hint { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 600px; margin-inline-end: auto; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); > .v-icon { margin-block-start: 2px; } }
-  .b-vendor-payout-add__actions { flex: 0 0 auto; width: auto; gap: 10px; }
-  .b-vendor-payout-add__footer > .b-vendor-payout-add__actions { flex-wrap: wrap; max-width: 100%; }
+  &__confirm {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    margin-block-start: 4px;
+    font-size: 13px;
+    line-height: 19px;
+    cursor: pointer;
+    :deep(.v-selection-control) {
+      flex: none;
+      margin-inline-start: -8px;
+    }
+  }
+
+  // ― Summary
+  &__summary {
+    position: sticky;
+    top: 0;
+    padding: 16px 16px 14px;
+    border-radius: 16px;
+    background: #f5f5f5;
+    dl {
+      margin: 0;
+      > div {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 0;
+        font-size: 13px;
+        line-height: 19px;
+      }
+    }
+    dt {
+      color: var(--sd-modern-muted);
+    }
+    dd {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      margin: 0;
+      font-weight: 500;
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    hr {
+      height: 1px;
+      margin: 8px 0 12px;
+      border: 0;
+      background: var(--sd-modern-border);
+    }
+    ol {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      li {
+        display: flex;
+        gap: 9px;
+        font-size: 12px;
+        line-height: 18px;
+        > span:first-child {
+          flex: none;
+          width: 18px;
+          height: 18px;
+          box-sizing: border-box;
+          border: 1px solid var(--sd-modern-border);
+          border-radius: 50%;
+          background: rgb(var(--v-theme-surface));
+          font-size: 10px;
+          font-weight: 600;
+          line-height: 16px;
+          text-align: center;
+        }
+        b {
+          font-weight: 600;
+        }
+      }
+    }
+  }
+  &__summary-title {
+    margin: 0 0 6px;
+    color: rgb(var(--v-theme-on-surface));
+    font-weight: 500;
+  }
+  &__footnote {
+    margin: 12px 0 0;
+    color: var(--sd-modern-muted);
+    font-size: 11px;
+    line-height: 16px;
+  }
 }
 
-@media (max-width: 900px) {
-  .b-vendor-payout-add--create {
-    .b-vendor-payout-add__workspace { grid-template-columns: minmax(0, 1fr) 250px; gap: 18px; padding-inline: 20px; }
-    .b-vendor-payout-add__card { padding: 20px; }
+@media (max-width: 959px) {
+  .b-vendor-payout-add__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .b-vendor-payout-add__summary {
+    position: static;
   }
 }
-@media (max-width: 760px) {
-  .b-vendor-payout-add--create {
-    .b-vendor-payout-add__workspace { grid-template-columns: minmax(0, 1fr); }
-    > .b-vendor-payout-add__footer { flex-wrap: wrap; gap: 14px; }
-    .b-vendor-payout-add__footer-hint { flex: 1 1 100%; max-width: none; }
-    .b-vendor-payout-add__actions { margin-inline-start: auto; }
+@media (max-width: 599px) {
+  .b-vendor-payout-add__amount-row {
+    grid-template-columns: minmax(0, 1fr);
   }
-}
-@media (max-width: 520px) {
-  .b-vendor-payout-add--create {
-    > .b-vendor-payout-add__header { display: grid; grid-template-columns: 34px minmax(0, 1fr) 44px; align-items: start; gap: 10px; min-height: 90px; padding: 18px 16px; }
-    .b-vendor-payout-add__header-icon { grid-column: 1; grid-row: 1; width: 34px; height: 34px; }
-    .b-vendor-payout-add__header-copy { display: contents;
-      h2 { grid-column: 2; grid-row: 1; align-self: center; font-size: 19px; line-height: 27px; }
-      p { grid-column: 1 / -1; grid-row: 2; max-width: none; margin: 0; }
-    }
-    .b-vendor-payout-add__header > .v-btn { grid-column: 3; grid-row: 1; }
-    .b-vendor-payout-add__workspace { padding: 22px 12px 28px; }
-    .b-vendor-payout-add__card { padding: 18px; :deep(.v-field__input), :deep(input), :deep(textarea) { font-size: 16px; } }
-    .b-vendor-payout-add__amount-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .b-vendor-payout-add__service-balance > dl { grid-template-columns: minmax(0, 1fr); gap: 12px; > div { display: flex; justify-content: space-between; gap: 10px; } dt { margin: 0; } }
-    .b-vendor-payout-add__connection-data > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
-    > .b-vendor-payout-add__footer { padding: 15px 16px; }
-    .b-vendor-payout-add__actions { flex: 1 1 100%; width: 100%; margin: 0; gap: 8px; > .sd-modern-button--primary { flex: 1; min-width: 0; white-space: normal; } }
+  .b-vendor-payout-add__full.v-btn {
+    justify-self: start;
+    margin-block-end: 0;
+  }
+  .b-vendor-payout-add__provider-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

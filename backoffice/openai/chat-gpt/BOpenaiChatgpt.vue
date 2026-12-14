@@ -365,7 +365,7 @@ import { saveAs } from "file-saver";
 import {
   createChannelContext,
   buildInstructions,
-  buildCreationPrompt,
+  creationPromptValues,
   buildOpenApiSchema,
   fetchPublicCatalog,
 } from "./ChatgptChannel";
@@ -422,11 +422,9 @@ export default {
     },
     creationPrompt() {
       return this.validName
-        ? buildCreationPrompt(
-            this.context,
-            this.assistantName,
-            this.responseLanguage,
-            this.interfaceLanguage,
+        ? this.t(
+            "creationPrompt",
+            creationPromptValues(this.context, this.assistantName, this.responseLanguage),
           )
         : "";
     },

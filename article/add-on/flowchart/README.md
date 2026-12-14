@@ -35,6 +35,13 @@ The optional runtime `railColumns` prop lets a linear workspace flow use more co
 
 The optional runtime `compact` prop is for dense product workspaces such as the product dashboard purchase flow. Tiles stack the icon over a two-line label with the step number in a corner, and the measured stage fits as many 84px tiles with 20px gaps as possible (`compactRailColumns`), capped by `railColumns`. When they don't all fit, the tiles spread evenly over the fewest rows. Below 480px the flow still stacks into one column, using shorter tiles and 24px gaps. Article callers never set it; it is not a stored field.
 
+The optional runtime `variant="card"` is for product flows placed inside a card, and it takes the place of `compact`. The figure adds no surface of its own. Each tile puts its icon square at the inline start, with the label and caption beside it and no step number. Tiles hug their text between 150px and 240px and keep the diagram at the inline start. Wires are orthogonal, with small rounded elbows. Inputs into one tile share a bus in the gap before it, a return edge runs around the outside of the diagram, and labels sit as plain text on a straight segment. `layoutFlow(..., card)` keeps the usual `columns`, `tree` or `rail` choice. Depth columns line each tile up with its inputs. Every edge gets a route, and every gap is sized for its lanes and labels (`ApiDocFlowCardRoute`). `connectorPath` draws those routes against the measured tiles and mirrors them for RTL. When the columns' minimum doesn't fit (or below 660px), the flow stacks into one column, with side branches indented right after their parent. The same threshold applies in both directions, and the stage is measured in layout pixels, so a dialog that is scaling open or being resized lands on the layout its width allows. A pinned flow stacks lane by lane: each tile follows its predecessors, the sources of one tile come right before it, and siblings go by pinned row, then column, then authored order. Neighbours in the same row or column are joined by one straight arrow, whichever way it points. Trusted runtime blocks passed straight to the renderer may also set these fields:
+- `action: true` on a node, for a step the reader takes, drawn with a primary border.
+- `column` and `row` on a node: `column` alone moves the tile, and both pin it.
+- `dashed: true` and `tone` (`success`, `error` or `warning`) on an edge.
+
+None of these fields is stored: `normalizeDocFlow` drops them, and articles render as before.
+
 Run the flowchart regression suite from the component repository root:
 
 ```powershell

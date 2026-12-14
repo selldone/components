@@ -4,7 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-// Run the polyfill in a sandbox whose Array lacks the ES2023 copy methods, like Chrome 107.
+// Simulate older browsers without modifying the test runner's built-ins.
 const source = readFileSync(
   new URL("./array-copy-polyfill.ts", import.meta.url),
   "utf8",
@@ -20,12 +20,28 @@ function sandbox({ native = false } = {}) {
   const context = vm.createContext({ exports: {} });
   if (!native)
     vm.runInContext(
-      "delete Array.prototype.toSorted; delete Array.prototype.toReversed;",
+      "delete Object.hasOwn; delete Array.prototype.toSorted; delete Array.prototype.toReversed;",
       context,
     );
   vm.runInContext(outputText, context);
   return context;
 }
+
+test("checks own keys on display options without trusting the object's prototype", () => {
+  const context = sandbox();
+  const result = vm.runInContext(
+    `const options = Object.create({ inherited: 1 });
+     options.hasOwnProperty = null;
+     options.md = 960;
+     const key = Symbol();
+     const thresholds = Object.create(null);
+     thresholds[key] = 0;
+     [Object.hasOwn(options, "md"), Object.hasOwn(options, "inherited"),
+      Object.hasOwn(thresholds, key), Object.keys(Object).includes("hasOwn")];`,
+    context,
+  );
+  assert.deepEqual([...result], [true, false, true, false]);
+});
 
 test("adds toSorted and toReversed that copy instead of mutating", () => {
   const result = vm.runInContext(
@@ -55,6 +71,10 @@ test("adds toSorted and toReversed that copy instead of mutating", () => {
 
 test("keeps native implementations when the browser has them", () => {
   const context = sandbox({ native: true });
+  assert.equal(
+    vm.runInContext("Object.hasOwn.toString().includes('[native code]')", context),
+    true,
+  );
   assert.equal(
     vm.runInContext(
       "Array.prototype.toSorted.toString().includes('[native code]')",
