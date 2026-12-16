@@ -447,13 +447,23 @@
 
       <v-expand-transition>
         <div v-if="connect">
+          <v-autocomplete
+            v-if="isAmazon"
+            v-model="amazonCountry"
+            :items="amazonMarkets"
+            :readonly="!can_write || loading || !!shopConnect?.settings?.country"
+            :class="{ 'sd-modern-underlined-field': modern }"
+            :label="$t('shop_connect.amazon.marketplace')"
+            :messages="$t('shop_connect.amazon.authorization')"
+            variant="underlined"
+          />
           <div
             :class="{
               'b-add-shop-connect__credentials': modern && shopConnect,
             }"
           >
             <div
-              v-if="modern && shopConnect"
+              v-if="modern && shopConnect && !isAmazon"
               class="b-add-shop-connect__credential-summary"
             >
               <span class="b-add-shop-connect__credential-icon">
@@ -661,6 +671,7 @@
               :class="{ 'sd-modern-button': modern }"
               :disabled="
                 !can_write ||
+                (isAmazon && !connect_link) ||
                 (modern && setupActionBlocked) ||
                 (connect.form &&
                   connect.form.length &&
@@ -892,6 +903,11 @@ import { ShopPermissionRegions } from "@selldone/core-js/enums/permission/ShopPe
 import AddShopConnectFlow from "./flow/AddShopConnectFlow.vue";
 import AddShopConnectImportPreferences from "./AddShopConnectImportPreferences.vue";
 
+const AMAZON_MARKETS = [
+  "IT", "ES", "GB", "FR", "BE", "NL", "DE", "IE", "SE", "ZA", "PL", "EG",
+  "TR", "SA", "AE", "IN", "CA", "US", "MX", "BR", "SG", "AU", "JP",
+];
+
 export default {
   name: "AddShopConnect",
   mixins: [],
@@ -928,6 +944,7 @@ export default {
   data: () => ({
     connect: null,
     connect_id: null,
+    amazonCountry: null,
     enable: false,
     auto_confirm: false,
     shipping: false,
@@ -952,6 +969,15 @@ export default {
     busy_delete: false,
   }),
   computed: {
+    isAmazon() {
+      return this.connect?.code === "amazon";
+    },
+    amazonMarkets() {
+      return AMAZON_MARKETS.map((code) => ({
+        title: `${this.getCountryName(code)} (${code})`,
+        value: code,
+      }));
+    },
     can_write() {
       return this.writeShopAccess(ShopPermissionRegions.CHANNELS.code);
     },
@@ -976,6 +1002,7 @@ export default {
       );
     },
     credentialFormFields() {
+      if (this.isAmazon) return [];
       return (this.connect?.form || []).filter(
         (item) => !item.type && item.name !== "endpoint",
       );
@@ -986,6 +1013,7 @@ export default {
       );
     },
     setupFormFields() {
+      if (this.isAmazon) return [];
       return this.modern && this.shopConnect
         ? this.credentialFormFields
         : this.connect?.form || [];
@@ -1036,6 +1064,14 @@ export default {
       );
     },
     request_params() {
+      // Only public OAuth choices may enter the login URL, even after switching services.
+      if (this.isAmazon) {
+        return {
+          marketplace: this.amazonCountry,
+          test: !!this.params.test,
+          import_out_of_stock_products: !!this.params.import_out_of_stock_products,
+        };
+      }
       const params = Object.assign({}, this.params);
       if (this.connect?.mode !== Connect.Modes.Migration.code) {
         delete params.keep_image_urls;
@@ -1047,6 +1083,7 @@ export default {
     },
 
     connect_link() {
+      if (this.isAmazon && !AMAZON_MARKETS.includes(this.amazonCountry)) return null;
       const query = /*  this.connect.form !test param!&&*/ this.request_params
         ? ToQueryString(this.request_params)
         : "";
@@ -1139,6 +1176,7 @@ export default {
   created() {
     if (this.shopConnect) {
       this.connect = this.shopConnect.connect;
+      if (this.isAmazon) this.amazonCountry = this.shopConnect.settings?.country || null;
       this.connect_id = this.shopConnect.connect_id;
       this.enable = this.shopConnect.enable;
       this.auto_confirm = this.shopConnect.auto_confirm;

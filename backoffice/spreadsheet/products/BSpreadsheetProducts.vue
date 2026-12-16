@@ -70,7 +70,10 @@
             <span>{{ file_message }}</span>
           </p>
         </div>
-        <div class="b-spreadsheet-products__file-actions">
+        <div v-if="$slots.fileActions" class="b-spreadsheet-products__file-actions">
+          <slot name="fileActions" :remove="removeFile" />
+        </div>
+        <div v-else class="b-spreadsheet-products__file-actions">
           <v-btn
             :disabled="!canSelectFile"
             class="sd-modern-button"
