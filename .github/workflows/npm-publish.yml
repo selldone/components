@@ -111,7 +111,7 @@ jobs:
           echo '{"private":true}' > package.json
           args=()
           if [[ -f "$RUNNER_TEMP/paired.tgz" ]]; then args+=("$RUNNER_TEMP/paired.tgz"); fi
-          npm install --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE/package.tgz" "${args[@]}" typescript@npm:@typescript/typescript6@6.0.2 jsdom@29.1.1
+          npm install --ignore-scripts --no-audit --no-fund "$GITHUB_WORKSPACE/package.tgz" "${args[@]}" typescript@npm:@typescript/typescript6@6.0.2 sass@1.97.3 jsdom@29.1.1
           pkg=node_modules/@selldone/components-vue
           test "$(jq -r '.version' "$pkg/package.json")" = "$(jq -r '.[0].version' "$RUNNER_TEMP/pack.json")"
           for file in index.ts components.ts; do test -s "$pkg/$file"; done
