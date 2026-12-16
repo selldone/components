@@ -2,6 +2,10 @@
   "name": "@selldone/components-vue",
   "version": "1.9.0",
   "private": false,
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "author": "Mehrdad Pajuhaan <mehrdad@selldone.com> (https://selldone.com)",
   "description": "Collection of pre-made Vue3 components for the Selldone platform to build white-label storefront and dashboard applications.",
