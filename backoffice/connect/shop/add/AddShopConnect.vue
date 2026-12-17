@@ -379,7 +379,7 @@
         v-model="connect_id"
         v-model:default-connect="connect"
         :disable-fetch="!!shopConnect"
-        :disabled="!!shopConnect"
+        :disabled="!!shopConnect || loading"
         :shop="shop"
       ></connect-input-field>
 
@@ -447,15 +447,27 @@
 
       <v-expand-transition>
         <div v-if="connect">
+          <v-radio-group
+            v-if="isAmazon && !shopConnect && connect.amazon_oauth_available === true"
+            v-model="amazonUseOAuth"
+            :label="$t('shop_connect.amazon.source')"
+            :disabled="!can_write || loading"
+            inline
+            hide-details
+          >
+            <v-radio :value="false" :label="$t('shop_connect.amazon.feed')" />
+            <v-radio :value="true" :label="$t('shop_connect.amazon.oauth')" />
+          </v-radio-group>
           <v-autocomplete
             v-if="isAmazon"
             v-model="amazonCountry"
             :items="amazonMarkets"
-            :readonly="!can_write || loading || !!shopConnect?.settings?.country"
-            :class="{ 'sd-modern-underlined-field': modern }"
+            :readonly="!can_write || loading || !!shopConnect"
+            class="sd-modern-underlined-field"
             :label="$t('shop_connect.amazon.marketplace')"
-            :messages="$t('shop_connect.amazon.authorization')"
+            :messages="$t(amazonFeed ? 'shop_connect.amazon.feed_intro' : 'shop_connect.amazon.authorization')"
             variant="underlined"
+            required
           />
           <div
             :class="{
@@ -463,7 +475,7 @@
             }"
           >
             <div
-              v-if="modern && shopConnect && !isAmazon"
+              v-if="shopConnect && (amazonFeed || (modern && !isAmazon))"
               class="b-add-shop-connect__credential-summary"
             >
               <span class="b-add-shop-connect__credential-icon">
@@ -472,6 +484,7 @@
               <div class="b-add-shop-connect__credential-copy">
                 <div class="b-add-shop-connect__credential-label">
                   <strong>{{ credentialFieldLabel }}</strong>
+                  <bdi v-if="amazonFeed" dir="ltr" class="text-break">{{ shopConnect.settings.feed_host }}</bdi>
                   <span
                     class="sd-modern-status sd-modern-status--plain b-add-shop-connect__credential-state"
                   >
@@ -504,7 +517,7 @@
                 </p>
               </div>
               <v-btn
-                v-if="credentialFormFields.length && !showCredentialInputs"
+                v-if="(amazonFeed || credentialFormFields.length) && !showCredentialInputs"
                 class="sd-modern-button sd-modern-button--compact"
                 variant="outlined"
                 :disabled="!can_write"
@@ -529,8 +542,47 @@
               >
             </div>
             <v-expand-transition>
+              <div v-if="amazonFeed && showCredentialInputs">
+                <v-text-field
+                  v-model.trim="amazonFeedUrl"
+                  class="sd-modern-underlined-field"
+                  :readonly="!can_write || loading"
+                  :label="$t('shop_connect.amazon.feed_url')"
+                  :messages="$t(shopConnect ? 'shop_connect.amazon.feed_replace' : 'shop_connect.amazon.feed_url_hint')"
+                  :error-messages="amazonFeedUrl && !validFeedUrl ? $t('shop_connect.amazon.feed_url_error') : ''"
+                  variant="underlined"
+                  type="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  dir="ltr"
+                  required
+                />
+                <v-text-field
+                  v-model="amazonFeedKey"
+                  class="sd-modern-underlined-field"
+                  :readonly="!can_write || loading"
+                  :label="$t('shop_connect.amazon.feed_key')"
+                  :messages="$t('shop_connect.amazon.feed_key_hint')"
+                  :error-messages="amazonFeedKey && !validFeedKey ? $t('shop_connect.amazon.feed_key_error') : ''"
+                  variant="underlined"
+                  type="password"
+                  autocomplete="new-password"
+                  spellcheck="false"
+                  dir="ltr"
+                  required
+                />
+                <details class="b-add-shop-connect__feed-help">
+                  <summary>{{ $t("shop_connect.amazon.feed_help") }}</summary>
+                  <p>{{ $t("shop_connect.amazon.feed_request") }}</p>
+                  <code dir="ltr">Authorization: Bearer &lt;feed-key&gt;</code>
+                  <p>{{ $t("shop_connect.amazon.feed_contract") }}</p>
+                  <pre dir="ltr">{{ amazonFeedExample }}</pre>
+                  <p>{{ $t("shop_connect.amazon.feed_items") }}</p>
+                  <p>{{ $t("shop_connect.amazon.feed_optional") }}</p>
+                </details>
+              </div>
               <div
-                v-if="setupFormFields.length && showCredentialInputs"
+                v-else-if="setupFormFields.length && showCredentialInputs"
                 :class="{
                   'b-add-shop-connect__credential-inputs':
                     modern && shopConnect,
@@ -568,13 +620,13 @@
 
           <add-shop-connect-import-preferences
             v-if="!modern || !shopConnect"
-            :modern="modern"
+            :modern="modern || amazonFeed"
             :shop="shop"
             :connect="connect"
             :shop-connect="shopConnect"
             :params="params"
             :overwrite="overwrite"
-            :can-write="can_write"
+            :can-write="can_write && !(amazonFeed && loading)"
           />
 
           <v-expand-transition>
@@ -608,7 +660,7 @@
               </div>
             </div>
             <v-alert
-              v-else-if="!modern && hasConnectSetupChanges"
+              v-else-if="!modern && !amazonFeed && hasConnectSetupChanges"
               border="start"
               class="my-4 text-start"
               icon="sync_problem"
@@ -628,7 +680,7 @@
             class="b-add-shop-connect__reconnect-help"
           >
             {{ $t("shop_connect.settings_flow.reconnect_scope") }}
-            <p>{{ $t("shop_connect.settings_flow.reconnect_effects") }}</p>
+            <p v-if="!isAmazon">{{ $t("shop_connect.settings_flow.reconnect_effects") }}</p>
           </div>
           <div
             v-if="connect"
@@ -636,12 +688,12 @@
             :class="{ 'b-add-shop-connect__setup-actions': modern }"
           >
             <v-btn
-              v-if="connect.direct_setup"
+              v-if="isAmazon ? amazonFeed : connect.direct_setup"
               :class="{ 'sd-modern-button': modern }"
               :disabled="
                 !can_write ||
-                (modern && setupActionBlocked) ||
-                (connect.form &&
+                ((modern || amazonFeed) && setupActionBlocked) ||
+                (!isAmazon && connect.form &&
                   connect.form.length &&
                   connect.form.some(
                     (i) => ['endpoint'].includes(i.name) && !params[i.name],
@@ -654,7 +706,7 @@
               @click="setupDirect()"
             >
               <v-icon start>{{
-                modern && shopConnect ? "sync" : "add"
+                (modern || amazonFeed) && shopConnect ? "sync" : "add"
               }}</v-icon>
               {{ connectActionLabel }}
 
@@ -673,7 +725,7 @@
                 !can_write ||
                 (isAmazon && !connect_link) ||
                 (modern && setupActionBlocked) ||
-                (connect.form &&
+                (!isAmazon && connect.form &&
                   connect.form.length &&
                   connect.form.some(
                     (i) => ['endpoint'].includes(i.name) && !params[i.name],
@@ -945,6 +997,14 @@ export default {
     connect: null,
     connect_id: null,
     amazonCountry: null,
+    amazonUseOAuth: false,
+    // Keep write-only inputs out of the shared settings, URL and saved snapshots.
+    amazonFeedUrl: "",
+    amazonFeedKey: "",
+    amazonFeedExample: JSON.stringify({
+      version: 1, account: "store-1", marketplace: "IT", total: 1,
+      items: [{ sku: "CUP", title: "Cup", price: 12.5, currency: "EUR", quantity: 4 }],
+    }, null, 2),
     enable: false,
     auto_confirm: false,
     shipping: false,
@@ -971,6 +1031,31 @@ export default {
   computed: {
     isAmazon() {
       return this.connect?.code === "amazon";
+    },
+    amazonFeed() {
+      if (!this.isAmazon) return false;
+      if (this.shopConnect) return this.shopConnect.settings?.source === "feed";
+      return !(this.connect.amazon_oauth_available === true && this.amazonUseOAuth);
+    },
+    validFeedKey() {
+      return /^sdfeed_[A-Za-z0-9_-]{32,96}$/.test(this.amazonFeedKey);
+    },
+    validFeedUrl() {
+      const url = this.amazonFeedUrl;
+      if (!url || url.length > 1024 || (this.validFeedKey && url.includes(this.amazonFeedKey))) return false;
+      const match = url.match(/^https:\/\/([A-Za-z\d.-]+)(?::443)?(?:\/[A-Za-z\d._~%+/-]*)?$/);
+      if (!match) return false;
+      try {
+        const { hostname } = new URL(url);
+        // The server also verifies public DNS and pins the destination on every read.
+        const privateIp = /^\d+(?:\.\d+){3}$/.test(hostname) &&
+          /^(?:0|10|127|169\.254|172\.(?:1[6-9]|2\d|3[01])|192\.168)\./.test(hostname);
+        return !privateIp && match[1].toLowerCase() === hostname && hostname.includes(".") &&
+          !/\.(?:localhost|local|internal)?$/.test(hostname) &&
+          (!this.shopConnect || this.shopConnect.settings.feed_host === hostname);
+      } catch {
+        return false;
+      }
     },
     amazonMarkets() {
       return AMAZON_MARKETS.map((code) => ({
@@ -1019,13 +1104,14 @@ export default {
         : this.connect?.form || [];
     },
     credentialFieldLabel() {
+      if (this.amazonFeed) return this.$t("shop_connect.amazon.feed_key");
       return this.credentialFormFields.length === 1
         ? this.credentialFormFields[0].title
         : this.$t("shop_connect.settings_flow.credentials_title");
     },
     showCredentialInputs() {
       return (
-        !this.modern ||
+        (!this.modern && !this.amazonFeed) ||
         !this.shopConnect ||
         this.shopConnect.has_credentials === false ||
         this.replacingCredentials
@@ -1055,6 +1141,11 @@ export default {
     setupActionBlocked() {
       if (this.busy_set || this.busy_delete) return true;
       if (this.shopConnect && this.hasSettingsChanges) return true;
+      if (this.amazonFeed)
+        return !this.showCredentialInputs || !this.validFeedUrl || !this.validFeedKey ||
+          !AMAZON_MARKETS.includes(this.amazonCountry) ||
+          this.connect_id !== this.connect.id ||
+          (!!this.shopConnect && this.shopConnect.settings.country !== this.amazonCountry);
       if (!this.credentialFormFields.length) return false;
       return (
         !this.showCredentialInputs ||
@@ -1083,6 +1174,7 @@ export default {
     },
 
     connect_link() {
+      if (this.amazonFeed) return null;
       if (this.isAmazon && !AMAZON_MARKETS.includes(this.amazonCountry)) return null;
       const query = /*  this.connect.form !test param!&&*/ this.request_params
         ? ToQueryString(this.request_params)
@@ -1096,6 +1188,7 @@ export default {
 
     hasConnectSetupChanges() {
       if (!this.shopConnect || !this.saved_request_params) return false;
+      if (this.amazonFeed) return !!(this.amazonFeedUrl || this.amazonFeedKey);
       if (this.modern) {
         return this.credentialFormFields.some((item) =>
           String(this.params[item.name] || "").trim(),
@@ -1118,7 +1211,7 @@ export default {
     },
 
     connectActionLabel() {
-      if (this.modern)
+      if (this.modern || this.amazonFeed)
         return this.$t(
           this.shopConnect
             ? "shop_connect.settings_flow.reconnect_action"
@@ -1164,8 +1257,23 @@ export default {
     },
     can_write(allowed) {
       if (this.settingsSection && !allowed) this.resetRemovalIntent();
+      if (!allowed && this.isAmazon) this.cancelCredentialReplacement();
     },
-    connect(connect) {
+    "shop.id"() {
+      if (this.isAmazon) this.cancelCredentialReplacement();
+    },
+    "shopConnect.id"() {
+      if (this.isAmazon) this.cancelCredentialReplacement();
+    },
+    amazonUseOAuth() {
+      if (this.isAmazon) this.cancelCredentialReplacement();
+    },
+    connect(connect, previous) {
+      if (previous?.code === "amazon" && (connect?.code !== previous.code || connect.id !== previous.id)) {
+        this.amazonFeedUrl = this.amazonFeedKey = "";
+        this.amazonCountry = null;
+        this.amazonUseOAuth = this.replacingCredentials = false;
+      }
       if (connect && !connect.enable) {
         this.params.test = true; // Force test mode in private providers!
       }
@@ -1204,6 +1312,7 @@ export default {
 
   methods: {
     cancelCredentialReplacement() {
+      this.amazonFeedUrl = this.amazonFeedKey = "";
       for (const item of this.credentialFormFields)
         delete this.params[item.name];
       this.replacingCredentials = false;
@@ -1270,9 +1379,13 @@ export default {
 
     setupDirect() {
       if (!this.can_write || this.loading) return;
-      if (this.modern && this.setupActionBlocked) return;
+      const feed = this.amazonFeed;
+      if (this.isAmazon && !feed) return;
+      if ((this.modern || feed) && this.setupActionBlocked) return;
       this.loading = true;
       const submittedSettings = this.connectionSettingsSnapshot;
+      const shopId = this.shop.id;
+      const connectionId = this.shopConnect?.id;
 
       axios
         .post(
@@ -1280,9 +1393,24 @@ export default {
             this.shop.id,
             this.connect.code,
           ),
-          this.request_params,
+          feed ? {
+            ...this.request_params,
+            source: "feed",
+            feed_url: this.amazonFeedUrl,
+            feed_key: this.amazonFeedKey,
+          } : this.request_params,
         )
         .then(({ data }) => {
+          if (feed) {
+            if (!this.can_write || !this.amazonFeed || this.shop.id !== shopId ||
+              this.shopConnect?.id !== connectionId) return;
+            if (data.error || !data.shop_connect?.id ||
+                (connectionId && data.shop_connect.id !== connectionId)) {
+              NotificationService.showErrorAlert(null, this.$t("shop_connect.amazon.feed_error"));
+              return;
+            }
+            if (!this.modern || !this.shopConnect) this.cancelCredentialReplacement();
+          }
           if (!data.error) {
             if (this.modern && this.shopConnect) {
               if (
@@ -1308,14 +1436,15 @@ export default {
 
             NotificationService.showSuccessAlert(
               null,
-              "Connect has been added successfully.",
+              feed ? this.$t("shop_connect.amazon.feed_saved") : "Connect has been added successfully.",
             );
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
           }
         })
         .catch((error) => {
-          NotificationService.showLaravelError(error);
+          if (feed) NotificationService.showErrorAlert(null, this.$t("shop_connect.amazon.feed_error"));
+          else NotificationService.showLaravelError(error);
         })
         .finally(() => {
           this.loading = false;
@@ -1429,6 +1558,26 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.b-add-shop-connect__feed-help {
+  margin-block: 12px;
+  font-size: var(--sd-modern-font-small, 13px);
+  overflow-wrap: anywhere;
+  summary {
+    padding-block: 10px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  pre {
+    white-space: pre-wrap;
+    padding: 12px;
+    background: var(--sd-modern-inset);
+    border-radius: 8px;
+  }
+  p {
+    margin-block: 8px;
+  }
+}
+
 .b-add-shop-connect__confirm {
   padding: 20px;
   h2 {
