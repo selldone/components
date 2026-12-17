@@ -1225,6 +1225,8 @@ export default {
     },
 
     delete_label() {
+      if (this.isAmazon && !this.amazonFeed)
+        return this.$t("shop_connect.amazon.disconnect");
       if (this.modern) {
         const key =
           this.connect.mode === Connect.Modes.Migration.code
