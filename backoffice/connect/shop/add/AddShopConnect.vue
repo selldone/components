@@ -30,7 +30,7 @@
           :aria-label="$t('global.actions.close')"
           @click="$emit('close')"
         >
-          <v-icon aria-hidden="true">close</v-icon>
+          <connect-icon name="close" :size="18" />
         </v-btn>
         <div>
           <strong>{{ $t("shop_connect.onboarding.title") }}</strong>
@@ -51,7 +51,7 @@
           :aria-current="index === stepIndex ? 'step' : undefined"
         >
           <span aria-hidden="true">
-            <v-icon v-if="index < stepIndex" size="13">check</v-icon>
+            <connect-icon v-if="index < stepIndex" name="tick" :size="13" />
             <template v-else>{{ $n(index + 1) }}</template>
           </span>
           {{ item.label }}
@@ -105,6 +105,7 @@
 <script lang="ts">
 import { ShopPermissionRegions } from "@selldone/core-js/enums/permission/ShopPermissions";
 import ConnectCatalog from "./catalog/ConnectCatalog.vue";
+import ConnectIcon from "./ConnectIcon.vue";
 import ConnectDone from "./done/ConnectDone.vue";
 import ConnectSetup from "./setup/ConnectSetup.vue";
 
@@ -113,7 +114,7 @@ const PAGE = 200;
 
 export default {
   name: "AddShopConnect",
-  components: { ConnectCatalog, ConnectDone, ConnectSetup },
+  components: { ConnectCatalog, ConnectDone, ConnectIcon, ConnectSetup },
   emits: ["add", "close"],
   props: {
     shop: { type: Object, required: true },
@@ -187,7 +188,9 @@ export default {
         get(window.API.GET_CONNECT_SERVICES(this.shop.id), {
           // The linked service is listed even when it is past the first page.
           contain:
-            this.returningConnectId || this.initialSelectedConnectId || undefined,
+            this.returningConnectId ||
+            this.initialSelectedConnectId ||
+            undefined,
         }),
         get(window.API.GET_SHOP_CONNECTS(this.shop.id)),
       ])
@@ -274,6 +277,8 @@ export default {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  // Only the step below the bar scrolls; the dialog around it never does.
+  overflow: hidden;
   &__bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -376,6 +381,8 @@ export default {
     white-space: nowrap;
   }
   &__main {
+    // Positioned, so text kept for screen readers scrolls with its step.
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
