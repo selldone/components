@@ -91,8 +91,21 @@ export function syncParams<T extends Record<string, unknown>>(
 }
 
 /**
- * A service that posts its fields from the app needs all of them. A service
- * that sends the merchant to the provider needs only the store address.
+ * A field the merchant may leave empty. Shortcut: the catalog has no required
+ * flag and says it in the text ("Consumer Key (Optional)", a hint starting
+ * "Optional."); switch to a flag once the catalog gets one.
+ */
+export function isOptionalField(item: { title?: string; hint?: string }) {
+  return (
+    /\(optional\)/i.test(item?.title || "") ||
+    /^optional\b/i.test(item?.hint || "")
+  );
+}
+
+/**
+ * A service that posts its fields from the app needs all but its optional
+ * ones. A service that sends the merchant to the provider needs only the
+ * store address.
  */
 export function isReady(
   connect: ConnectService,
@@ -100,7 +113,7 @@ export function isReady(
 ) {
   const filled = (item: any) => String(params[item.name] ?? "").trim() !== "";
   const required = connect.direct_setup
-    ? textFields(connect)
+    ? textFields(connect).filter((item: any) => !isOptionalField(item))
     : textFields(connect).filter((item: any) => item.name === "endpoint");
   return required.every(filled);
 }

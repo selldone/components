@@ -150,7 +150,12 @@ export default {
           value: true,
           icon: "science",
           title: t("limited"),
-          description: t("limited_body"),
+          // Some suppliers treat a limited connection as a test one (no production orders).
+          description: t(
+            this.connect.mode === "Dropshipping"
+              ? "limited_body_dropshipping"
+              : "limited_body",
+          ),
           recommended: true,
         },
         {

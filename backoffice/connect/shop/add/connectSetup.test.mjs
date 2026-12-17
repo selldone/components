@@ -101,11 +101,28 @@ const service = (extra = {}) => ({
     "the form itself is not changed",
   );
 
-  // Posted from the app: every field. Finished at the provider: only the store address.
+  // Posted from the app: every required field. Finished at the provider: only the store address.
   const direct = service({ form: [field("app_key"), field("private_key")] });
   assert.equal(isReady(direct, { app_key: "a" }), false);
   assert.equal(isReady(direct, { app_key: "a", private_key: "  " }), false);
   assert.equal(isReady(direct, { app_key: "a", private_key: "b" }), true);
+  // The catalog marks an optional field in its hint or title; it never blocks Connect.
+  const optional = service({
+    form: [
+      field("access_token"),
+      field("webhook_secret", { hint: "Optional. Enter the signing secret." }),
+      field("note", { title: "Note (Optional)" }),
+    ],
+  });
+  assert.equal(isReady(optional, {}), false);
+  assert.equal(isReady(optional, { access_token: "t" }), true);
+  assert.equal(
+    isReady(
+      service({ form: [field("key", { hint: "Not optional here." })] }),
+      {},
+    ),
+    false,
+  );
   const redirect = service({
     direct_setup: false,
     form: [field("endpoint"), field("token")],

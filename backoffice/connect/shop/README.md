@@ -42,7 +42,9 @@ Events: `add` (a connection was saved) and `close`.
 How a service connects is decided by its catalog entry, or by its add-on:
 
 - **direct**: the fields are posted in the request body and the flow shows
-  Connected from the answer.
+  Connected from the answer. Connect waits for every field except those the
+  catalog marks optional: "(Optional)" in the title or a hint that starts with
+  "Optional" (`isOptionalField`).
 - **redirect**: the button is a link to the provider. Before leaving, the flow
   remembers the service in the browser tab. When the merchant comes back, the
   page that hosts the flow passes `returningConnectId`: a saved connection opens
