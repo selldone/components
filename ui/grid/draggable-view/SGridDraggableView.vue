@@ -20,8 +20,8 @@
 
 <script lang="ts">
 import Muuri from "muuri";
+import { markRaw } from "vue";
 
-let self = null;
 export default {
   name: "SGridDraggableView",
   data() {
@@ -30,10 +30,7 @@ export default {
     };
   },
   props: {
-    id: {
-      type: String,
-      default: "grid",
-    },
+    id: String,
     options: {
       type: Object,
       default() {
@@ -78,12 +75,12 @@ export default {
       });
     },
   },
-  created() {
-    self = this;
-  },
   mounted() {
     this.createGrid();
     this.eventListening();
+  },
+  beforeUnmount() {
+    this.grid?.destroy();
   },
   methods: {
     remove(item_dom) {
@@ -106,10 +103,11 @@ export default {
     },
 
     createGrid() {
-      this.grid = new Muuri("#" + this.id, this.options);
-      self.$emit("gridCreated", this.grid);
+      this.grid = markRaw(new Muuri(this.$el, this.options));
+      this.$emit("gridCreated", this.grid);
     },
     eventListening() {
+      const self = this;
       this.grid.on("synchronize", function () {
         self.$emit("synchronize");
       });

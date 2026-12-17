@@ -131,12 +131,7 @@
             size="x-large"
             variant="text"
             @click="
-              date = new Date();
-              time = new Date().toLocaleString('default', {
-                hour: 'numeric',
-                minute: 'numeric',
-                hour12: false,
-              });
+              setDate(new Date());
               date_key = Math.random();
             "
           >
@@ -144,7 +139,7 @@
             {{ $t("global.commons.now") }}
           </v-btn>
           <v-btn
-            :class="{ disabled: !date_time }"
+            :disabled="!date_time"
             color="primary"
             size="x-large"
             variant="elevated"
@@ -307,29 +302,20 @@ export default {
   }),
 
   computed: {
-    time_to_date(){
-      const out= new Date(this.date)
-      if (this.time) {
-        const [hours, minutes] = this.time.split(":").map(Number); // Split the time string into hours and minutes and convert to numbers
-        out.setHours(hours, minutes, 0, 0); // Set hours and minutes to the date object
-      }
-      return out;
-    },
-
-
-    date_time() {
+    time_to_date() {
       if (!this.date) return null;
 
-      let combinedDateTime = new Date(this.date); // Clone the date to avoid modifying the original date
-
+      const date = new Date(this.date);
       if (this.time) {
-        const [hours, minutes] = this.time.split(":").map(Number); // Split the time string into hours and minutes and convert to numbers
-        combinedDateTime.setHours(hours, minutes, 0, 0); // Set hours and minutes to the date object
+        if (!/^(?:[01]?\d|2[0-3]):[0-5]?\d$/.test(this.time)) return null;
+        const [hours, minutes] = this.time.split(":").map(Number);
+        date.setHours(hours, minutes, 0, 0);
       }
+      return Number.isFinite(date.getTime()) ? date : null;
+    },
 
-      return combinedDateTime.toISOString(); // Return the combined date and time in ISO 8601 format
-
-      // date time string assume as local time zone! So created date will be valid time data in UTC format.
+    date_time() {
+      return this.time_to_date?.toISOString() ?? null;
     },
     min_time() {
       if (!this.min || !this.date) return null;
@@ -375,25 +361,16 @@ export default {
       });
     },
 
+    setDate(date: Date | null) {
+      this.date = date && Number.isFinite(date.getTime()) ? date : null;
+      // UTimeInput uses numeric hours and minutes regardless of the display locale.
+      this.time = this.date ? `${this.date.getHours()}:${this.date.getMinutes()}` : null;
+    },
+
     showDialog() {
       if (this.disabled || this.disable) return;
 
-      // Set initial value:
-      if (this.modelValue) {
-        let date = new Date(this.modelValue); // Wed Nov 29 2023 18:00:00 GMT-0600
-
-        this.date = date;
-
-        this.time = date.toLocaleString("default", {
-          hour: "numeric",
-          minute: "numeric",
-          hour12: false,
-        });
-      } else {
-        this.date = null;
-        this.time = null;
-      }
-
+      this.setDate(this.modelValue ? new Date(this.modelValue) : null);
       this.dialog = true;
     },
   },
