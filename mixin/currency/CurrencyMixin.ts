@@ -22,6 +22,9 @@ import numeral from "numeral";
 const CurrencyMixin = {
   inject: {
     $productEmbedCurrency: { default: null },
+    // Storefront apps provide true: prices follow the shopper's language and the shop's theme.price_format.
+    // Dashboards keep the English numeral format their inputs and counters use.
+    $localizedPrices: { default: false },
   },
   methods: {
     getCurrencyName: function getCurrencyName(
@@ -177,6 +180,17 @@ const CurrencyMixin = {
       const value =
           _value * (currency_obj.alt_factor ? currency_obj.alt_factor : 1);
 
+      const locale = this.PriceNumberLocale();
+      if (locale) {
+        // Remainders below the smallest unit print as zero, never "-0,00".
+        return CurrencyHelper.FormatPriceNumber(
+          Math.abs(value) < Math.pow(10, -currency_obj.floats) ? 0 : value,
+          currency_obj,
+          locale,
+          this.PriceSeparators(),
+        );
+      }
+
       if (Math.abs(value) < Math.pow(10, -currency_obj.floats)) return '0.00';
 
       if (Math.abs(value) < 1e-6) {
@@ -187,6 +201,43 @@ const CurrencyMixin = {
 
       //console.log('--->',numeral(value).format(currency_obj.format),'value:',value,'format:',currency_obj.format)
       return numeral(value).format(currency_obj.format);
+    },
+
+    /**
+     * Locale for price numbers, or null for the legacy English numeral format (dashboards).
+     */
+    PriceNumberLocale(): string | null {
+      if (!this.$localizedPrices) return null;
+      // Read the reactive i18n locale so cached computed prices re-run after a language switch;
+      // the storefront sets window.$language before it changes $i18n.locale.
+      void this.$i18n?.locale;
+      return window.$language?.full_locale || "en-US";
+    },
+
+    /** The shop's fixed separators (`theme.price_format`), or null to follow the language. */
+    PriceSeparators(): string | null {
+      if (!this.$localizedPrices) return null;
+      return this.getShop?.()?.theme?.price_format || null;
+    },
+
+    /** The decimal separator {@link FormatNumberCurrency} uses here. */
+    PriceDecimalSeparator(): string {
+      const locale = this.PriceNumberLocale();
+      return locale
+        ? CurrencyHelper.GetPriceDecimalSeparator(locale, this.PriceSeparators())
+        : ".";
+    },
+
+    /**
+     * Space between the amount and a currency sign: true adds a no-break space, false none,
+     * null keeps the legacy spacing (dashboards, or a language that writes "€29.90").
+     */
+    PriceSymbolSpace(): boolean | null {
+      const locale = this.PriceNumberLocale();
+      if (!locale) return null;
+      const stored = this.getShop?.()?.theme?.price_symbol_space;
+      if (typeof stored === "boolean") return stored;
+      return CurrencyHelper.HasPriceSymbolSpace(locale) ? true : null;
     },
 
 

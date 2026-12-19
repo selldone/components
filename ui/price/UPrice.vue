@@ -29,15 +29,14 @@
     <span v-if="is_valid_amount" class="u--price__value">
       <span v-if="isUnicode && !at_end">{{
         GetUserSelectedCurrencyName(currency_code, true)
-      }}</span>{{ compact ? formatCompactAmount(absolute_part) : absolute_part
-        }}<span v-if="!compact" class="small">{{
-          is_valid_amount ? getAmountAfterPoint(formatted_number) : ""
-        }}</span>
+      }}{{ symbol_space ? "\u00a0" : "" }}</span>{{ compact ? compact_amount : absolute_part
+        }}<span v-if="!compact" class="small">{{ fraction_part }}</span>
       <span v-if="!isUnicode" class="mx-2 cur-name">{{
         GetUserSelectedCurrencyName(currency_code, true)
       }}</span>
 
-      <span v-if="isUnicode && at_end" class="mx-1">{{
+      <!-- A real space replaces the start margin; null keeps the legacy margin-only gap. -->
+      <span v-if="isUnicode && at_end" :class="symbol_space === null ? 'mx-1' : 'me-1'">{{ symbol_space ? "\u00a0" : "" }}{{
         GetUserSelectedCurrencyName(currency_code, true)
       }}</span>
     </span>
@@ -132,9 +131,31 @@ export default {
       if (!this.is_valid_amount) return null;
       return this.FormatNumberCurrency(this.amount, this.currency_code);
     },
+    // Storefront prices use the shopper's decimal separator ("29,90" in German).
+    decimal_index() {
+      return this.formatted_number?.indexOf(this.PriceDecimalSeparator()) ?? -1;
+    },
     absolute_part() {
       if (!this.is_valid_amount) return this.amount;
-      return this.formatted_number.split(".")[0];
+      return this.decimal_index < 0
+        ? this.formatted_number
+        : this.formatted_number.slice(0, this.decimal_index);
+    },
+    fraction_part() {
+      if (!this.is_valid_amount || this.decimal_index < 0) return "";
+      return this.formatted_number.slice(this.decimal_index).substring(0, 9);
+    },
+    compact_amount() {
+      // Read the integer back from its digits: "1.200" is 1200 in German, not 1.2.
+      const digits = Number(String(this.absolute_part).replace(/\D/g, ""));
+      const value = /[-−]/.test(this.absolute_part) ? -digits : digits;
+      return this.numeralFormat(value, "0.[0]a").replace(
+        ".",
+        this.PriceDecimalSeparator(),
+      );
+    },
+    symbol_space() {
+      return this.PriceSymbolSpace();
     },
     currency_name() {
       return this.GetUserSelectedCurrencyName(this.currency_code, true);
@@ -176,9 +197,6 @@ export default {
   },
 
   methods:{
-    formatCompactAmount(value){
-      return this.numeralFormat(value, "0.[0]a");
-    },
     autoFix(){
       // if number contains ',' for string part then remove it
       if (this.amount && typeof this.amount === 'string') {

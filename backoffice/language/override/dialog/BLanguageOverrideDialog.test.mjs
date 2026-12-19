@@ -64,8 +64,11 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     emitted = [],
     fileReads = [],
     repositoryLoads = [],
+    englishLoads = [],
     confirmations = [];
   const structure = controls.structure || { actions: { buy: "Buy {name}", search: "Search" } };
+  // English fallback catalog; empty unless a test needs keys the target language lacks.
+  const english = controls.english || {};
   const packages = [
     { path: "global", pack: "GLOBAL", pack_code: "global" },
     { path: "shop", pack: "SHOP", pack_code: "shop" },
@@ -74,6 +77,10 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     static PACKAGES_SHOP_OVERRIDE = packages;
     constructor(pack) { this.pack = pack; }
     load(language) {
+      if (language === "en") {
+        englishLoads.push(this.pack);
+        return Promise.resolve({ default: english });
+      }
       if (controls.deferRepository) {
         return new Promise((resolve, reject) => repositoryLoads.push({ pack: this.pack, language, resolve, reject }));
       }
@@ -177,6 +184,7 @@ function fixture(kind = "dialog", overrides = {}, controls = {}) {
     fileEvent,
     fileReads,
     repositoryLoads,
+    englishLoads,
     confirmations,
     confirmation,
     structure,
@@ -248,6 +256,63 @@ test("large modern packs stay raw and sparse while defaults and overrides load c
   assert.deepEqual(Object.keys(f.state.pack_override.bulk), ["key_49999"]);
   assert.equal(Object.keys(defaults.bulk).length, 50000);
   assert.equal(defaults.bulk.key_49999, "Default 49999");
+});
+
+test("keys only English has appear with the English default and stay sparse until edited", async () => {
+  const english = {
+    actions: { buy: "Buy {name}", search: "Search", call: "Call {name}" },
+    basket_page: { order_summary: "Order summary" },
+    surveys: ["Very poor", "Poor", "Normal"],
+  };
+  const target = {
+    actions: { buy: "Kaufen {name}", search: "Suchen" },
+    product: { title: "Produkt" },
+    surveys: ["Sehr schlecht"],
+    only_german: "Nur Deutsch",
+  };
+  const snapshot = structuredClone(target);
+  const f = fixture("dialog", { language: "de" }, { deferRepository: true, english });
+  const done = f.state.init();
+  assert.deepEqual(f.englishLoads, ["GLOBAL"]);
+  f.requests[0].resolve({ data: { pack: {} } });
+  f.repositoryLoads[0].resolve({ default: target });
+  await done;
+  assert.deepEqual(plain(f.state.pack_default), {
+    actions: { buy: "Kaufen {name}", search: "Suchen", call: "Call {name}" },
+    product: { title: "Produkt" },
+    surveys: ["Sehr schlecht", "Poor", "Normal"],
+    only_german: "Nur Deutsch",
+    basket_page: { order_summary: "Order summary" },
+  });
+  assert.deepEqual(target, snapshot, "The loaded German module is not mutated");
+  assert.equal(f.state.pack_default.product, target.product, "Complete subtrees keep their identity");
+  assert.equal(Vue.isReactive(f.state.pack_default), false);
+  assert.deepEqual(plain(f.state.pack_override), {});
+
+  f.state.saveLanguage();
+  assert.deepEqual(f.requests[1].body, { pack: {} }, "English fallbacks are never saved as overrides");
+  f.requests[1].resolve({ data: { error: true } });
+  await settle();
+  f.state.pack_override = { basket_page: { order_summary: "Bestellübersicht" } };
+  f.state.saveLanguage();
+  assert.deepEqual(f.requests[2].body, { pack: { basket_page: { order_summary: "Bestellübersicht" } } });
+
+  const legacy = fixture("dialog", { language: "de", modern: false }, { english });
+  const legacyDone = legacy.state.init();
+  legacy.requests[0].resolve({ data: { pack: {} } });
+  await legacyDone;
+  assert.equal(legacy.state.pack_override.basket_page.order_summary, "");
+  assert.equal(legacy.state.pack_override.actions.call, "");
+});
+
+test("English packages load once and need no fallback", async () => {
+  const f = fixture("dialog", { language: "en" });
+  const done = f.state.init();
+  f.requests[0].resolve({ data: { pack: {} } });
+  await done;
+  assert.deepEqual(f.englishLoads, ["GLOBAL"]);
+  assert.deepEqual(f.repositoryLoads, []);
+  assert.deepEqual(plain(f.state.pack_default), {});
 });
 
 test("legacy callers retain the full nested empty structure", async () => {

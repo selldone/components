@@ -467,9 +467,10 @@ export default {
       }
       this.busy_fetch = true;
       try {
-        const [{ data }, loaded] = await Promise.all([
+        const [{ data }, loaded, english] = await Promise.all([
           axios.get(window.API.GET_SHOP_OVERRIDE_LANGUAGE_PACK(shopId, language, selectedPackage.pack_code)),
           new LanguagesRepository(selectedPackage.pack).load(language),
+          language === "en" ? null : new LanguagesRepository(selectedPackage.pack).load("en"),
         ]);
         if (!this.isCurrentScope(generation, scope)) return;
         if (data.error) {
@@ -479,7 +480,8 @@ export default {
         }
         if (!loaded?.default || typeof loaded.default !== 'object' || Array.isArray(loaded.default)) throw new Error(this.$t('shop_languages.override_loading_error'));
         const overrides = this.isObject(data.pack) && !Array.isArray(data.pack) ? data.pack : {};
-        this.pack_default = this.modern ? markRaw(loaded.default) : loaded.default;
+        const defaults = this.withEnglishFallback(loaded.default, english?.default);
+        this.pack_default = this.modern ? markRaw(defaults) : defaults;
         this.pack_override = this.modern ? markRaw(overrides) : overrides;
         // Modern rows read missing overrides directly from defaults instead of cloning the entire pack.
         if (!this.modern) this.emptyClone(this.pack_default, this.pack_override);
@@ -547,6 +549,25 @@ export default {
         .finally(() => {
           if (this.isCurrentScope(generation, scope)) this.busy = false;
         });
+    },
+
+    /**
+     * Rows come from the target language file, so keys it does not have yet would be hidden.
+     * Fill them with the English value (the storefront's own fallback) so they can be overridden.
+     * Copy-on-write: the loaded catalog modules are never mutated and complete subtrees keep their identity.
+     */
+    withEnglishFallback(target, english) {
+      const tree = (value) => value !== null && typeof value === "object";
+      if (!tree(target) || !tree(english) || Array.isArray(target) !== Array.isArray(english)) return target;
+      let copy = null;
+      for (const key of Object.keys(english)) {
+        const has = Object.prototype.hasOwnProperty.call(target, key);
+        const value = has ? this.withEnglishFallback(target[key], english[key]) : english[key];
+        if (has && value === target[key]) continue;
+        copy ||= Array.isArray(target) ? [...target] : { ...target };
+        Object.defineProperty(copy, key, { value, enumerable: true, writable: true, configurable: true });
+      }
+      return copy || target;
     },
 
     /**
