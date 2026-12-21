@@ -20,7 +20,9 @@ For managed services, Inventory can track capacity by room or rental type per da
 
 Capacity tracking is opt-in. Set a default for each room or rental type, or a default per appointment hour in the service time zone. Date and time exceptions replace their defaults, and zero closes the selected night, day or hour. A stay uses each occupied night up to its check-out date. The existing stock number becomes the per-order quantity limit while capacity tracking is enabled. The remaining-capacity check uses saved counts and current reservations. Weekly schedules and blocked dates still apply.
 
-Capacity edits save from Inventory. Service Configuration controls manual or automatic confirmation for a tracked service. The existing version check covers both operations. Availability saves rebase an unsaved approval change onto the saved capacity without restoring old defaults or exceptions. Read-only and inherited services can review the saved settings.
+The capacity calendar shows a Timeline (types × dates) and a Month view of one type, or an hour grid for appointments and hourly rentals. Selected cells or dates change in one bar. On a phone it opens in Month view, and Timeline scrolls sideways.
+
+Capacity edits save from Inventory with one Save availability. Service Configuration controls manual or automatic confirmation for a tracked service. The existing version check covers both operations. Availability saves rebase an unsaved approval change onto the saved capacity without restoring old defaults or exceptions. Read-only and inherited services can review the saved settings.
 
 ## Rental terms
 

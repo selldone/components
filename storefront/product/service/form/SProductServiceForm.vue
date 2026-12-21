@@ -17,8 +17,12 @@
     <u-loading-progress v-if="busy"></u-loading-progress>
     <!-- ----------------------- Tasks ----------------------- -->
 
-    <details v-if="cartView && has_tasks" class="service-cart-tasks" :open="!has_reserve && !has_booking">
-      <summary>{{ $t('global.service.cart.included_work') }}</summary>
+    <!-- Without dates or hours the checklist is the main content, shown open in its own panel. -->
+    <details v-if="cartView && has_tasks" class="service-cart-tasks" :class="{ 'service-cart-panel service-cart-tasks--main': !has_reserve && !has_booking }" :open="!has_reserve && !has_booking">
+      <summary>
+        <v-icon icon="chevron_right" size="15" class="service-cart-tasks__chevron" aria-hidden="true" />
+        {{ $t('global.service.cart.included_work') }} · {{ $t('global.service.cart.steps', { count: taskList.length }, taskList.length) }}
+      </summary>
       <ul><li v-for="(task, i) in taskList" :key="i">{{ task.title }}</li></ul>
     </details>
     <div v-else-if="has_tasks" class="tasks mb-2">
@@ -622,7 +626,9 @@ export default {
     rentalSlotOpen(date, slot, strict = false) {
       if (!this.room) return false;
       if (date === this.appointmentToday && slot - 1 <= this.bookingClockHour) return false;
-      const count = this.liveCapacity ? this.remaining[`${date}:${String(slot).padStart(2, "0")}`] : this.room.overrides?.[date] ?? this.room.capacity;
+      const key = `${date}:${String(slot).padStart(2, "0")}`;
+      // An hour exception wins over a whole-day exception, which wins over the type's capacity.
+      const count = this.liveCapacity ? this.remaining[key] : this.room.overrides?.[key] ?? this.room.overrides?.[date] ?? this.room.capacity;
       return count === undefined ? !strict : count >= this.requestedCount;
     },
     roomLabel(room) {
@@ -800,7 +806,8 @@ export default {
           // A saved range may contain only its endpoints. Overrides apply to occupied nights,
           // and to every day an hourly rental touches.
           const last = this.rentalHourly ? 1 : 0;
-          const overrides = Object.entries(this.room.overrides ?? {}).filter(([day]) => day >= range[0] && (last ? day <= range[1] : day < range[1]));
+          // Hour exceptions (`Y-m-d:HH`) are checked by the server when the range is saved.
+          const overrides = Object.entries(this.room.overrides ?? {}).filter(([day]) => day.length === 10 && day >= range[0] && (last ? day <= range[1] : day < range[1]));
           const nights = (Date.parse(range[1]) - Date.parse(range[0])) / 86400000 + last;
           available = Math.min(overrides.length < nights ? this.room.capacity : Infinity, ...overrides.map(([, count]) => Number(count)));
         }
@@ -1018,8 +1025,17 @@ export default {
   }
   .service-cart-tasks {
     margin-block: 4px 10px;
-    summary { font-weight: 600; cursor: pointer; }
-    ul { margin-block: 6px; padding-inline-start: 22px; color: var(--service-caption); }
+    summary { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; cursor: pointer; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    &__chevron { color: var(--service-caption); transition: transform .15s ease; }
+    &[open] .service-cart-tasks__chevron { transform: rotate(90deg); }
+    [dir="rtl"] & .service-cart-tasks__chevron { transform: scaleX(-1); }
+    [dir="rtl"] &[open] .service-cart-tasks__chevron { transform: rotate(90deg); }
+    ul { display: grid; gap: 5px; margin-block: 8px 2px; padding: 0; list-style: none; }
+    li { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 17px; }
+    li::before { content: ""; flex: none; inline-size: 16px; block-size: 16px; border: 1.33px solid rgba(var(--v-theme-on-surface), .3); border-radius: 50%; }
+    &--main summary { font-size: 13px; font-weight: 600; pointer-events: none; }
+    &--main .service-cart-tasks__chevron { display: none; }
   }
   .service-cart-title, .service-cart-headline > strong { font-size: 15px; font-weight: 650; }
   .service-cart-headline, .service-cart-zone, .service-cart-bar, .s-product-service-form__date-row {

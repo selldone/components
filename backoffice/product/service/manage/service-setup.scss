@@ -1,0 +1,341 @@
+// Shared look of the Inventory › Service configuration cards, from the approved canvas. The cards are separate
+// components, so these rules are global and every class carries the `b-svc-` prefix.
+
+.b-svc-card {
+  min-width: 0;
+  padding: 22px;
+  border-radius: 18px;
+  text-align: start;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  line-height: 20px;
+
+  &--model { padding: 20px; }
+  &--aside { padding: 18px; }
+  &--flush { padding: 0; }
+  h2, h3, p { margin: 0; }
+}
+
+.b-svc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-end: 16px;
+
+  &__title {
+    display: flex;
+    gap: 10px;
+    flex: 1 1 260px;
+    min-width: 0;
+    > .v-icon { flex: none; margin-block-start: 3px; color: var(--sd-modern-muted); }
+    h2 { font-size: 16px; font-weight: 600; line-height: 24px; }
+    p { margin-block-start: 2px; max-inline-size: 640px; font-size: 13px; line-height: 20px; color: var(--sd-modern-muted); }
+  }
+  &__action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+}
+
+.b-svc-group {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block-end: 12px;
+  > div:first-child { flex: 1 1 240px; min-width: 0; }
+  h3 { font-size: 14px; font-weight: 600; line-height: 21px; }
+  p { margin-block-start: 2px; font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
+}
+.b-svc-group__action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+.b-svc-rule { margin: 18px 0; border: 0; border-block-start: 1px solid var(--sd-modern-border); }
+.b-svc-rule--16 { margin-block: 16px; }
+
+.b-svc-cap {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.65px;
+  text-transform: uppercase;
+  line-height: 15px;
+  color: var(--sd-modern-muted);
+}
+.b-svc-muted { color: var(--sd-modern-muted); font-weight: 400; }
+.b-svc-count { font-size: 12px; color: var(--sd-modern-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+// ━━━━━━━━━━━━━━━━ Buttons ━━━━━━━━━━━━━━━━
+.b-svc-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  block-size: 40px;
+  padding-inline: 16px;
+  border: 1px solid var(--sd-modern-border);
+  border-radius: 10px;
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover:enabled { background: rgba(var(--v-theme-on-surface), 0.04); }
+  &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  &:disabled { color: rgba(var(--v-theme-on-surface), 0.42); background: rgba(var(--v-theme-on-surface), 0.05); cursor: default; }
+  &--38 { block-size: 38px; }
+  &--small { block-size: 36px; padding-inline: 12px; }
+  @media (pointer: coarse) { min-block-size: 44px; }
+}
+.b-svc-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  color: rgb(var(--v-theme-primary));
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  &:hover:enabled { background: rgba(var(--v-theme-primary), 0.06); }
+  &:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  &:disabled { color: rgba(var(--v-theme-on-surface), 0.42); cursor: default; }
+  &--pull { margin-inline-start: -10px; }
+}
+
+.b-svc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  block-size: 24px;
+  padding-inline: 9px;
+  border-radius: 7px;
+  background: var(--sd-modern-inset);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  > .v-icon { color: var(--sd-modern-muted); }
+}
+.b-svc-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.b-svc-notice {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sd-modern-inset);
+  font-size: 13px;
+  line-height: 20px;
+  > .v-icon { flex: none; margin-block-start: 1px; color: var(--sd-modern-muted); }
+  > .b-svc-notice__text { flex: 1 1 220px; min-width: 0; }
+  b { font-weight: 600; }
+  &--warning > .v-icon { color: #b26a00; }
+  &--error > .v-icon { color: rgb(var(--v-theme-error)); }
+}
+
+.b-svc-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+.b-svc-dot {
+  flex: none;
+  display: inline-block;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: #9e9e9e;
+  &--success { background: #4caf50; }
+  &--warning { background: #ffb300; }
+  &--error { background: #ff5252; }
+}
+
+// ━━━━━━━━━━━━━━━━ Choice cards (radio) ━━━━━━━━━━━━━━━━
+.b-svc-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.b-svc-choice {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--sd-modern-border);
+  border-radius: 14px;
+  background: rgb(var(--v-theme-surface));
+  cursor: pointer;
+  > input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
+  &__radio {
+    flex: none;
+    margin-block-start: 2px;
+    inline-size: 16px;
+    block-size: 16px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(var(--v-theme-on-surface), 0.45);
+    background: rgb(var(--v-theme-surface));
+  }
+  > .v-icon { flex: none; margin-block-start: 1px; color: var(--sd-modern-muted); }
+  &__body { flex: 1; min-width: 0; }
+  &__title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 14px; font-weight: 600; line-height: 21px; }
+  &__sub { display: block; margin-block-start: 2px; font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
+  &:has(input:enabled):hover { border-color: rgba(var(--v-theme-primary), 0.6); }
+  &:has(input:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 2px; }
+  &--selected {
+    border: 1.5px solid rgb(var(--v-theme-primary));
+    padding: 13.5px;
+    background: rgba(var(--v-theme-primary), 0.06);
+    > .v-icon { color: rgb(var(--v-theme-primary)); }
+    .b-svc-choice__radio { border: 5px solid rgb(var(--v-theme-primary)); }
+  }
+  &--disabled { opacity: 0.62; cursor: default; }
+}
+
+// ━━━━━━━━━━━━━━━━ Underlined fields ━━━━━━━━━━━━━━━━
+.b-svc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 208px)); gap: 18px; }
+.b-svc-fields--one { grid-template-columns: minmax(0, 208px); }
+.b-svc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  > span:first-child { font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
+  &__control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    block-size: 40px;
+    border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.38);
+    font-size: 15px;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+    > .v-icon, > .b-svc-field__affix { flex: none; color: var(--sd-modern-muted); }
+    > .b-svc-field__affix--end { font-size: 12px; white-space: nowrap; }
+    > input, > select {
+      flex: 1;
+      min-width: 0;
+      block-size: 100%;
+      border: 0;
+      outline: 0;
+      padding: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      font-weight: 500;
+      &::placeholder { color: var(--sd-modern-muted); font-weight: 400; opacity: 1; }
+      &:disabled { opacity: 0.7; }
+    }
+    > select { appearance: none; cursor: pointer; padding-inline-end: 4px; }
+  }
+  &:focus-within > span:first-child { color: rgb(var(--v-theme-primary)); }
+  &:focus-within .b-svc-field__control { border-block-end: 2px solid rgb(var(--v-theme-primary)); margin-block-end: -1px; }
+  &__hint { font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
+  @media (max-width: 600px), (pointer: coarse) {
+    &__control { block-size: 44px; > input, > select { font-size: 16px; } }
+  }
+}
+
+// ━━━━━━━━━━━━━━━━ Inset summary line (A ── icon ── B) ━━━━━━━━━━━━━━━━
+// Widths are in px: the approved canvas measured them on a 16px root, and the dashboard root is 15px.
+.b-svc-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-inline-size: 448px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sd-modern-inset);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--sd-modern-muted);
+  &--wide { max-inline-size: 544px; }
+  > span:first-child, > span:last-child { white-space: nowrap; }
+  > span:last-child { text-align: end; }
+  b { display: block; font-size: 15px; font-weight: 600; color: rgb(var(--v-theme-on-surface)); font-variant-numeric: tabular-nums; }
+  &--small b { font-size: 14px; }
+  &__mid {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    > i { flex: 1; block-size: 2px; border-radius: 1px; background: rgba(var(--v-theme-on-surface), 0.16); }
+    > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  }
+}
+
+// ━━━━━━━━━━━━━━━━ Flow chips ━━━━━━━━━━━━━━━━
+.b-svc-flow {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-block-start: 10px;
+  > .v-icon { color: #9aa3ad; }
+  > span {
+    display: inline-flex;
+    align-items: center;
+    block-size: 26px;
+    padding-inline: 9px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 8px;
+    background: rgb(var(--v-theme-surface));
+    font-size: 11.5px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  > span.is-you { border: 1.5px solid rgb(var(--v-theme-primary)); }
+}
+
+// ━━━━━━━━━━━━━━━━ Pinned save bar (SWidgetButtons auto-fixed-position) ━━━━━━━━━━━━━━━━
+.b-svc-save { font-size: 13px; line-height: 19px; }
+.b-svc-save .widget-buttons {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 12px;
+  inline-size: 100%;
+  // The global .widget-buttons rule caps bars at 580px and centers them; this bar spans its column.
+  max-inline-size: none;
+  margin: 0;
+  padding-block: 12px;
+  padding-inline: 18px 14px;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid var(--sd-modern-border);
+  border-radius: 16px;
+  box-shadow: 0 -6px 22px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.04);
+  > .v-btn { flex: 0 0 auto; }
+}
+// Canvas buttons across Availability and Service configuration: sentence case, 40px, 13px text
+// (the app's button default is 42px, 14px and capitalizes every word).
+.service-workspace .v-btn.sd-modern-button:not(.v-btn--size-small):not(.v-btn--size-x-small) {
+  height: 40px;
+  min-height: 40px;
+  padding-inline: 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  &.v-btn--variant-outlined { border-color: var(--sd-modern-border); background: rgb(var(--v-theme-surface)); }
+}
+.b-svc-save__status {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  b { font-weight: 600; }
+}
+.b-svc-save__error { color: rgb(var(--v-theme-error)); }
+
+// Approved phone board: save bar buttons keep their own width (wrapping to the end, with the shortcut hint)
+// and paired fields such as pickup/return and minimum/maximum stay side by side.
+@container service-inventory (max-width: 720px) {
+  .b-svc-card { padding: 16px; }
+  .b-svc-choices { grid-template-columns: minmax(0, 1fr); }
+  .b-svc-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .b-svc-fields--one { grid-template-columns: minmax(0, 208px); }
+}

@@ -17,6 +17,13 @@ assert.deepEqual(errors, []);
 const compiled = transpile(compileScript(descriptor, { id: "service-workspace-test", inlineTemplate: true }).content);
 const registry = {};
 vm.runInNewContext(transpile(source("../../../../../../core-js/enums/product/ServiceTypes.ts")), { exports: registry });
+const appointment = {};
+vm.runInNewContext(transpile(source("../../../../../storefront/product/service/service-appointment.ts")), { exports: appointment, Intl, Date });
+const summary = {};
+vm.runInNewContext(transpile(source("./service-workspace-summary.ts")), {
+  exports: summary,
+  require: name => name.endsWith("ServiceTypes") ? registry : name.endsWith("service-appointment") ? appointment : assert.fail(name),
+});
 const rootOf = node => node.parent ? rootOf(node.parent) : node;
 const node = (type, text = "") => ({ type, text, props: {}, style: {}, children: [], parent: null, getRootNode() { return rootOf(this); } });
 const renderer = Vue.createRenderer({
@@ -101,11 +108,15 @@ async function fixture(t, { view = "", readOnly = false, type = "BOOKING", capac
     require(name) {
       if (name === "vue") return Vue;
       if (name === "vue-router") return Router;
-      if (name === "vue-i18n") return { useI18n: () => ({ t: key => key, te: key => !key.includes("undefined") }) };
+      if (name === "vue-i18n") return { useI18n: () => ({ t: key => key, n: value => String(value), te: key => !key.includes("undefined") }) };
       if (name.endsWith("ServiceTypes")) return registry;
       if (name.endsWith("BProductServiceManage.vue")) return { default: editor };
       if (name.endsWith("BProductServiceAvailability.vue")) return { default: availability };
       if (name.endsWith("SServiceCartRow.vue")) return { default: primitive("storefront-preview") };
+      if (name.endsWith("SWidgetButtons.vue")) return { default: primitive("save-bar") };
+      if (name.endsWith("BProductServiceConfigAside.vue")) return { default: primitive("config-aside") };
+      if (name.endsWith("service-appointment")) return appointment;
+      if (name.endsWith("service-workspace-summary")) return summary;
       throw new Error(`Unexpected dependency ${name}`);
     },
   });
@@ -122,7 +133,8 @@ async function fixture(t, { view = "", readOnly = false, type = "BOOKING", capac
   app.config.errorHandler = error => failures.push(error);
   app.use(router);
   app.directive("ctrl", {});
-  for (const [component, tag] of [["VBtn", "button"], ["VIcon", "icon"], ["VTabs", "tabs"], ["VTab", "tab"], ["VDialog", "dialog"], ["VCard", "card"], ["VCardText", "card-text"]]) {
+  app.config.globalProperties.getCurrentLanguage = () => ({ dir: "ltr", full_locale: "en-US" });
+  for (const [component, tag] of [["VBtn", "button"], ["VIcon", "icon"], ["VDialog", "dialog"], ["VCard", "card"], ["VCardText", "card-text"], ["UPrice", "price"]]) {
     app.component(component, primitive(tag));
   }
   const root = node("root"); app.mount(root); await settle();
@@ -134,7 +146,8 @@ async function fixture(t, { view = "", readOnly = false, type = "BOOKING", capac
     control: type => find(root, entry => entry.type === type)?.props,
     buttons, button: label => buttons(label)[0],
     notice: role => find(root, entry => entry.props.role === role),
-    tabs: () => findAll(root, entry => entry.type === "tab"),
+    // The section nav: links whose aria-current marks the open tab, and whose click switches it.
+    tabs: () => findAll(root, entry => entry.type === "a" && String(entry.props.class).includes("sd-modern-section-nav__item")),
     panel: tab => find(root, entry => entry.props.id === tab.props["aria-controls"]),
   };
 }
@@ -143,16 +156,18 @@ test("switching Service tabs keeps a separate configuration draft and rebases it
   const f = await fixture(t, { view: "?from=products&view=configuration" });
   const original = serialize(f.props.product.outputs);
   const tasks = [{ title: "Send arrival details", progress: 0 }];
-  const activeTab = () => f.control("tabs")["model-value"];
-  const selectTab = async value => { f.control("tabs")["onUpdate:modelValue"](value); await settle(); };
-  assert.deepEqual(f.tabs().map(tab => tab.props.value), ["availability", "configuration"]);
+  const value = tab => tab.props.id.replace(/^.*-(availability|configuration)-tab$/, "$1");
+  const activeTab = () => value(f.tabs().find(tab => tab.props["aria-current"] === "location"));
+  const selectTab = async name => { f.tabs().find(tab => value(tab) === name).props.onClick({ preventDefault() {} }); await settle(); };
+  assert.deepEqual(f.tabs().map(value), ["availability", "configuration"]);
+  assert.deepEqual(f.tabs().map(tab => tab.props.href), [`${BASE}?from=products`, `${BASE}?from=products&view=configuration`]);
   assert.ok(content(f.tabs()[0]).includes(w("availability")));
   assert.ok(content(f.tabs()[1]).includes("service_design.refined.title"));
   for (const tab of f.tabs()) {
     const panel = f.panel(tab);
     assert.equal(panel.props.role, "tabpanel");
     assert.equal(panel.props["aria-labelledby"], tab.props.id);
-    assert.equal(panel.style.display === "none", tab.props.value !== activeTab());
+    assert.equal(panel.style.display === "none", value(tab) !== activeTab());
   }
   assert.equal(activeTab(), "configuration");
   f.control("service-editor").onChangeTasks(tasks);
@@ -227,7 +242,8 @@ test("capacity settings version-check independently and an approval draft rebase
   const f = await fixture(t, { view: "?view=configuration", capacity });
   const baseline = JSON.stringify(f.props.product.outputs);
   f.control("service-editor").onChangeApproval("automatic"); await settle();
-  f.control("tabs")["onUpdate:modelValue"]("availability"); await settle();
+  const open = async name => { f.tabs().find(tab => tab.props.id.endsWith(`-${name}-tab`)).props.onClick({ preventDefault() {} }); await settle(); };
+  await open("availability");
   const rooms = [{ id: "room-1", title: "Harbor", capacity: 8, overrides: { "2027-01-10": 0 } }];
   const changed = { approval: "manual", rooms };
   f.outcomes.push(payload => ({ data: { success: true, outputs: payload.outputs } }));
@@ -235,7 +251,7 @@ test("capacity settings version-check independently and an approval draft rebase
   assert.equal(f.calls[0].payload.expected_outputs, baseline);
   assert.deepEqual(f.calls[0].payload.outputs.capacity, changed);
   assert.deepEqual(serialize(f.control("service-editor").product.outputs.capacity), { approval: "automatic", rooms });
-  f.control("tabs")["onUpdate:modelValue"]("configuration"); await settle();
+  await open("configuration");
   const latest = JSON.stringify(f.props.product.outputs);
   f.outcomes.push(payload => ({ data: { success: true, outputs: payload.outputs } }));
   f.button(w("save_configuration")).onClick(); await settle();

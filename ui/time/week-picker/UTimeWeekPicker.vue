@@ -15,10 +15,6 @@
 <template>
   <div v-if="modern" class="u-time-week-modern" :class="{ 'u-time-week-modern--workspace': workspace }">
     <div class="u-time-week-modern__days" role="group" :aria-label="$t('global.service.availability.week_days')">
-      <header v-if="workspace">
-        <h3>{{ $t('service_design.refined.availability.weekly_hours') }}</h3>
-        <p>{{ $t('service_design.refined.availability.weekly_repeat') }}</p>
-      </header>
       <button
         v-for="day in modernDays"
         :key="day.value"
@@ -426,23 +422,22 @@ export default {
   &__tools button { min-height: 34px; padding-block: 6px; color: rgb(var(--v-theme-primary)); background: transparent; }
   &--workspace {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+    // Approved canvas: day list 5 parts, hour inspector 4 parts.
+    grid-template-columns: minmax(0, 5fr) minmax(260px, 4fr);
     align-items: start;
     gap: 22px;
   }
   &--workspace &__days {
-    display: block;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
     min-width: 0;
     margin: 0;
   }
-  &--workspace &__days header {
-    margin-block-end: 10px;
-    h3 { font-size: 14px; line-height: 21px; font-weight: 500; }
-    p { color: var(--sd-modern-muted); font-size: 12px; line-height: 20px; }
-  }
   &--workspace &__days button {
     width: 100%;
-    min-height: 44px;
+    min-height: 40px;
+    border-radius: 10px;
     flex-direction: row;
     justify-content: space-between;
     flex-wrap: wrap;
@@ -454,17 +449,22 @@ export default {
     bdi { color: var(--sd-modern-muted); font-weight: 400; }
   }
   &--workspace &__days button:hover { background: var(--sd-modern-inset); }
-  &--workspace &__days button[aria-pressed="true"] { background: rgba(var(--v-theme-primary), .10); color: rgb(var(--v-theme-primary)); }
+  &--workspace &__days button[aria-pressed="true"] { background: rgba(var(--v-theme-primary), .07); color: inherit; font-weight: 400; }
   &--workspace &__inspector {
     min-width: 0;
     border-inline-start: 1px solid var(--sd-modern-border);
     padding-inline-start: 20px;
   }
-  &--workspace &__caption { margin-block-end: 5px; font-weight: 500; font-size: 14px; }
+  &--workspace &__caption { margin-block-end: 2px; font-weight: 600; font-size: 14px; line-height: 21px; }
+  &--workspace &__caption small { font-size: 12px; font-weight: 400; color: var(--sd-modern-muted); }
+  &--workspace &__instruction { margin-block-end: 10px; font-size: 12px; line-height: 18px; color: var(--sd-modern-muted); }
   &__instruction { margin-block-end: 10px; color: var(--sd-modern-muted); }
-  &--workspace &__hours { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
-  &--workspace &__hours button[aria-pressed="true"] { background: rgba(var(--v-theme-primary), .10); border-color: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-primary)); }
+  &--workspace &__hours { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+  &--workspace &__hours button { min-height: 34px; padding: 0 2px; border-radius: 9px; font-weight: 500; }
+  &--workspace &__hours button[aria-pressed="true"] { background: rgba(var(--v-theme-primary), .07); border-color: rgb(var(--v-theme-primary)); color: rgb(var(--v-theme-primary)); }
   &--workspace &__tools { margin-block-start: 6px; }
+  &--workspace &__tools button { min-height: 32px; font-size: 13px; font-weight: 500; }
+  &--workspace &__tools button + button { color: rgb(var(--v-theme-on-surface)); }
   .smart-invert .s--card-window-content &--workspace :is(
     .u-time-week-modern__days button[aria-pressed="true"],
     .u-time-week-modern__hours button[aria-pressed="true"],

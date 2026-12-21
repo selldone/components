@@ -14,19 +14,78 @@
 
 <template>
   <div :class="{ 'b-service-config text-start': modernView, 'b-service-config--workspace': workspace }">
-    <template v-if="modernView && outputs">
-      <p v-if="product.parent_id && !workspace" class="sd-modern-notice b-service-config__inherited"><v-icon class="sd-modern-notice__icon" size="17">lock</v-icon><span class="sd-modern-notice__content">{{ tr('inherited') }}</span></p>
-      <fieldset class="b-service-config__fields" :disabled="readOnly" :inert="(!workspace && readOnly) || undefined">
-        <section class="b-service-config__model" :class="{ 'sd-modern-widget': !workspace }" :aria-labelledby="workspace ? `${modelInputId}-title` : undefined">
-          <h2 v-if="workspace" :id="`${modelInputId}-title`" class="sd-modern-title-text">
-            {{ tr('model') }}
-          </h2>
-          <div v-if="type || !workspace" class="b-service-config__model-heading">
-            <v-icon :class="{ 'sd-modern-icon': workspace }" :size="workspace ? 22 : 24" aria-hidden="true">{{ modelIcons[outputs.type] || 'tune' }}</v-icon>
+    <!-- ━━━━━━━━━━━━━━━━ Inventory › Service configuration (approved canvas) ━━━━━━━━━━━━━━━━ -->
+    <template v-if="workspace && outputs">
+      <fieldset class="b-service-config__fields" :disabled="readOnly">
+        <b-product-service-model-card
+          ref="modelCard"
+          :code="type ? outputs.type : null"
+          :open="modelPickerOpen || !type"
+          :disabled="readOnly"
+          :unit="isRental ? config(rentalHourly ? 'unit_hour' : 'unit_day') : ''"
+          :upcoming="upcoming"
+          :input-id="modelInputId"
+          @toggle="toggleModelPicker"
+          @select="selectType"
+          @guide="$refs.guide?.show()"
+        />
+        <template v-if="type">
+          <b-product-service-rules-card
+            v-if="has_reserve || has_booking"
+            ref="rules"
+            :kind="has_reserve ? 'reserve' : rentalHourly ? 'hourly' : isRental ? 'rental' : 'booking'"
+            :timezone="outputs.timezone"
+            :timezones="timezones"
+            :checkin="outputs.checkin"
+            :checkout="outputs.checkout"
+            :disabled="readOnly"
+            @update:timezone="setTimezone"
+            @time="setTime"
+            @weekly="$emit('navigate', 'weekly')"
+          />
+          <section v-if="isRental" class="sd-modern-widget b-svc-card">
+            <header class="b-svc-head">
+              <div class="b-svc-head__title">
+                <v-icon icon="key" size="18" aria-hidden="true" />
+                <div><h2>{{ tr('rental.title') }}</h2><p>{{ tr('rental.help') }}</p></div>
+              </div>
+            </header>
+            <b-product-service-rental-terms :model-value="outputs.rental" :currency="product.currency" :disabled="readOnly" @update:model-value="setRental" />
+          </section>
+          <b-product-service-confirm-card
+            v-if="has_reserve || has_booking"
+            ref="confirm"
+            :capacity="!!outputs.capacity"
+            :approval="outputs.capacity?.approval"
+            :what="{ BOOKING: 'booking', RENTAL: 'rental', APPOINTMENT: 'appointment' }[outputs.type] || 'request'"
+            :disabled="readOnly"
+            @update="setApproval"
+            @capacity="$emit('navigate', 'capacity')"
+          />
+          <section v-if="has_tasks && malformedTasks" class="sd-modern-widget b-svc-card">
+            <div class="b-svc-notice" role="status">
+              <v-icon icon="warning_amber" size="17" aria-hidden="true" />
+              <span class="b-svc-notice__text">{{ tr('malformed_tasks') }}</span>
+              <button type="button" class="b-svc-button b-svc-button--small" :disabled="readOnly" @click="removeMalformedTasks">{{ tr('remove_invalid_tasks') }}</button>
+            </div>
+          </section>
+          <b-product-service-checklist v-else-if="has_tasks" :tasks="outputs.tasks ?? []" :editable="!readOnly" :custom="outputs.type === 'CUSTOM'" @update="setTasks" />
+          <b-product-service-duration-card v-if="has_subscription" v-model="duration" :disabled="readOnly" />
+          <b-product-service-credit-card v-if="has_charge" :model-value="outputs.charge" :disabled="readOnly" @update:model-value="setCharge" />
+        </template>
+      </fieldset>
+      <b-product-service-guide-card ref="guide" :metadata-available="metadataAvailable" :disabled="!!disabled" @navigate="$emit('navigate', $event)" />
+    </template>
+    <template v-else-if="modernView && outputs">
+      <p v-if="product.parent_id" class="sd-modern-notice b-service-config__inherited"><v-icon class="sd-modern-notice__icon" size="17">lock</v-icon><span class="sd-modern-notice__content">{{ tr('inherited') }}</span></p>
+      <fieldset class="b-service-config__fields" :disabled="readOnly" :inert="readOnly || undefined">
+        <section class="sd-modern-widget b-service-config__model">
+          <div class="b-service-config__model-heading">
+            <v-icon size="24" aria-hidden="true">{{ modelIcons[outputs.type] || 'tune' }}</v-icon>
             <div>
-              <small v-if="!workspace">{{ tr('model') }}</small>
+              <small>{{ tr('model') }}</small>
               <h3>{{ type ? modelTitle(type) : tr('choose_model') }}</h3>
-              <p :class="{ 'sd-modern-subtitle': workspace }">{{ type ? modelText(type, 'description') : tr('model_help') }}</p>
+              <p>{{ type ? modelText(type, 'description') : tr('model_help') }}</p>
             </div>
             <v-btn
               ref="changeModel"
@@ -43,7 +102,6 @@
               <v-icon end size="16" aria-hidden="true">{{ modelPickerOpen ? 'expand_less' : 'expand_more' }}</v-icon>
             </v-btn>
           </div>
-          <p v-else class="sd-modern-subtitle">{{ tr('choose_model') }}</p>
           <div
             v-if="modelPickerOpen || !type"
             :id="`${modelInputId}-choices`"
@@ -60,25 +118,23 @@
                 :value="item.code"
                 :checked="outputs.type === item.code"
                 :disabled="readOnly"
-                :aria-labelledby="workspace ? `${modelInputId}-${item.code}-label` : undefined"
-                :aria-describedby="workspace ? `${modelInputId}-${item.code}-description` : undefined"
                 @change="selectType(item.code)"
               />
-              <v-icon :class="{ 'sd-modern-icon': workspace }" :size="workspace ? 22 : 19" aria-hidden="true">{{ modelIcons[item.code] || 'tune' }}</v-icon>
+              <v-icon size="19" aria-hidden="true">{{ modelIcons[item.code] || 'tune' }}</v-icon>
               <span>
-                <strong :id="`${modelInputId}-${item.code}-label`">{{ modelTitle(item) }}</strong>
-                <small :id="`${modelInputId}-${item.code}-description`" :class="{ 'sd-modern-subtitle': workspace }">{{ modelText(item, 'description') }}</small>
+                <strong>{{ modelTitle(item) }}</strong>
+                <small>{{ modelText(item, 'description') }}</small>
               </span>
             </label>
           </div>
         </section>
 
-        <div v-if="type" class="b-service-config__workspace" :class="{ 'sd-modern-widget': workspace }">
+        <div v-if="type" class="b-service-config__workspace">
           <div class="b-service-config__settings">
-            <section v-if="has_reserve || has_booking" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
-              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">{{ has_reserve ? 'schedule' : 'date_range' }}</v-icon><div><h3>{{ tr(workspace ? 'request_rules' : has_reserve ? 'weekly_title' : 'dates_title') }}</h3><p v-if="!workspace">{{ tr(has_reserve ? 'weekly_help' : 'dates_help') }}</p></div></header>
+            <section v-if="has_reserve || has_booking" class="sd-modern-widget b-service-config__widget">
+              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">{{ has_reserve ? 'schedule' : 'date_range' }}</v-icon><div><h3>{{ tr(has_reserve ? 'weekly_title' : 'dates_title') }}</h3><p>{{ tr(has_reserve ? 'weekly_help' : 'dates_help') }}</p></div></header>
               <v-autocomplete ref="timezoneSelect" v-model="outputs.timezone" :items="timezones" :disabled="readOnly" :label="tr('timezone')" :hint="tr(has_booking ? 'dates_timezone_help' : 'timezone_help')" persistent-hint clearable variant="underlined" class="sd-modern-underlined-field b-service-config__timezone" />
-              <template v-if="has_reserve && !workspace">
+              <template v-if="has_reserve">
                 <u-time-week-picker v-model="outputs.days" modern editable :class="{ 'disabled-no-filter': readOnly }" />
                 <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">info_outline</v-icon><span class="sd-modern-notice__content">{{ tr(outputs.timezone ? 'request_help' : 'legacy_weekly_help') }}</span></p>
               </template>
@@ -87,45 +143,18 @@
                   <label><span>{{ tr(outputs.type === 'RENTAL' ? 'pickup' : 'checkin') }}</span><input type="time" :value="timeValue(outputs.checkin)" :disabled="readOnly" required @input="setTime('checkin', $event.target.value)" /></label>
                   <label><span>{{ tr(outputs.type === 'RENTAL' ? 'return' : 'checkout') }}</span><input type="time" :value="timeValue(outputs.checkout)" :disabled="readOnly" required @input="setTime('checkout', $event.target.value)" /></label>
                 </div>
-                <template v-if="!workspace">
-                  <u-service-date-availability :model-value="outputs.disabled || []" :disabled="readOnly" @update:model-value="outputs.disabled = $event" />
-                  <p class="b-service-config__help">{{ tr('inventory_separate') }}</p>
-                </template>
+                <u-service-date-availability :model-value="outputs.disabled || []" :disabled="readOnly" @update:model-value="outputs.disabled = $event" />
+                <p class="b-service-config__help">{{ tr('inventory_separate') }}</p>
               </template>
             </section>
 
-            <section v-if="isRental" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
-              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">key</v-icon><div><h3>{{ tr('rental.title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('rental.help') }}</p></div></header>
+            <section v-if="isRental" class="sd-modern-widget b-service-config__widget">
+              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">key</v-icon><div><h3>{{ tr('rental.title') }}</h3><p>{{ tr('rental.help') }}</p></div></header>
               <b-product-service-rental-terms :model-value="outputs.rental" :currency="product.currency" :disabled="readOnly" @update:model-value="setRental" />
             </section>
 
-            <section v-if="workspace && (has_reserve || has_booking)" class="b-service-config__widget">
-              <header class="sd-modern-header b-service-config__heading">
-                <div>
-                  <h3 :id="`${modelInputId}-approval`">{{ tr('capacity.approval') }}</h3>
-                  <p class="sd-modern-subtitle">{{ tr(outputs.capacity ? 'capacity.approval_help' : 'capacity.approval_off') }}</p>
-                </div>
-                <v-btn class="sd-modern-button sd-modern-button--inline" variant="text" color="primary" @click="$emit('navigate', 'capacity')">
-                  {{ tr('capacity.open_capacity') }}
-                </v-btn>
-              </header>
-              <div v-if="outputs.capacity" class="b-service-config__approval" role="radiogroup" :aria-labelledby="`${modelInputId}-approval`">
-                <label v-for="choice in ['manual', 'automatic']" :key="choice" class="b-service-config__choice">
-                  <input
-                    type="radio"
-                    :name="`${modelInputId}-approval-choice`"
-                    :value="choice"
-                    :checked="(outputs.capacity.approval || 'manual') === choice"
-                    :disabled="readOnly"
-                    @change="setApproval(choice)"
-                  >
-                  <span><strong>{{ tr(`capacity.${choice}`) }}</strong><small>{{ tr(`capacity.${choice}_help`) }}</small></span>
-                </label>
-              </div>
-            </section>
-
-            <section v-if="has_tasks" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
-              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">checklist</v-icon><div><h3>{{ tr(workspace ? 'delivery_checklist' : 'tasks_title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('tasks_help') }}</p></div></header>
+            <section v-if="has_tasks" class="sd-modern-widget b-service-config__widget">
+              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">checklist</v-icon><div><h3>{{ tr('tasks_title') }}</h3><p>{{ tr('tasks_help') }}</p></div></header>
               <template v-if="malformedTasks">
                 <p class="sd-modern-notice" role="status"><span class="sd-modern-notice__content">{{ tr('malformed_tasks') }}</span></p>
                 <v-btn class="sd-modern-button sd-modern-button--inline" variant="text" color="primary" :disabled="readOnly" @click="removeMalformedTasks">{{ tr('remove_invalid_tasks') }}</v-btn>
@@ -133,22 +162,22 @@
               <u-tasks-editor v-else :model-value="outputs.tasks ?? []" modern :editable="!readOnly" :view-only-progress="readOnly" @update:model-value="!readOnly && (outputs.tasks = $event)" />
             </section>
 
-            <section v-if="has_subscription" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
-              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">timelapse</v-icon><div><h3>{{ tr('duration_title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('duration_help') }}</p></div></header>
-              <u-number-input v-model="duration" :class="{ 'sd-modern-underlined-field b-service-config__number': workspace }" :min="1" :max="36500" :decimal="0" :disabled="readOnly" :label="tr('duration_days')" :suffix="tr('days')" />
+            <section v-if="has_subscription" class="sd-modern-widget b-service-config__widget">
+              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">timelapse</v-icon><div><h3>{{ tr('duration_title') }}</h3><p>{{ tr('duration_help') }}</p></div></header>
+              <u-number-input v-model="duration" :min="1" :max="36500" :decimal="0" :disabled="readOnly" :label="tr('duration_days')" :suffix="tr('days')" />
               <div class="b-service-config__presets"><v-btn v-for="period in subscription_periods" :key="period.duration" class="sd-modern-button sd-modern-button--inline" variant="text" :aria-pressed="duration === period.duration" :disabled="readOnly" @click="duration = period.duration">{{ $n(period.duration) }} {{ tr('days') }}</v-btn></div>
               <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">event_repeat</v-icon><span class="sd-modern-notice__content">{{ tr('subscription_help') }}</span></p>
               <details class="b-service-config__comparison"><summary>{{ tr('recurring_title') }}</summary><p>{{ tr('recurring_help') }}</p></details>
             </section>
 
-            <section v-if="has_charge" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
-              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">battery_charging_full</v-icon><div><h3>{{ tr('credit_title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('credit_help') }}</p></div></header>
-              <u-number-input v-model="outputs.charge" :class="{ 'sd-modern-underlined-field b-service-config__number': workspace }" :min="0" :max="2147483647" :decimal="0" :disabled="readOnly" :label="tr('initial_credit')" :suffix="tr('units')" />
+            <section v-if="has_charge" class="sd-modern-widget b-service-config__widget">
+              <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">battery_charging_full</v-icon><div><h3>{{ tr('credit_title') }}</h3><p>{{ tr('credit_help') }}</p></div></header>
+              <u-number-input v-model="outputs.charge" :min="0" :max="2147483647" :decimal="0" :disabled="readOnly" :label="tr('initial_credit')" :suffix="tr('units')" />
               <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">info_outline</v-icon><span class="sd-modern-notice__content">{{ tr('credit_integration') }}</span></p>
             </section>
           </div>
 
-          <aside v-if="!workspace" class="b-service-config__preview">
+          <aside class="b-service-config__preview">
             <div class="b-service-config__preview-label"><v-icon size="16" aria-hidden="true">visibility</v-icon>{{ tr('preview') }}</div>
             <p class="mb-3">{{ tr('preview_help') }}</p>
             <s-service-cart-row :key="`${product.id}:${outputs.type}:${previewRevision}`" :product="product" />
@@ -156,9 +185,9 @@
         </div>
       </fieldset>
 
-      <details class="b-service-config__guide" :class="{ 'sd-modern-widget sd-modern-disclosure': workspace }">
-        <summary :class="{ 'sd-modern-disclosure__summary': workspace }"><v-icon size="18" aria-hidden="true">alt_route</v-icon><span :class="{ 'sd-modern-disclosure__copy': workspace }">{{ tr('guide_title') }}</span><v-icon :class="{ 'sd-modern-disclosure__chevron': workspace }" size="16" aria-hidden="true">expand_more</v-icon></summary>
-        <div class="b-service-config__guide-body" :class="{ 'sd-modern-disclosure__content': workspace }">
+      <details class="b-service-config__guide">
+        <summary><v-icon size="18" aria-hidden="true">alt_route</v-icon><span>{{ tr('guide_title') }}</span><v-icon size="16" aria-hidden="true">expand_more</v-icon></summary>
+        <div class="b-service-config__guide-body">
           <section><v-icon size="19" aria-hidden="true">tune</v-icon><div><h3>{{ tr('guide_builtin_title') }}</h3><p>{{ tr('guide_builtin') }}</p><v-btn class="sd-modern-button sd-modern-button--inline" color="primary" variant="text" :disabled="!!disabled" @click="$emit('navigate', 'availability')">{{ tr('open_availability') }}<v-icon end size="16">arrow_forward</v-icon></v-btn></div></section>
           <section><v-icon size="19" aria-hidden="true">web</v-icon><div><h3>{{ tr('guide_layout_title') }}</h3><p>{{ tr('guide_layout') }}</p></div></section>
           <section><v-icon size="19" aria-hidden="true">dns</v-icon><div><h3>{{ tr('guide_server_title') }}</h3><p>{{ tr('guide_server') }}</p></div></section>
@@ -384,6 +413,13 @@ import UServiceDateAvailability from "../../../../ui/date/service-availability/U
 import SServiceCartRow from "@selldone/components-vue/storefront/product/service/SServiceCartRow.vue";
 import BProductServiceRentalTerms from "./BProductServiceRentalTerms.vue";
 import { compactRentalTerms, rentalTermsError } from "./rental-terms";
+import BProductServiceModelCard from "./BProductServiceModelCard.vue";
+import BProductServiceRulesCard from "./BProductServiceRulesCard.vue";
+import BProductServiceConfirmCard from "./BProductServiceConfirmCard.vue";
+import BProductServiceChecklist from "./BProductServiceChecklist.vue";
+import BProductServiceDurationCard from "./BProductServiceDurationCard.vue";
+import BProductServiceCreditCard from "./BProductServiceCreditCard.vue";
+import BProductServiceGuideCard from "./BProductServiceGuideCard.vue";
 
 export default {
   name: "BProductServiceManage",
@@ -397,6 +433,13 @@ export default {
     UServiceDateAvailability,
     SServiceCartRow,
     BProductServiceRentalTerms,
+    BProductServiceModelCard,
+    BProductServiceRulesCard,
+    BProductServiceConfirmCard,
+    BProductServiceChecklist,
+    BProductServiceDurationCard,
+    BProductServiceCreditCard,
+    BProductServiceGuideCard,
   },
   emits: ['navigate'],
   setup() { return { modelInputId: `service-model-${useId()}` }; },
@@ -405,6 +448,8 @@ export default {
     workspace: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
     metadataAvailable: { type: Boolean, default: false },
+    /** Upcoming reservations of the saved service, or null while unknown (workspace). */
+    upcoming: { type: Number, default: null },
     product: {
       required: true,
       type: Object,
@@ -506,6 +551,7 @@ export default {
   },
   methods: {
     tr(key, values = {}) { return this.$t('service_design.refined.' + key, values); },
+    config(key, values = {}) { return this.$t('service_design.refined.config.' + key, values); },
     modelTitle(item) { return this.modelText(item, 'title'); },
     modelText(item, field) {
       const key = 'service_design.refined.models.' + item.code + '.' + field;
@@ -519,12 +565,27 @@ export default {
     focusRules() {
       if (this.readOnly) return;
       this.$nextTick(() => {
+        if (this.workspace) {
+          if (this.$refs.rules) this.$refs.rules.focus();
+          else if (this.type) this.$refs.modelCard?.focusToggle();
+          else this.focusModelChoice();
+          return;
+        }
         const control = this.$refs.timezoneSelect || this.$refs.changeModel?.$el;
         if (control) control.focus();
         else this.focusModelChoice();
       });
     },
+    /** Availability › "Change in Service configuration" lands on the confirmation choice. */
+    focusConfirmation() {
+      this.$nextTick(() => {
+        const card = this.$refs.confirm;
+        card?.$el?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        card?.focus();
+      });
+    },
     focusModelChoice() {
+      if (this.workspace) return this.$refs.modelCard?.focusChoice();
       const choices = this.$refs.modelChoices;
       (choices?.querySelector('input:checked') || choices?.querySelector('input'))?.focus();
     },
@@ -543,7 +604,7 @@ export default {
       if (!this.workspace || !this.type || !this.modelPickerOpen) return;
       event?.stopPropagation();
       this.modelPickerOpen = false;
-      this.$nextTick(() => this.$refs.changeModel?.$el?.focus());
+      this.$nextTick(() => this.$refs.modelCard?.focusToggle());
     },
     initialize() {
       if (!this.product.outputs || typeof this.product.outputs !== 'object' || Array.isArray(this.product.outputs)) this.product.outputs = { type: null };
@@ -628,6 +689,15 @@ export default {
       if (this.readOnly) return;
       this.outputs.rental = value;
     },
+    setTimezone(value) {
+      if (!this.readOnly) this.outputs.timezone = value || null;
+    },
+    setTasks(value) {
+      if (!this.readOnly) this.outputs.tasks = value;
+    },
+    setCharge(value) {
+      if (!this.readOnly) this.outputs.charge = value;
+    },
     setApproval(value) {
       if (this.readOnly || !this.outputs.capacity || !['manual', 'automatic'].includes(value)) return;
       this.outputs.capacity = { ...this.outputs.capacity, approval: value };
@@ -670,7 +740,11 @@ export default {
       if (!error && this.has_subscription && (!Number.isInteger(this.duration) || this.duration < 1 || this.duration > 36500)) error = 'invalid_duration';
       if (!error && this.has_charge && (!Number.isInteger(credit) || credit < 0 || credit > 2147483647)) error = 'invalid_credit';
       if (!error && this.has_tasks && (this.malformedTasks || tasks?.length > 100 || tasks?.some(task => !task.title?.trim() || [...task.title].length > 1000 || task.progress < 0 || task.progress > 100))) error = 'invalid_tasks';
-      if (!error && this.has_booking && !this.rentalHourly && ['checkin', 'checkout'].some(field => !this.timeValue(this.outputs[field]))) error = 'invalid_time';
+      if (!error && this.has_booking && !this.rentalHourly) {
+        // Name the missing time, as the approved save bar does.
+        const missing = ['checkin', 'checkout'].find(field => !this.timeValue(this.outputs[field]));
+        if (missing) error = `${missing}_required_${this.isRental ? 'rental' : 'booking'}`;
+      }
       if (!error && this.isRental) error = rentalTermsError(this.outputs.rental);
       this.validationMessage = error ? this.tr(error) : '';
       if (error) return false;
@@ -688,6 +762,8 @@ export default {
   },
 };
 </script>
+
+<style lang="scss" src="./service-setup.scss"></style>
 
 <style lang="scss" scoped>
 .b-service-config {
@@ -721,88 +797,11 @@ export default {
   @media (max-width: 900px) { &__workspace { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 600px) { &__model, &__widget { padding: 18px; } &__models { grid-template-columns: minmax(0, 1fr); } &__model-heading { flex-wrap: wrap; > .v-btn { margin-inline-start: 36px; } } &__times input { font-size: 16px; min-block-size: 44px; } }
 
+  // The workspace view is composed of the b-svc cards (service-setup.scss); only the stack spacing lives here.
   &--workspace {
-    .b-service-config__fields { gap: 16px; }
-    .b-service-config__model { padding: 0; }
-    .b-service-config__model-heading,
-    .b-service-config__choice {
-      align-items: center;
-      gap: 12px;
-      padding: 14px;
-      border: 1px solid var(--sd-modern-border);
-      border-radius: 12px;
-      background: rgb(var(--v-theme-surface));
-      overflow-wrap: anywhere;
-
-      .sd-modern-icon { flex: 0 0 40px; }
-      .sd-modern-subtitle { margin-block-start: 3px; font-size: 13px; font-weight: 400; line-height: 19px; }
-    }
-    .b-service-config__model-heading {
-      margin-block-start: 12px;
-      h3 { font-size: 15px; font-weight: 600; line-height: 22px; }
-      > .v-btn { margin-inline-start: 0; }
-    }
-    .b-service-config__models {
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 272px), 1fr));
-      gap: 12px;
-      margin-block-start: 12px;
-      padding: 0;
-      border: 0;
-    }
-    .b-service-config__choice {
-      min-block-size: 44px;
-
-      > input { order: 1; flex: 0 0 15px; inline-size: 15px; block-size: 15px; margin: 0; }
-      > span:not(.sd-modern-icon) { flex: 1; }
-      strong { font-size: 15px; font-weight: 600; }
-      &:has(input:enabled):hover { border-color: rgb(var(--v-theme-primary)); }
-      &:has(input:focus-visible) { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
-      &:has(input:disabled) { cursor: default; }
-      &--selected {
-        border-color: rgb(var(--v-theme-primary));
-        background: color-mix(in srgb, rgb(var(--v-theme-primary)) 6%, rgb(var(--v-theme-surface)));
-        .sd-modern-icon { color: rgb(var(--v-theme-primary)); }
-      }
-    }
-    .b-service-config__workspace {
-      display: block;
-      gap: 16px;
-      padding: 18px;
-      border-radius: 14px;
-      font-size: 13px;
-      line-height: 20px;
-    }
-
-    .b-service-config__timezone,
-    .b-service-config__times { max-inline-size: 28rem; }
-    .b-service-config__number { max-inline-size: 255px; }
-    .b-service-config__settings { gap: 16px; }
-    .b-service-config__widget { border-block-start: 1px solid var(--sd-modern-border); padding: 16px 0 0; }
-    .b-service-config__widget:first-child { border: 0; padding-block-start: 0; }
-    .b-service-config__heading {
-      margin-block-end: 15px;
-      gap: 12px;
-      align-items: center;
-
-      h3 { font-size: 16px; font-weight: 500; line-height: 22px; }
-      .sd-modern-subtitle { margin-block-start: 3px; font-size: 12px; line-height: 18px; }
-    }
-    .b-service-config__timezone { margin-block-end: 0; }
-    .b-service-config__times { margin-block: 12px 0; }
-    .b-service-config__guide {
-      margin-block-start: 16px;
-      border-radius: 14px;
-
-      > summary { min-block-size: 44px; padding: 12px 18px; font-weight: 500; }
-    }
-    .b-service-config__guide-body { margin-block-start: 0; padding: 16px 18px 18px; }
-
-    @media (max-width: 599px) {
-      .b-service-config__workspace,
-      .b-service-config__guide > summary,
-      .b-service-config__guide-body { padding-inline: 12px; }
-      .b-service-config__workspace { padding-block: 12px; }
-    }
+    display: grid;
+    gap: 14px;
+    .b-service-config__fields { gap: 14px; }
   }
 }
 </style>
