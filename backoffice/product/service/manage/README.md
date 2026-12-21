@@ -9,7 +9,7 @@ Saved merchant services open a shared workspace from Inventory and Edit Product.
 | On-demand | Weekly preferred hours and per-order tasks |
 | Booking | Date range, check-in/out times, blocked dates and per-order tasks |
 | Appointment | Weekly preferred hours, optionally a dated request in an explicit time zone |
-| Rental | Date range, pickup/return times and blocked dates |
+| Rental | Daily or hourly length, pickup/return times, length limits, deposit, pickup locations and blocked dates |
 | Service subscription | One purchased service with a recorded duration; no recurring billing |
 | Usage credit | Initial units consumed by the merchant's authorized integration |
 | Custom workflow | Per-order task checklist |
@@ -21,6 +21,19 @@ For managed services, Inventory can track capacity by room or rental type per da
 Capacity tracking is opt-in. Set a default for each room or rental type, or a default per appointment hour in the service time zone. Date and time exceptions replace their defaults, and zero closes the selected night, day or hour. A stay uses each occupied night up to its check-out date. The existing stock number becomes the per-order quantity limit while capacity tracking is enabled. The remaining-capacity check uses saved counts and current reservations. Weekly schedules and blocked dates still apply.
 
 Capacity edits save from Inventory. Service Configuration controls manual or automatic confirmation for a tracked service. The existing version check covers both operations. Availability saves rebase an unsaved approval change onto the saved capacity without restoring old defaults or exceptions. Read-only and inherited services can review the saved settings.
+
+## Rental terms
+
+Service configuration shows a Rental terms section for the Rental model. `BProductServiceRentalTerms` edits `outputs.rental`; `rental-terms.ts` mirrors the server limits and saves only the values that are set.
+
+- **Unit**: by the day or by the hour. An hourly rental replaces the fixed pickup/return times with opening hours, and its customers choose a pickup and a return hour. Pickup and return may be on the same day.
+- **Length**: optional minimum and maximum, in days or hours.
+- **Deposit**: a refundable amount per item. Customers see it before checkout; it is not added to the price.
+- **Pickup locations**: optional named points with an address. When any exist, the customer must choose one, and the order keeps a copy of it.
+
+In Inventory, each rental type can add an extra price per day, or per hour for hourly rentals, and hourly capacity counts the items out in each clock hour.
+
+On the order page, `SServiceRentalPanel` shows the rental's state (not picked up, picked up, overdue, returned), its times, location and deposit. Merchants can mark the pickup and return, undo either, extend the return with an optional extra bill, and request, collect or return the deposit. Customers see the same panel without actions.
 
 ## Editing and saving
 
@@ -44,7 +57,7 @@ Booking/rental draft ranges may be incomplete; checkout requires a valid future 
 Run the focused checks from the components-vue repository root.
 
 ```powershell
-node --test backoffice/product/service/manage/BProductServiceManage.test.mjs backoffice/product/add/full/BProductAddFull.test.mjs ui/date/service-availability/service-controls.test.mjs storefront/product/service/service-appointment.test.mjs
+node --test backoffice/product/service/manage/BProductServiceManage.test.mjs backoffice/product/add/full/BProductAddFull.test.mjs ui/date/service-availability/service-controls.test.mjs storefront/product/service/service-appointment.test.mjs storefront/product/service/service-rental.test.mjs
 ```
 
 These local source/DOM tests do not boot the database or make live requests. Browser visual verification additionally needs the user's existing HMR session at `http://localhost:9000`.

@@ -60,11 +60,17 @@ const dates = evaluate(read("../../../../../core-js/helper/date/DateConverter.ts
 const dateMixin = evaluate(read("../../../../mixin/date/DateMixin.ts"), { "@selldone/core-js/helper/date/DateConverter": dates });
 const appointmentHelpers = evaluate(read("../../../../storefront/product/service/service-appointment.ts"));
 const calendarHelpers = evaluate(read("../../../../ui/date/service-availability/service-calendar.ts"));
+const rentalHelpers = evaluate(read("../../../../storefront/product/service/service-rental.ts"), {
+  "@selldone/core-js/helper/price/PriceHelper": { PriceHelper: { getBuyRateValue: () => null } },
+});
+const rentalTerms = evaluate(read("./rental-terms.ts"));
 const customerForm = compile("../../../../storefront/product/service/form/SProductServiceForm.vue", {
   "@selldone/core-js/enums/product/ServiceTypes": types,
   "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {} },
   "lodash-es": { throttle: (fn) => fn },
   "../service-appointment": appointmentHelpers,
+  "../service-rental": rentalHelpers,
+  "@selldone/components-vue/mixin/currency/CurrencyMixin.ts": { default: { methods: { GetUserSelectedCurrency: () => null } } },
   "../../../../ui/date/service-availability/service-calendar": calendarHelpers,
 });
 const basketRow = compile("../../../../storefront/order/basket/SShopBasketRow.vue", {
@@ -79,6 +85,7 @@ const component = compile("./BProductServiceManage.vue", {
   "@selldone/core-js/enums/product/ServiceTypes": types,
   "@selldone/core-js/enums/logistic/WeekDays.ts": weekdays,
   "@selldone/components-vue/mixin/date/DateMixin.ts": dateMixin,
+  "./rental-terms": rentalTerms,
   "../../../../ui/time/week-picker/UTimeWeekPicker.vue": { default: controlStub("weekly") },
   "../../../../ui/date/service-availability/UServiceDateAvailability.vue": { default: controlStub("calendar") },
   "../../../../ui/task/editor/UTasksEditor.vue": { default: controlStub("tasks") },

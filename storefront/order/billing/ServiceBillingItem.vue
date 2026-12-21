@@ -151,7 +151,7 @@
           <div
             v-if="start_at"
             class="ma-1 text-subtitle-2"
-            title="Checkin date."
+            :title="$t(isRental ? 'process_center.modern.service_pickup_label' : 'process_center.modern.service_checkin_label')"
           >
             <v-icon class="mx-1" size="small">login</v-icon>
             {{ getLocalDateString(start_at) }}
@@ -159,7 +159,7 @@
           <div
             v-if="end_at"
             class="ma-1 text-subtitle-2"
-            title="Checkout date."
+            :title="$t(isRental ? 'process_center.modern.service_return_label' : 'process_center.modern.service_checkout_label')"
           >
             <v-icon class="mx-1" size="small">logout</v-icon>
             {{ getLocalDateString(end_at) }}
@@ -215,6 +215,17 @@
       <bdi v-if="reservationPeriod">{{ reservationPeriod }}</bdi>
       <span>{{ $t('global.service.capacity.reserved_units', { count: reservation.quantity }) }}</span>
     </div>
+    <!-- 🚚 Rental: pickup, return, extensions and deposit. Actions only in the merchant dashboard. -->
+    <s-service-rental-panel
+      v-if="isRental && rentalPanel"
+      :basket="basket"
+      :item="item"
+      :product="product"
+      :service-item="service_item"
+      :shop-id="$shop?.id"
+      :editable="rentalPanel === 'manage' && !IS_VENDOR_PANEL"
+      @updated="onRentalUpdated"
+    />
     <v-expand-transition>
       <div
         v-if="expand"
@@ -427,7 +438,7 @@
           <div v-if="modern" class="s-service-billing-item-modern__booking">
             <div>
               <span class="sd-modern-eyebrow">{{
-                $t("process_center.modern.service_checkin_label")
+                $t(isRental ? "process_center.modern.service_pickup_label" : "process_center.modern.service_checkin_label")
               }}</span>
               <strong>{{
                 start_at
@@ -466,7 +477,7 @@
             </div>
             <div>
               <span class="sd-modern-eyebrow">{{
-                $t("process_center.modern.service_checkout_label")
+                $t(isRental ? "process_center.modern.service_return_label" : "process_center.modern.service_checkout_label")
               }}</span>
               <strong>{{
                 end_at
@@ -692,8 +703,8 @@
                       format="YYYY-MM-DD"
                       :label="
                         modern
-                          ? $t('process_center.modern.service_checkin_label')
-                          : 'Check-in'
+                          ? $t(isRental ? 'process_center.modern.service_pickup_label' : 'process_center.modern.service_checkin_label')
+                          : isRental ? 'Pickup' : 'Check-in'
                       "
                       return-utc
                       :rounded="!modern"
@@ -715,8 +726,8 @@
                       format="YYYY-MM-DD"
                       :label="
                         modern
-                          ? $t('process_center.modern.service_checkout_label')
-                          : 'Check-out'
+                          ? $t(isRental ? 'process_center.modern.service_return_label' : 'process_center.modern.service_checkout_label')
+                          : isRental ? 'Return' : 'Check-out'
                       "
                       return-utc
                       :rounded="!modern"
@@ -1064,6 +1075,7 @@ import { throttle } from "lodash-es";
 import SWidgetButtons from "@selldone/components-vue/ui/widget/buttons/SWidgetButtons.vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import { formatAppointmentRequest, getServiceTimezone } from "../../product/service/service-appointment";
+import SServiceRentalPanel from "./rental/SServiceRentalPanel.vue";
 
 export default {
   name: "ServiceBillingItem",
@@ -1076,6 +1088,7 @@ export default {
     UNumberInput,
     UTasksEditor,
     UDateInput,
+    SServiceRentalPanel,
   },
   inject: ["$shop"],
   props: {
@@ -1103,6 +1116,11 @@ export default {
     viewOnlyProgress: {
       default: false,
       type: Boolean,
+    },
+    /** Rental status panel: "view" for the customer, "manage" for the merchant's pickup, return and deposit actions. */
+    rentalPanel: {
+      default: "",
+      type: String,
     },
   },
 
@@ -1144,6 +1162,7 @@ export default {
 
   computed: {
     reservation() { return this.item?.service_reservation; },
+    isRental() { return this.outputs?.type === "RENTAL"; },
     reservationPeriod() {
       if (!this.reservation) return null;
       if (this.preferences?.appointment) return [this.requestedAppointmentLabel, this.requestedAppointmentTimezone].filter(Boolean).join(' · ');
@@ -1263,6 +1282,13 @@ export default {
     }
   },
   methods: {
+    onRentalUpdated({ service_item, service_reservation, bill }) {
+      this.service_item = service_item;
+      this.item.service_item = service_item;
+      this.end_at = service_item.end_at;
+      if (service_reservation) this.item.service_reservation = service_reservation;
+      if (bill && Array.isArray(this.basket.bills)) this.basket.bills.push(bill);
+    },
     //----------------------------------------------------------------------------
     setServiceItem() {
       this.busy_set = true;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
-import { parse, compileTemplate, compileStyle } from "@vue/compiler-sfc";
+import { parse, compileScript, compileTemplate, compileStyle } from "@vue/compiler-sfc";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
@@ -26,6 +26,9 @@ function evaluate(source, dependencies = {}, globals = {}) {
 }
 const helpers = evaluate(readFileSync(new URL("./service-appointment.ts", import.meta.url), "utf8"));
 const { getServiceTimezone, getServiceClock, getAppointmentDate, getAppointmentHours, formatAppointmentRequest } = helpers;
+const rental = evaluate(readFileSync(new URL("./service-rental.ts", import.meta.url), "utf8"), {
+  "@selldone/core-js/helper/price/PriceHelper": { PriceHelper: { getBuyRateValue: () => null } },
+});
 const { ServiceTypes } = evaluate(readFileSync(new URL("../../../../core-js/enums/product/ServiceTypes.ts", import.meta.url), "utf8"));
 const globalMessages = Object.fromEntries(["en", "fa"].map((language) => [language,
   evaluate(readFileSync(new URL(`../../../../translate/global/${language}.ts`, import.meta.url), "utf8")).default,
@@ -61,6 +64,13 @@ const calendarComponent = evaluate(calendarSource.descriptor.script.content, { "
 const calendarTemplate = compileTemplate({ source: calendarSource.descriptor.template.content, filename: "UServiceDateAvailability.vue", id: "request-calendar" });
 assert.deepEqual(calendarTemplate.errors, []);
 calendarComponent.render = evaluate(calendarTemplate.code, { vue: Vue }).render;
+const optionsSource = parse(readFileSync(new URL("./form/SProductServiceRentalOptions.vue", import.meta.url), "utf8"), { filename: "SProductServiceRentalOptions.vue" });
+assert.deepEqual(optionsSource.errors, []);
+const rentalOptions = evaluate(compileScript(optionsSource.descriptor, { id: "rental-options", inlineTemplate: true }).content, {
+  vue: Vue, "vue-i18n": require("vue-i18n"), "../service-rental": rental,
+}).default;
+// The shopper's currency comes from the app's currency mixin.
+const currencyMixin = { methods: { GetUserSelectedCurrency: () => ({ code: "USD" }) } };
 const { descriptor, errors } = parse(readFileSync(new URL("./form/SProductServiceForm.vue", import.meta.url), "utf8"));
 assert.deepEqual(errors, []);
 const template = compileTemplate({ source: descriptor.template.content, filename: "SProductServiceForm.vue", id: "service-request" });
@@ -72,6 +82,9 @@ function componentFor({ requests = [], notices = [], timers } = {}) {
   const component = evaluate(descriptor.script.content, {
     "lodash-es": { isEqual: (left, right) => JSON.stringify(left) === JSON.stringify(right) },
     "../service-appointment": helpers,
+    "../service-rental": rental,
+    "./SProductServiceRentalOptions.vue": { default: rentalOptions },
+    "@selldone/components-vue/mixin/currency/CurrencyMixin.ts": { default: currencyMixin },
     "@selldone/core-js/enums/product/ServiceTypes": { ServiceTypes },
     "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {
       showSuccessAlert: (...args) => notices.push(args), showErrorAlert: (...args) => notices.push(args),
@@ -110,6 +123,7 @@ function fixture({ outputs = {}, preferences, basket = null, modern = false, car
     }, basket, basketItemId,
     getCurrentLanguage: () => ({ full_locale: "en-US", calendar: { first_day_of_week: 1 } }),
     getShop: () => ({ name: "fixture" }),
+    GetUserSelectedCurrency: currencyMixin.methods.GetUserSelectedCurrency,
     $t: (key) => key,
     $emit: () => {},
     $nextTick: (fn) => Promise.resolve().then(fn),
@@ -482,7 +496,7 @@ test("timezone changes refresh the mounted preview date and clock without losing
     $t: (key) => key,
     getCurrentLanguage: () => ({ full_locale: "en-US", dir: "ltr", calendar: { first_day_of_week: 1, calendar: "gregory" } }),
   });
-  for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "u-loading-progress", "flag"]) app.component(name, pass);
+  for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
   app.component("v-btn", button);
   const warnings = [];
   const errors = [];
@@ -555,11 +569,11 @@ test("actual customer template renders compact dated choices, Persian labels and
     // These are genuine Core/app-global boundaries; no optional helper is supplied.
     app.config.globalProperties.getCurrentLanguage = () => ({ full_locale: locale, dir: locale === "fa-IR" ? "rtl" : "ltr", calendar: { first_day_of_week: 1, calendar: locale === "fa-IR" ? "persian" : "gregory" } });
     const language = locale === "fa-IR" ? "fa" : "en";
-    if (cart) {
-      const { createI18n } = require("vue-i18n");
-      app.use(createI18n({legacy: false, locale: language, messages: { [language]: { global: globalMessages[language] } }}));
-    } else app.config.globalProperties.$t = (key, values) => storefrontTranslation(language, key, values);
-    for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "u-loading-progress", "flag"]) app.component(name, pass);
+    // Script-setup children read the catalogs through vue-i18n; the form reads `$t`.
+    const { createI18n } = require("vue-i18n");
+    app.use(createI18n({legacy: false, locale: language, missingWarn: false, fallbackWarn: false, messages: { [language]: { global: globalMessages[language] } }}));
+    if (!cart) app.config.globalProperties.$t = (key, values) => storefrontTranslation(language, key, values);
+    for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
     app.component("v-btn", button);
     const warnings = [];
     app.config.warnHandler = (warning) => warnings.push(warning);

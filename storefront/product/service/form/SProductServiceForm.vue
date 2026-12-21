@@ -125,7 +125,8 @@
         <div class="service-cart-bar">
           <div class="service-cart-headline">
             <strong>{{ savedRoom?.title || $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}</strong>
-            <span v-if="bookingDays > 0" class="service-cart-zone">· {{ $t(outputs.type === 'RENTAL' ? 'global.service.cart.days' : 'global.service.cart.nights', bookingDays) }}</span>
+            <span v-if="rentalHourly && savedRentalHours > 0" class="service-cart-zone">· {{ $t('global.service.rental.hours', savedRentalHours) }}</span>
+            <span v-else-if="!rentalHourly && bookingDays > 0" class="service-cart-zone">· {{ $t(outputs.type === 'RENTAL' ? 'global.service.cart.days' : 'global.service.cart.nights', bookingDays) }}</span>
             <span class="service-cart-zone"><v-icon size="14" aria-hidden="true">language</v-icon><bdi>{{ bookingTimezone }}</bdi></span>
           </div>
           <v-btn ref="rangeTrigger" variant="text" size="small" :disabled="busy" :aria-expanded="bookingEditing" @click="toggleBookingEditor">
@@ -137,15 +138,21 @@
           <div class="service-cart-endpoint">
             <span>{{ $t('global.service.cart.' + (outputs.type === 'RENTAL' ? 'pickup' : 'checkin')) }}</span>
             <strong>{{ displayDate(savedDates[0]) || '—' }}</strong>
-            <span>{{ displayWeekday(savedDates[0]) }}<template v-if="hasTime(outputs.checkin)"><span v-if="savedDates[0]"> · </span><bdi>{{ bookingTimeLabel(outputs.checkin) }}</bdi></template></span>
+            <span>{{ displayWeekday(savedDates[0]) }}<template v-if="endpointTime(0)"><span v-if="savedDates[0]"> · </span><bdi>{{ endpointTime(0) }}</bdi></template></span>
           </div>
           <div class="service-cart-route__line" aria-hidden="true"><v-icon size="17">{{ outputs.type === 'RENTAL' ? 'more_horiz' : 'bedtime' }}</v-icon></div>
           <div class="service-cart-endpoint">
             <span>{{ $t('global.service.cart.' + (outputs.type === 'RENTAL' ? 'return' : 'checkout')) }}</span>
             <strong>{{ displayDate(savedDates[1]) || '—' }}</strong>
-            <span>{{ displayWeekday(savedDates[1]) }}<template v-if="hasTime(outputs.checkout)"><span v-if="savedDates[1]"> · </span><bdi>{{ bookingTimeLabel(outputs.checkout) }}</bdi></template></span>
+            <span>{{ displayWeekday(savedDates[1]) }}<template v-if="endpointTime(1)"><span v-if="savedDates[1]"> · </span><bdi>{{ endpointTime(1) }}</bdi></template></span>
           </div>
         </div>
+        <!-- The open editor shows the deposit and the missing choices itself. -->
+        <ul v-if="isRentalType && !bookingEditing && (savedLocation || rentalDeposit || savedRentalMissing)" class="service-cart-rental">
+          <li v-if="savedLocation"><v-icon size="15" aria-hidden="true">place</v-icon><span>{{ savedLocation.title }}<small v-if="savedLocation.address">{{ savedLocation.address }}</small></span></li>
+          <li v-if="rentalDeposit"><v-icon size="15" aria-hidden="true">savings</v-icon><span>{{ $t('global.service.rental.deposit') }}: <u-price :amount="rentalDeposit.amount" :currency="rentalDeposit.currency" /></span></li>
+          <li v-if="savedRentalMissing" class="service-cart-rental__missing" role="status"><v-icon size="15" aria-hidden="true">error_outline</v-icon><span>{{ $t('global.service.rental.' + savedRentalMissing) }}</span></li>
+        </ul>
       </template>
       <p v-if="!cartView" class="font-weight-bold mb-0">
         <v-icon :color="modern ? undefined : 'black'">book_online</v-icon>
@@ -161,7 +168,7 @@
           v-if="rooms.length"
           :model-value="room?.id ?? null"
           :items="rooms"
-          item-title="title" item-value="id"
+          :item-title="roomLabel" item-value="id"
           :label="$t(outputs.type === 'RENTAL' ? 'global.service.capacity.rental_type' : 'global.service.capacity.room_type')"
           :disabled="busy"
           variant="underlined"
@@ -176,14 +183,14 @@
               />
             </v-btn>
           </div>
-          <div v-if="hasTime(outputs.checkin)" class="flex-grow-1 p-2">
+          <div v-if="!rentalHourly && hasTime(outputs.checkin)" class="flex-grow-1 p-2">
             <span class="text-muted text-uppercase text-subtitle-2">{{ bookingStartLabel }}</span
             ><br />
             <b dir="ltr"
               >{{ bookingTimeLabel(outputs.checkin) }}</b
             >
           </div>
-          <div v-if="hasTime(outputs.checkout)" class="flex-grow-1 p-2">
+          <div v-if="!rentalHourly && hasTime(outputs.checkout)" class="flex-grow-1 p-2">
             <span class="text-muted text-uppercase text-subtitle-2"
               >{{ bookingEndLabel }}</span
             ><br />
@@ -200,22 +207,39 @@
           :min="appointmentToday"
           :editable="false"
           :disabled="busy"
-          :checkout-exclusive="!!rooms.length"
+          :checkout-exclusive="!!rooms.length && !rentalHourly"
           :highlight-range="cartView"
           :allowed-dates="rooms.length ? nightAvailable : null"
           selection-mode="range"
           @visible-month="bookingMonth = $event"
           @update:selection="cartView ? draftBookingDates($event) : selectBookingDates($event)"
         />
+        <s-product-service-rental-options
+          v-if="isRentalType"
+          :outputs="outputs"
+          :shop="serviceShop"
+          :product-currency="product.currency"
+          :currency="shopperCurrency"
+          :dates="rentalDraftDates"
+          :times="rentalDraft.times"
+          :location="rentalDraft.location"
+          :today="appointmentToday"
+          :now-hour="bookingClockHour"
+          :slot-available="rooms.length ? rentalSlotOpen : null"
+          :disabled="busy"
+          :problem="rentalProblem"
+          @update:times="setRentalTimes"
+          @update:location="setRentalLocation"
+        />
         <div v-if="cartView" class="s-product-service-form__request service-cart-editor__actions">
-          <span v-if="bookingSelection.length === 1" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
+          <span v-if="bookingSelection.length === 1 && !rentalHourly" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
           <span v-else-if="bookingSelection.length > 1" role="status">{{ displayDate(bookingSelection[0]) }} – {{ displayDate(bookingSelection.at(-1)) }}</span>
           <v-btn v-if="savedDates.length && bookingSelection.length" variant="text" :disabled="busy" @click="draftBookingDates([]); bookingClearPending = true">{{ $t('global.service.availability.clear_booking_dates') }}</v-btn>
           <v-btn variant="text" :disabled="busy" @click="closeBookingEditor">{{ $t('global.actions.cancel') }}</v-btn>
-          <v-btn variant="flat" color="on-surface" :disabled="busy || checkingStay || (!bookingClearPending && (bookingSelection.length < 2 || (!!rooms.length && !room)))" @click="applyBookingEditor">{{ $t('global.actions.apply') }}</v-btn>
+          <v-btn variant="flat" color="on-surface" :disabled="busy || checkingStay || (!bookingClearPending && (bookingRange(bookingSelection).length < 2 || (!!rooms.length && !room)))" @click="applyBookingEditor">{{ $t('global.actions.apply') }}</v-btn>
         </div>
         <div v-else-if="(modern || rooms.length) && (bookingSelection.length || hasBookingDates)" class="s-product-service-form__request">
-          <span v-if="bookingSelection.length === 1" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
+          <span v-if="bookingSelection.length === 1 && !rentalHourly" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
           <v-btn v-if="bookingDraft" variant="text" :disabled="busy" @click="cancelBookingDates">{{ $t('global.actions.cancel') }}</v-btn>
           <v-btn v-else variant="text" :disabled="busy" @click="clearBookingDates">{{ $t('global.service.availability.clear_booking_dates') }}</v-btn>
         </div>
@@ -285,10 +309,14 @@ import {
   formatAppointmentRequest, getAppointmentDate, getAppointmentHours,
   getServiceClock, getServiceTimezone,
 } from "../service-appointment";
+import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
+import SProductServiceRentalOptions from "./SProductServiceRentalOptions.vue";
+import { isHourlyRental, rentalClock, rentalHours, rentalLengthProblem, rentalUnits, serviceAmount, serviceMoney } from "../service-rental";
 
 export default {
   name: "SProductServiceForm",
-  components: { UServiceDateAvailability, UDateRangePicker, UTimeWeekPicker },
+  components: { UServiceDateAvailability, UDateRangePicker, UTimeWeekPicker, SProductServiceRentalOptions },
+  mixins: [CurrencyMixin],
   emits: ["update:preferences", "capacity-limit", "saving"],
   props: {
     modern: { type: Boolean, default: false },
@@ -331,6 +359,9 @@ export default {
       stayRequest: 0,
       checkingStay: false,
       stayAvailable: null,
+      // Rental choices not yet saved: [pickup hour, return hour] of an hourly rental and the location id.
+      rentalDraft: { times: [], location: null },
+      rentalProblem: "",
     };
   },
 
@@ -345,6 +376,39 @@ export default {
       return start && end ? (Date.parse(end) - Date.parse(start)) / 86400000 : 0;
     },
     hourlyCapacity() { return this.has_reserve && this.outputs?.capacity?.hourly != null; },
+    isRentalType() { return this.outputs?.type === "RENTAL"; },
+    rentalHourly() { return isHourlyRental(this.outputs); },
+    rentalDraftDates() {
+      const dates = this.bookingSelection.length ? this.bookingSelection : this.savedDates;
+      return this.bookingRange(dates).length ? this.bookingRange(dates) : dates.slice(0, 1);
+    },
+    savedRentalHours() { return this.rentalHourly ? rentalUnits(this.outputs, this.savedBooking) ?? 0 : 0; },
+    savedLocation() {
+      const value = this.savedBooking.location;
+      if (value && typeof value === "object") return value;
+      return this.outputs.rental?.locations?.find((row) => row.id === value) ?? null;
+    },
+    // Checkout needs these; the cart says so before the shopper gets there.
+    savedRentalMissing() {
+      if (!this.isRentalType || !this.savedDates.length) return "";
+      if (this.rentalHourly && !(Array.isArray(this.savedBooking.times) && this.savedBooking.times.length === 2)) return "times_required";
+      return this.outputs.rental?.locations?.length && !this.savedLocation ? "location_required" : "";
+    },
+    // Amounts follow the line's prices: the order currency in the cart, the shopper's on the product page,
+    // and the product's own in the dashboard preview, a cart row without a basket.
+    shopperCurrency() {
+      if (this.basket?.currency) return this.basket.currency;
+      return this.cartView ? null : this.GetUserSelectedCurrency()?.code ?? null;
+    },
+    // Dashboard previews have no storefront shop; `in` checks without a dev warning.
+    serviceShop() { return "getShop" in this ? this.getShop() ?? null : null; },
+    rentalDeposit() {
+      const deposit = Number(this.outputs.rental?.deposit);
+      if (!this.isRentalType || !(deposit > 0) || !this.product.currency) return null;
+      const count = Number(this.basket_item?.count) || 1;
+      return serviceAmount(this.serviceShop, deposit * count, this.product.currency, this.shopperCurrency);
+    },
+    bookingClockHour() { return this.bookingTimezone ? getServiceClock(this.bookingTimezone, this.appointmentNow).hour : null; },
     requestedCount() { return Math.max(1, Number(this.basket_item?.count ?? this.product.limit_min) || 1); },
     capacityWindow() {
       if (this.room && this.bookingMonth && (!this.cartView || this.bookingEditing)) return { ...this.bookingMonth, room_type: this.room.id };
@@ -546,8 +610,84 @@ export default {
     },
     nightAvailable(key) {
       if (!this.room) return false;
+      if (this.rentalHourly) {
+        const [open, close] = rentalHours(this.outputs);
+        for (let slot = open + 1; slot <= close; slot++) if (this.rentalSlotOpen(key, slot, true)) return true;
+        return false;
+      }
       const count = this.liveCapacity ? this.remaining[key] : this.room.overrides?.[key] ?? this.room.capacity;
       return count >= this.requestedCount;
+    },
+    /** Slot h of an hourly rental covers the clock hour h-1 to h. An unloaded slot counts as open unless strict. */
+    rentalSlotOpen(date, slot, strict = false) {
+      if (!this.room) return false;
+      if (date === this.appointmentToday && slot - 1 <= this.bookingClockHour) return false;
+      const count = this.liveCapacity ? this.remaining[`${date}:${String(slot).padStart(2, "0")}`] : this.room.overrides?.[date] ?? this.room.capacity;
+      return count === undefined ? !strict : count >= this.requestedCount;
+    },
+    roomLabel(room) {
+      const price = Number(room?.price);
+      if (!room || !(price > 0) || !this.product.currency) return room?.title;
+      const unit = this.rentalHourly ? "hour" : this.isRentalType ? "day" : "night";
+      const amount = serviceMoney(this.serviceShop, price, this.product.currency, this.shopperCurrency, this.getCurrentLanguage().full_locale);
+      return `${room.title} · ${this.$t("global.service.capacity.extra_" + unit, { amount })}`;
+    },
+    endpointTime(index) {
+      if (this.rentalHourly) {
+        const hour = this.savedBooking.times?.[index];
+        return Number.isInteger(hour) ? rentalClock(hour, this.getCurrentLanguage().full_locale) : "";
+      }
+      const time = this.outputs[index ? "checkout" : "checkin"];
+      return this.hasTime(time) ? this.bookingTimeLabel(time) : "";
+    },
+    /** A complete [start, end] selection; an hourly rental may begin and end on one day. */
+    bookingRange(dates) {
+      if (dates.length >= 2) return [dates[0], dates.at(-1)];
+      return dates.length === 1 && this.rentalHourly ? [dates[0], dates[0]] : [];
+    },
+    resetRentalDraft() {
+      const location = this.preferences.location;
+      this.rentalDraft = {
+        times: Array.isArray(this.preferences.times) ? [...this.preferences.times] : [],
+        location: location && typeof location === "object" ? location.id : location ?? null,
+      };
+      this.rentalProblem = "";
+    },
+    // '' when the rental choices are complete; 'pending' while the product page waits for both hours.
+    rentalCheck(range) {
+      if (!this.isRentalType) return "";
+      const times = this.rentalDraft.times;
+      if (this.rentalHourly) {
+        const [from, to] = times;
+        if (from == null || to == null) return this.cartView ? "times" : "pending";
+        const [open, close] = rentalHours(this.outputs);
+        if (from < open || to > close || (range[0] === range[1] && to <= from)) return "time";
+        if (range[0] === this.appointmentToday && from <= this.bookingClockHour) return "time";
+      }
+      return rentalLengthProblem(this.outputs, { dates: range, times }) ?? "";
+    },
+    applyRentalDraft() {
+      if (!this.isRentalType) return;
+      if (this.rentalHourly) this.preferences.times = [...this.rentalDraft.times];
+      else delete this.preferences.times;
+      if (this.rentalDraft.location) this.preferences.location = this.rentalDraft.location;
+      else delete this.preferences.location;
+    },
+    setRentalTimes(times) {
+      if (this.busy) return;
+      this.rentalDraft.times = times;
+      this.rentalProblem = "";
+      if (this.cartView) return;
+      if (this.bookingSelection.length) this.selectBookingDates(this.bookingSelection);
+      else if (this.hasBookingDates) this.selectLegacyBookingDate(0, null, true);
+    },
+    setRentalLocation(id) {
+      if (this.busy) return;
+      this.rentalDraft.location = id;
+      this.rentalProblem = "";
+      if (this.cartView) return;
+      this.applyRentalDraft();
+      this.onChange();
     },
     hourRemaining(hour) {
       const key = this.appointmentDate + ':' + String(hour).padStart(2, '0');
@@ -586,6 +726,7 @@ export default {
       if (this.bookingEditing) return this.closeBookingEditor();
       this.bookingEditing = true;
       this.bookingClearPending = false;
+      this.resetRentalDraft();
       this.bookingRoomId = this.preferences.room_type ?? (this.rooms.length === 1 ? this.rooms[0].id : null);
       this.bookingSelection = this.preferences.dates.map(serviceDateKey).filter(Boolean);
     },
@@ -604,6 +745,7 @@ export default {
       this.checkingStay = false;
       this.bookingClearPending = false;
       this.bookingError = "";
+      this.rentalProblem = "";
       this.bookingSelection = dates;
     },
     async applyBookingEditor() {
@@ -611,7 +753,7 @@ export default {
       if (this.bookingClearPending) {
         await this.clearBookingDates();
         if (this.saveError) return;
-      } else if (this.bookingSelection.length < 2 || !await this.selectBookingDates(this.bookingSelection)) return;
+      } else if (this.bookingRange(this.bookingSelection).length < 2 || !await this.selectBookingDates(this.bookingSelection)) return;
       if (this.bookingEditing) {
         this.bookingEditing = false;
         this.$nextTick(() => this.$refs.rangeTrigger?.$el?.focus());
@@ -623,8 +765,16 @@ export default {
       this.checkingStay = false;
       if (!this.cartView) this.stayAvailable = null;
       this.bookingError = "";
+      this.rentalProblem = "";
       this.bookingSelection = dates;
-      if (dates.length < 2) return;
+      const range = this.bookingRange(dates);
+      if (range.length < 2) return;
+      const rentalProblem = this.rentalCheck(range);
+      if (rentalProblem) {
+        if (!checkingSaved && rentalProblem !== "pending") this.rentalProblem = rentalProblem;
+        return;
+      }
+      const hours = this.rentalHourly ? { from_hour: this.rentalDraft.times[0], to_hour: this.rentalDraft.times[1] } : {};
       if (this.rooms.length) {
         if (!this.room) return;
         let available;
@@ -633,7 +783,7 @@ export default {
           this.checkingStay = true;
           try {
             const { data } = await axios.get(window.XAPI.GET_PRODUCT_SERVICE_CAPACITY(this.getShop().name, this.product.id), {
-              params: { room_type: this.room.id, start: dates[0], end: dates.at(-1), stay: 1 },
+              params: { room_type: this.room.id, start: range[0], end: range[1], stay: 1, ...hours },
             });
             if (request !== this.stayRequest) return;
             if (!Number.isInteger(data.available)) throw new Error('Invalid capacity response');
@@ -641,15 +791,17 @@ export default {
           } catch {
             if (request !== this.stayRequest) return;
             this.bookingError = 'stay_check_failed';
-            if (!checkingSaved && !this.cartView) this.bookingSelection = [dates[0]];
+            if (!checkingSaved && !this.cartView) this.bookingSelection = [range[0]];
             return;
           } finally {
             if (request === this.stayRequest) this.checkingStay = false;
           }
         } else {
-          // A saved range may contain only its endpoints. Overrides apply to occupied nights.
-          const overrides = Object.entries(this.room.overrides ?? {}).filter(([day]) => day >= dates[0] && day < dates.at(-1));
-          const nights = (Date.parse(dates.at(-1)) - Date.parse(dates[0])) / 86400000;
+          // A saved range may contain only its endpoints. Overrides apply to occupied nights,
+          // and to every day an hourly rental touches.
+          const last = this.rentalHourly ? 1 : 0;
+          const overrides = Object.entries(this.room.overrides ?? {}).filter(([day]) => day >= range[0] && (last ? day <= range[1] : day < range[1]));
+          const nights = (Date.parse(range[1]) - Date.parse(range[0])) / 86400000 + last;
           available = Math.min(overrides.length < nights ? this.room.capacity : Infinity, ...overrides.map(([, count]) => Number(count)));
         }
         if (checkingSaved) {
@@ -658,14 +810,15 @@ export default {
         }
         if (available < this.requestedCount) {
           this.bookingError = 'stay_full';
-          this.bookingSelection = [dates[0]];
+          this.bookingSelection = [range[0]];
           return;
         }
         this.stayAvailable = available;
         this.preferences.room_type = this.room.id;
       }
       if (checkingSaved) return;
-      this.preferences.dates = [dates[0], dates.at(-1)];
+      this.preferences.dates = [range[0], range[1]];
+      this.applyRentalDraft();
       const saved = this.onChange();
       if (this.cartView) await saved;
       return request === this.stayRequest && !this.saveError;
@@ -680,6 +833,7 @@ export default {
       this.bookingRoomId = this.preferences.room_type ?? null;
       this.bookingSelection = this.preferences.dates.map(serviceDateKey).filter(Boolean);
       this.bookingError = "";
+      this.resetRentalDraft();
       this.checkingStay = false;
       this.stayAvailable = null;
       this.checkSavedStay();
@@ -691,22 +845,25 @@ export default {
       this.bookingError = "";
       this.stayAvailable = null;
       this.bookingSelection = [];
+      this.rentalProblem = "";
       if (!this.hasBookingDates && !this.saveError) return;
       this.preferences.dates = [];
+      delete this.preferences.times;
+      this.rentalDraft.times = [];
       return this.onChange();
     },
     legacyBookingValue(index) {
       const date = serviceDateKey(this.preferences.dates[index]);
       return date ? new Date(`${date}T12:00:00`) : null;
     },
-    selectLegacyBookingDate(index, value) {
+    selectLegacyBookingDate(index, value, keep = false) {
       if (this.busy || !this.has_booking) return;
       // The legacy picker emits an ISO instant for the shopper's local calendar day.
       const date = value ? serviceDateKey(new Date(value)) : null;
       const dates = this.preferences.dates.map(serviceDateKey);
-      dates[index] = date;
+      if (!keep) dates[index] = date;
       const [start, end] = dates;
-      if ((value && (!date || date < this.appointmentToday)) || (start && end && end <= start)) {
+      if ((value && (!date || date < this.appointmentToday)) || (start && end && (this.rentalHourly ? end < start : end <= start))) {
         this.bookingError = "invalid_booking_dates";
         return;
       }
@@ -715,7 +872,11 @@ export default {
         return;
       }
       this.bookingError = "";
+      const problem = start && end ? this.rentalCheck([start, end]) : "";
+      this.rentalProblem = problem === "pending" ? "" : problem;
+      if (this.rentalProblem) return;
       this.preferences.dates = dates;
+      this.applyRentalDraft();
       this.onChange();
     },
     isAppointmentDateAllowed(value) {
@@ -762,6 +923,7 @@ export default {
       this.appointmentDate = getAppointmentDate(this.preferences.appointment?.date) || this.appointmentToday;
       this.appointmentCalendar = false;
       this.bookingError = "";
+      this.resetRentalDraft();
       this.$emit("update:preferences", this.copyPreferences(this.preferences));
     },
     /**
@@ -807,6 +969,7 @@ export default {
         }
         Object.assign(this.basket_item, data.item);
         this.preferences = this.copyPreferences(data.item.preferences ?? preferences);
+        this.resetRentalDraft();
         this.$emit("update:preferences", this.copyPreferences(this.preferences));
         if (data.price_multiplier) this.setBasketBill(this.basket, data.bill);
         NotificationService.showSuccessAlert(null, this.$t("global.basket_item_message.notifications.success"));
@@ -900,6 +1063,13 @@ export default {
   }
   .s-product-service-form__appointment .s-product-service-form__request { justify-content: flex-end; margin-top: 2px; }
   .s-product-service-form__appointment .s-product-service-form__request > .v-btn { min-height: 30px; font-size: 12px; }
+  .service-cart-rental {
+    display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--service-caption); font-size: 12px; line-height: 18px;
+    > li { display: flex; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+    > li > .v-icon { flex-shrink: 0; margin-block-start: 1px; }
+    small { display: block; }
+  }
+  .service-cart-rental__missing { color: rgb(var(--v-theme-error)); font-weight: 500; }
   .service-cart-foot { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 16px; margin-block-start: 9px; font-size: 12px; }
   .service-cart-foot > p { margin: 0; }
   .service-cart-value { display: grid; gap: 3px; }

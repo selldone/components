@@ -83,7 +83,7 @@
                 <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">info_outline</v-icon><span class="sd-modern-notice__content">{{ tr(outputs.timezone ? 'request_help' : 'legacy_weekly_help') }}</span></p>
               </template>
               <template v-if="has_booking">
-                <div class="b-service-config__times">
+                <div v-if="!rentalHourly" class="b-service-config__times">
                   <label><span>{{ tr(outputs.type === 'RENTAL' ? 'pickup' : 'checkin') }}</span><input type="time" :value="timeValue(outputs.checkin)" :disabled="readOnly" required @input="setTime('checkin', $event.target.value)" /></label>
                   <label><span>{{ tr(outputs.type === 'RENTAL' ? 'return' : 'checkout') }}</span><input type="time" :value="timeValue(outputs.checkout)" :disabled="readOnly" required @input="setTime('checkout', $event.target.value)" /></label>
                 </div>
@@ -92,6 +92,11 @@
                   <p class="b-service-config__help">{{ tr('inventory_separate') }}</p>
                 </template>
               </template>
+            </section>
+
+            <section v-if="isRental" class="b-service-config__widget" :class="{ 'sd-modern-widget': !workspace }">
+              <header class="b-service-config__heading" :class="{ 'sd-modern-header': workspace }"><v-icon v-if="!workspace" size="19" aria-hidden="true">key</v-icon><div><h3>{{ tr('rental.title') }}</h3><p :class="{ 'sd-modern-subtitle': workspace }">{{ tr('rental.help') }}</p></div></header>
+              <b-product-service-rental-terms :model-value="outputs.rental" :currency="product.currency" :disabled="readOnly" @update:model-value="setRental" />
             </section>
 
             <section v-if="workspace && (has_reserve || has_booking)" class="b-service-config__widget">
@@ -377,6 +382,8 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import { useId } from "vue";
 import UServiceDateAvailability from "../../../../ui/date/service-availability/UServiceDateAvailability.vue";
 import SServiceCartRow from "@selldone/components-vue/storefront/product/service/SServiceCartRow.vue";
+import BProductServiceRentalTerms from "./BProductServiceRentalTerms.vue";
+import { compactRentalTerms, rentalTermsError } from "./rental-terms";
 
 export default {
   name: "BProductServiceManage",
@@ -389,6 +396,7 @@ export default {
     UTasksEditor,
     UServiceDateAvailability,
     SServiceCartRow,
+    BProductServiceRentalTerms,
   },
   emits: ['navigate'],
   setup() { return { modelInputId: `service-model-${useId()}` }; },
@@ -474,6 +482,13 @@ export default {
     has_booking() {
       return this.type && this.type.form.includes("booking");
     },
+    isRental() {
+      return this.outputs?.type === "RENTAL";
+    },
+    // Hourly rentals use opening hours instead of fixed pickup and return times.
+    rentalHourly() {
+      return this.isRental && this.outputs.rental?.unit === "hour";
+    },
     has_subscription() {
       return this.type && this.type.form.includes("subscription");
     },
@@ -545,7 +560,7 @@ export default {
       if (saved) {
         const draft = JSON.parse(JSON.stringify(saved));
         // Restore only model settings. Integrations may have updated their own fields since this draft.
-        for (const field of ['days', 'subscription', 'tasks', 'charge', 'checkin', 'checkout', 'disabled', 'timezone', 'capacity']) {
+        for (const field of ['days', 'subscription', 'tasks', 'charge', 'checkin', 'checkout', 'disabled', 'timezone', 'capacity', 'rental']) {
           if (Object.hasOwn(draft, field)) next[field] = draft[field];
           else delete next[field];
         }
@@ -571,6 +586,7 @@ export default {
       else delete next.tasks;
       if (form.includes('charge')) next.charge = next.charge ?? 0;
       else delete next.charge;
+      if (code !== 'RENTAL') delete next.rental;
       if (form.includes('booking')) {
         next.checkin = next.checkin || { HH: 14, mm: 0 };
         next.checkout = next.checkout || { HH: 11, mm: 0 };
@@ -607,6 +623,10 @@ export default {
       if (this.readOnly) return;
       const [HH, mm] = value.split(':').map(Number);
       this.outputs[field] = value ? { HH, mm } : null;
+    },
+    setRental(value) {
+      if (this.readOnly) return;
+      this.outputs.rental = value;
     },
     setApproval(value) {
       if (this.readOnly || !this.outputs.capacity || !['manual', 'automatic'].includes(value)) return;
@@ -650,11 +670,13 @@ export default {
       if (!error && this.has_subscription && (!Number.isInteger(this.duration) || this.duration < 1 || this.duration > 36500)) error = 'invalid_duration';
       if (!error && this.has_charge && (!Number.isInteger(credit) || credit < 0 || credit > 2147483647)) error = 'invalid_credit';
       if (!error && this.has_tasks && (this.malformedTasks || tasks?.length > 100 || tasks?.some(task => !task.title?.trim() || [...task.title].length > 1000 || task.progress < 0 || task.progress > 100))) error = 'invalid_tasks';
-      if (!error && this.has_booking && ['checkin', 'checkout'].some(field => !this.timeValue(this.outputs[field]))) error = 'invalid_time';
+      if (!error && this.has_booking && !this.rentalHourly && ['checkin', 'checkout'].some(field => !this.timeValue(this.outputs[field]))) error = 'invalid_time';
+      if (!error && this.isRental) error = rentalTermsError(this.outputs.rental);
       this.validationMessage = error ? this.tr(error) : '';
       if (error) return false;
       if (this.has_subscription) this.duration = this.duration;
       if (this.has_charge) this.outputs.charge = credit;
+      if (this.isRental && this.outputs.rental) this.outputs.rental = compactRentalTerms(this.outputs.rental);
       if (this.has_booking) {
         for (const field of ['checkin', 'checkout']) {
           const time = this.outputs[field];

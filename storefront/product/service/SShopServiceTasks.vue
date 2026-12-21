@@ -30,6 +30,7 @@
       :product="item.product"
       class="s--shop-service-tasks__item"
       view-only-progress
+      rental-panel="view"
     ></service-billing-item>
   </s-order-card>
 </template>

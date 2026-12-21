@@ -79,6 +79,8 @@
       :booking="hasBooking"
       :appointment="hasWeekly"
       :rental="isRental"
+      :rental-hourly="isRental && outputs.rental?.unit === 'hour'"
+      :currency="product.currency"
       :timezone="serviceTimezone"
       :minimum-date="minimumDate"
       :read-only="readOnly || !!product.parent_id"
@@ -209,7 +211,8 @@
             <h3>{{ tr(hasWeekly ? 'schedule_rules' : isRental ? 'rental_rules' : 'booking_rules') }}</h3>
             <dl>
               <div><dt>{{ sr('timezone') }}</dt><dd><bdi>{{ zoneLabel }}</bdi></dd></div>
-              <template v-if="hasBooking">
+              <div v-if="isRental && outputs.rental?.unit === 'hour'"><dt>{{ sr('rental.opening_hours') }}</dt><dd><bdi>{{ formatTime({ HH: outputs.rental.hours?.[0] ?? 0, mm: 0 }) }}–{{ formatTime({ HH: outputs.rental.hours?.[1] ?? 24, mm: 0 }) }}</bdi></dd></div>
+              <template v-else-if="hasBooking">
                 <div><dt>{{ sr(isRental ? 'pickup' : 'checkin') }}</dt><dd><bdi>{{ formatTime(outputs.checkin) }}</bdi></dd></div>
                 <div><dt>{{ sr(isRental ? 'return' : 'checkout') }}</dt><dd><bdi>{{ formatTime(outputs.checkout) }}</bdi></dd></div>
               </template>

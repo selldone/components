@@ -218,6 +218,37 @@ test("live merchant lookup uses the saved room and ignores a response after chan
   assert.deepEqual([...lookup.querySelectorAll("tbody td:last-child")].map(node => node.textContent), ["2", "0"]);
 });
 
+test("hourly rental types save an extra price per hour and look up one day by clock hour", async t => {
+  window.API = { GET_PRODUCT_SERVICE_CAPACITY: (shop, product) => `/shops/${shop}/products/${product}/capacity` };
+  t.after(() => { delete window.API; });
+  const f = await fixture(t, capacity, { shopId: 3, productId: 9, booking: true, rental: true, rentalHourly: true, currency: "USD", minimumDate: "2030-01-02" });
+  await f.click('[aria-label="Track capacity"]');
+  await clickLabel(f.host, "Add rental type");
+  assert.match(f.host.textContent, /each hour of an hourly rental/);
+  await changeField(f.host, "Type name", "E-bike");
+  await changeField(f.host, "Units at the same time", "3");
+  await changeField(f.host, "Extra per hour (USD)", "-1");
+  assert.equal([...f.host.querySelectorAll("button")].find(node => node.textContent === "Save capacity").disabled, true);
+  await changeField(f.host, "Extra per hour (USD)", "2.5");
+  await clickLabel(f.host, "Save capacity");
+  const saved = plain(f.events.at(-1)[1]);
+  const { id, overrides, ...row } = saved.rooms[0];
+  assert.deepEqual(row, { title: "E-bike", capacity: 3, price: 2.5 });
+  f.props.capacity = saved; f.props.readOnly = true; await Vue.nextTick();
+  const lookup = f.host.querySelector("details");
+  assert.equal([...lookup.querySelectorAll("label span")].some(node => node.textContent === "Last day"), false);
+  await changeField(lookup, "First day", "2030-01-05");
+  await clickLabel(lookup, "Check");
+  assert.deepEqual(lookupCalls.at(-1), ["/shops/3/products/9/capacity", { params: { start: "2030-01-05", end: "2030-01-05", room_type: saved.rooms[0].id } }]);
+  resolveLookup({ data: { remaining: { "2030-01-05:10": 2, "2030-01-05:11": 0 } } });
+  await new Promise(setImmediate); await Vue.nextTick();
+  const rows = [...lookup.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent));
+  assert.equal(rows.length, 2);
+  assert.match(rows[0][0], /09:00.10:00/);
+  assert.deepEqual(rows.map(row => row[1]), ["2", "0"]);
+  assert.equal(lookup.querySelector("thead th").textContent, "Date and start hour");
+});
+
 test("workspace calendar uses explicit range actions and preserves older stored dates on retries", async t => {
   const stored = ["2000-01-02", "2030-01-12"];
   const f = await fixture(t, availability, { product: { id: 27, quantity: 0, outputs: { type: "BOOKING", timezone: "Asia/Dubai", disabled: stored, checkin: { HH: 0, mm: 0 } } } });

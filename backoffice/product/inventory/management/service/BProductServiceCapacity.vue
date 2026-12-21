@@ -3,7 +3,7 @@
     <header class="sd-modern-header b-service-capacity__heading">
       <div>
         <h2 class="sd-modern-title-text"><v-icon size="18" aria-hidden="true">event_available</v-icon>{{ t('title') }}</h2>
-        <p class="sd-modern-subtitle">{{ t(byHour ? 'hour_help' : rental ? 'rental_help' : 'night_help') }}</p>
+        <p class="sd-modern-subtitle">{{ t(byHour ? 'hour_help' : rental ? rentalHourly ? 'rental_hour_help' : 'rental_help' : 'night_help') }}</p>
       </div>
       <v-switch
         :model-value="enabled"
@@ -66,8 +66,12 @@
               <input ref="roomTitle" v-model="room.title" :maxlength="120" type="text" :disabled="locked" required>
             </label>
             <label>
-              <span>{{ t(rental ? 'default_day' : 'default_night') }}</span>
+              <span>{{ t(rental ? rentalHourly ? 'default_at_once' : 'default_day' : 'default_night') }}</span>
               <input v-model.number="room.capacity" type="number" min="0" :max="maxCapacity" step="1" inputmode="numeric" :disabled="locked" required>
+            </label>
+            <label>
+              <span>{{ t(rental ? rentalHourly ? 'extra_hour' : 'extra_day' : 'extra_night') }}<template v-if="currency"> ({{ currency }})</template></span>
+              <input v-model.number="room.price" type="number" min="0" step="any" inputmode="decimal" placeholder="0" :disabled="locked">
             </label>
             <v-btn
               v-if="!readOnly"
@@ -157,7 +161,7 @@
           <span>{{ t(checkRoom ? rental ? 'first_day' : 'first_night' : 'date') }}</span>
           <input v-model="checkStart" type="date" :min="minimumDate" :disabled="checkBusy || disabled" required>
         </label>
-        <label v-if="checkRoom">
+        <label v-if="checkRoom && !rentalHourly">
           <span>{{ t(rental ? 'last_day' : 'last_night') }}</span>
           <input v-model="checkEnd" type="date" :min="checkStart || minimumDate" :disabled="checkBusy || disabled" required>
         </label>
@@ -168,8 +172,8 @@
       <p v-if="checkError" class="sd-modern-subtitle mt-2" role="alert">{{ t(checkError, { max: formatNumber(maxLookupDates) }) }}</p>
       <div v-if="remainingRows" class="b-service-capacity__table" role="status">
         <table v-if="remainingRows.length" class="sd-modern-table">
-          <thead><tr><th>{{ t(checkRoom ? 'date' : 'date_hour') }}</th><th>{{ t('remaining') }}</th></tr></thead>
-          <tbody><tr v-for="[key, count] in remainingRows" :key="key"><td><bdi>{{ labelFor(key, key, !checkRoom) }}</bdi></td><td>{{ formatNumber(count) }}</td></tr></tbody>
+          <thead><tr><th>{{ t(checkRoom && !rentalHourly ? 'date' : 'date_hour') }}</th><th>{{ t('remaining') }}</th></tr></thead>
+          <tbody><tr v-for="[key, count] in remainingRows" :key="key"><td><bdi>{{ labelFor(key, key, !checkRoom || rentalHourly) }}</bdi></td><td>{{ formatNumber(count) }}</td></tr></tbody>
         </table>
         <p v-else class="sd-modern-subtitle">{{ t('no_remaining_results') }}</p>
       </div>
@@ -197,7 +201,7 @@ import { useI18n } from "vue-i18n";
 import { addServiceDays, serviceDateKey, serviceDateRange } from "../../../../../ui/date/service-availability/service-calendar";
 
 type OverrideMap = Record<string, number>;
-type RoomType = { id: string; title: string; capacity: number | string; overrides?: OverrideMap };
+type RoomType = { id: string; title: string; capacity: number | string; price?: number | string; overrides?: OverrideMap };
 type Capacity = {
   approval: "manual" | "automatic";
   rooms?: RoomType[];
@@ -212,6 +216,9 @@ const props = defineProps<{
   booking?: boolean;
   appointment?: boolean;
   rental?: boolean;
+  /** An hourly rental: capacity is per clock hour and the extra price is per hour. */
+  rentalHourly?: boolean;
+  currency?: string | null;
   timezone?: string | null;
   minimumDate: string;
   readOnly?: boolean;
@@ -256,6 +263,7 @@ const formatHour = (value: number) => formatClockNumber.value.format(value % 24)
 const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeZone: "UTC" }));
 const countValid = (value: number | string) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maxCapacity;
 const dateValid = (value: string) => serviceDateKey(value) === value && value >= props.minimumDate;
+const priceValid = (value: unknown) => value === "" || value == null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
 const overrideTotal = computed(() => byRoom.value
   ? rooms.value.reduce((sum, row) => sum + Object.keys(row.overrides ?? {}).length, 0)
   : Object.keys(overrides.value).length);
@@ -264,7 +272,9 @@ function sorted(values: OverrideMap = {}) {
   return Object.fromEntries(Object.entries(values).sort(([first], [second]) => first.localeCompare(second)));
 }
 function roomValues(values: RoomType[]) {
-  return values.map(row => ({ id: row.id, title: row.title.trim(), capacity: row.capacity, overrides: sorted(row.overrides) }));
+  // A zero or empty surcharge is not stored, the same as on the server.
+  return values.map(row => ({ id: row.id, title: row.title.trim(), capacity: row.capacity,
+    ...(typeof row.price === "number" && row.price > 0 ? { price: row.price } : {}), overrides: sorted(row.overrides) }));
 }
 const savedSettings = computed(() => props.capacity ? {
   ...(props.booking && Array.isArray(props.capacity.rooms) ? { rooms: roomValues(savedRooms.value) } : {}),
@@ -277,7 +287,7 @@ const savedKey = computed(() => JSON.stringify(savedSettings.value));
 const dirty = computed(() => JSON.stringify(draftSettings.value) !== savedKey.value);
 const valid = computed(() => !enabled.value || (
   canTrack.value &&
-  (byRoom.value ? rooms.value.length > 0 && rooms.value.every(row => row.title.trim() && countValid(row.capacity)) : countValid(hourly.value)) &&
+  (byRoom.value ? rooms.value.length > 0 && rooms.value.every(row => row.title.trim() && countValid(row.capacity) && priceValid(row.price)) : countValid(hourly.value)) &&
   overrideTotal.value <= maxOverrides
 ));
 const overrideMap = computed(() => byHour.value ? overrides.value : room.value?.overrides ?? {});
@@ -358,6 +368,8 @@ const exceptionRows = computed(() => {
 });
 function labelFor(first: string, last = first, slot = false) {
   const date = new Date(first.slice(0, 10) + "T12:00:00Z");
+  // Rental slot h covers the clock hour h-1 to h; an appointment slot is named by its start hour.
+  if (slot && props.rentalHourly) return dateFormat.value.format(date) + " · " + formatHour(Number(first.slice(11)) - 1) + "–" + formatHour(Number(first.slice(11)));
   if (slot) return dateFormat.value.format(date) + " · " + formatHour(Number(first.slice(11)));
   if (first === last) return dateFormat.value.format(date);
   return dateFormat.value.formatRange(date, new Date(last + "T12:00:00Z"));
@@ -377,7 +389,7 @@ const remainingRows = ref<[string, number][] | null>(null);
 let lookupRequest = 0;
 const canLookup = computed(() => (savedRooms.value.length || savedHourly.value) && typeof window !== "undefined" && typeof window.API?.GET_PRODUCT_SERVICE_CAPACITY === "function");
 const validCheck = computed(() => dateValid(checkStart.value) &&
-  (checkRoom.value ? savedRooms.value.some(row => row.id === checkRoom.value) && dateValid(checkEnd.value) && checkStart.value <= checkEnd.value : savedHourly.value));
+  (checkRoom.value ? savedRooms.value.some(row => row.id === checkRoom.value) && (props.rentalHourly || dateValid(checkEnd.value) && checkStart.value <= checkEnd.value) : savedHourly.value));
 function clearLookup() {
   lookupRequest++;
   checkBusy.value = false;
@@ -392,13 +404,14 @@ onBeforeUnmount(clearLookup);
 async function lookup() {
   if (!canLookup.value || !validCheck.value || checkBusy.value || props.disabled) return;
   clearLookup();
-  if (checkRoom.value && rangeSize(checkStart.value, checkEnd.value) > maxLookupDates) {
+  if (checkRoom.value && !props.rentalHourly && rangeSize(checkStart.value, checkEnd.value) > maxLookupDates) {
     checkError.value = "lookup_limit";
     return;
   }
   const request = ++lookupRequest;
   checkBusy.value = true;
-  const query = { start: checkStart.value, end: checkRoom.value ? checkEnd.value : checkStart.value,
+  // An hourly rental lists the 24 hours of one day.
+  const query = { start: checkStart.value, end: checkRoom.value && !props.rentalHourly ? checkEnd.value : checkStart.value,
     ...(checkRoom.value ? { room_type: checkRoom.value } : {}) };
   try {
     const url = window.API.GET_PRODUCT_SERVICE_CAPACITY(props.shopId, props.productId);

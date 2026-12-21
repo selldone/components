@@ -108,6 +108,7 @@
         :shop="shop"
         :modern="modern"
         :view-only-progress="modern && (!is_active || !!basket.reject)"
+        rental-panel="manage"
       ></service-billing-item>
     </div>
 
