@@ -649,7 +649,9 @@ export default {
       const rows: [string, string, string?][] = [[this.sr("timezone"), this.serviceTimezone || "UTC"]];
       const rental = this.outputs.rental ?? {};
       if (this.hasWeekly) {
-        rows.push([this.p("local_now"), this.hourLabel(this.clock.hour)]);
+        // Hours and minutes in the service time zone, as the approved boards show it ("14:32").
+        const time = new Intl.DateTimeFormat(this.language.full_locale, { timeZone: this.serviceTimezone || "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(this.now);
+        rows.push([this.p("local_now"), time]);
       } else if (this.isRental && this.unit === "hour") {
         const slots = rentalSlots(rental.hours);
         rows.push([this.sr("rental.opening_hours"), `${this.hourLabel(slots[0] - 1)}–${this.hourLabel(slots.at(-1))}`]);
@@ -659,7 +661,7 @@ export default {
       }
       if (this.isRental) {
         rows.push([this.sr("rental.length"), this.lengthLabel(rental)]);
-        if (Number(rental.deposit) > 0) rows.push([this.sr("rental.deposit"), this.p("deposit_per_item", { amount: this.money(Number(rental.deposit)) })]);
+        if (Number(rental.deposit) > 0) rows.push([this.p("deposit"), this.p("deposit_per_item", { amount: this.money(Number(rental.deposit)) })]);
         if (this.unit === "hour" && Array.isArray(rental.locations) && rental.locations.length) rows.push([this.sr("rental.locations"), this.n(rental.locations.length)]);
       }
       if (this.savedCapacity) {
@@ -767,19 +769,24 @@ export default {
       return new Intl.DateTimeFormat(this.language.full_locale, { ...options, calendar: this.calendarType, timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
     },
     shortDate(date: string) { return this.format({ weekday: "short", month: "short", day: "numeric" }, date); },
-    runLabel([first, last]: string[]) {
-      const end = last ?? first;
+    /** "Jan 15 – Jan 18" from a sorted run (or a [first, last] pair) of dates. */
+    runLabel(dates: string[]) {
+      const first = dates[0];
+      const end = dates.at(-1) ?? first;
       return first === end ? this.shortDate(first) : `${this.shortDate(first)} – ${this.shortDate(end)}`;
     },
     hourLabel(hour: number) { return `${this.twoDigits.format(hour % 24)}:${this.twoDigits.format(0)}`; },
-    /** Appointment hours read from first to last start; rental slots from the first hour's start to the last hour's end. */
+    /**
+     * One appointment hour reads as its start; longer runs read from the first start to the last hour's end,
+     * as the selection bar shows them ("14:00–17:00 · 3 hours"). Rental slot `h` covers the hour ending at `h`.
+     */
     hoursRange(keys: string[], appointment: boolean) {
       const date = slotDate(keys[0]);
       const first = slotHour(keys[0]);
       const last = slotHour(keys.at(-1));
       const from = appointment ? first : first - 1;
       if (appointment && keys.length === 1) return `${this.shortDate(date)} · ${this.hourLabel(from)}`;
-      return `${this.shortDate(date)} · ${this.hourLabel(from)}–${this.hourLabel(last)}`;
+      return `${this.shortDate(date)} · ${this.hourLabel(from)}–${this.hourLabel(appointment ? last + 1 : last)}`;
     },
     unitCount(value: number) {
       if (this.capacityMode === "appointment") return this.p("places_count", { count: this.n(value) }, value);
@@ -793,7 +800,9 @@ export default {
     },
     money(value: number) {
       try {
-        return this.product.currency ? new Intl.NumberFormat(this.language.full_locale, { style: "currency", currency: this.product.currency }).format(value) : this.n(value);
+        // Whole amounts drop the cents, as in "$50 per item".
+        const cents = Number.isInteger(value) ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {};
+        return this.product.currency ? new Intl.NumberFormat(this.language.full_locale, { style: "currency", currency: this.product.currency, ...cents }).format(value) : this.n(value);
       } catch {
         return this.n(value);
       }

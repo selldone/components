@@ -36,12 +36,13 @@
     <table v-if="rooms.length && !narrow" class="b-service-types__table">
       <thead>
         <tr>
-          <th scope="col" style="width: 32%">{{ p('th_name') }}</th>
-          <th scope="col" style="width: 17%">{{ p('th_units_' + unit) }}</th>
-          <th scope="col" style="width: 19%">{{ p('th_extra_' + unit) }}</th>
+          <!-- The remove column is fixed so its 32px button never spills past the card on tablets. -->
+          <th scope="col" style="width: 29%">{{ p('th_name') }}</th>
+          <th scope="col" style="width: 15%">{{ p('th_units_' + unit) }}</th>
+          <th scope="col" style="width: 18%">{{ p('th_extra_' + unit) }}</th>
           <th scope="col" style="width: 16%">{{ p('th_exceptions') }}</th>
-          <th scope="col" style="width: 11%">{{ todayLabel }}</th>
-          <th scope="col" style="width: 5%"><span class="d-sr-only">{{ p('remove_type') }}</span></th>
+          <th scope="col" style="width: 12%">{{ todayLabel }}</th>
+          <th scope="col" style="width: 52px"><span class="d-sr-only">{{ p('remove_type') }}</span></th>
         </tr>
       </thead>
       <tbody>

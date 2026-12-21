@@ -22,7 +22,7 @@
   >
     <button
       type="button"
-      :aria-label="$t('add_product.inventory_modern.stock_decrease')"
+      :aria-label="$t('service_design.refined.planner.step_decrease', { field: label })"
       :disabled="disabled || !valid || current <= min"
       @click="step(-1)"
     >
@@ -46,7 +46,7 @@
     >
     <button
       type="button"
-      :aria-label="$t('add_product.inventory_modern.stock_increase')"
+      :aria-label="$t('service_design.refined.planner.step_increase', { field: label })"
       :disabled="disabled || !valid || max != null && current >= max"
       @click="step(1)"
     >

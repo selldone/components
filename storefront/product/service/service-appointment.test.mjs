@@ -45,6 +45,13 @@ const pass = Vue.defineComponent({
     return () => Vue.h("div", { class: attrs.class }, [slots.activator?.({ props: {} }), slots.default?.()]);
   },
 });
+// Like `pass`, but shows the hint so a test can read it.
+const select = Vue.defineComponent({
+  inheritAttrs: false,
+  setup(_, { attrs, slots }) {
+    return () => Vue.h("div", { class: attrs.class, "data-hint": attrs.hint }, [slots.default?.()]);
+  },
+});
 const button = Vue.defineComponent({
   inheritAttrs: false,
   setup(_, { attrs, slots }) {
@@ -573,7 +580,8 @@ test("actual customer template renders compact dated choices, Persian labels and
     const { createI18n } = require("vue-i18n");
     app.use(createI18n({legacy: false, locale: language, missingWarn: false, fallbackWarn: false, messages: { [language]: { global: globalMessages[language] } }}));
     if (!cart) app.config.globalProperties.$t = (key, values) => storefrontTranslation(language, key, values);
-    for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
+    for (const name of ["v-menu", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
+    app.component("v-select", select);
     app.component("v-btn", button);
     const warnings = [];
     app.config.warnHandler = (warning) => warnings.push(warning);
@@ -601,6 +609,11 @@ test("actual customer template renders compact dated choices, Persian labels and
   const rental = { type: 'RENTAL', capacity: { rooms: [{ id: 'bike', title: 'Bike', capacity: 2 }] } };
   assert.match(await render(rental), /Choose pickup and return dates/);
   assert.match(await render(rental, 'fa-IR'), /تاریخ‌های تحویل و بازگرداندن/);
+  // Dates stay closed until a type is chosen: several types ask for one, a single type is chosen for the customer.
+  const twoTypes = { ...rental, capacity: { rooms: [...rental.capacity.rooms, { id: 'kayak', title: 'Kayak', capacity: 1 }] } };
+  assert.match(await render(twoTypes), /data-hint="Choose a type to see which dates are free\."/);
+  assert.match(await render(twoTypes, 'fa-IR'), /data-hint="برای دیدن تاریخ‌های آزاد، اول نوع را انتخاب کنید\."/);
+  assert.doesNotMatch(await render(rental), /data-hint=/);
   const basket = { id: 8, items: [{ id: 3, product_id: 7, preferences: {
     room_type: 'garden', dates: ['2026-11-03', '2026-11-05'], appointment: { date: '2026-11-02', hour: 13, timezone: 'Asia/Dubai' },
   } }] };

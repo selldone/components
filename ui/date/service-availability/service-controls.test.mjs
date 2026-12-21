@@ -234,6 +234,22 @@ test("hotel keyboard navigation can cross unloaded calendar months and select an
   assert.deepEqual(plain(f.events.at(-1)), ["selection", ["2026-11-30", "2026-12-01"]]);
 });
 
+test("hotel and rental return days stop at the first blocked night after the start", async t => {
+  const f = await fixture(t, dates, { editable: false, checkoutExclusive: true, min: "2026-11-01", modelValue: ["2026-11-12"] });
+  await f.click('[data-date="2026-11-10"]');
+  const limit = f.host.querySelector('[data-date="2026-11-12"]');
+  const beyond = f.host.querySelector('[data-date="2026-11-14"]');
+  assert.equal(limit.getAttribute("aria-disabled"), null);
+  assert.equal(beyond.getAttribute("aria-disabled"), "true");
+  assert.ok(beyond.getAttribute("aria-label").endsWith("global.service.availability.blocked"));
+  await f.click('[data-date="2026-11-14"]');
+  assert.equal(f.state.rangeError, false);
+  assert.deepEqual(plain(f.state.selected), ["2026-11-10"]);
+  await f.click('[data-date="2026-11-12"]');
+  assert.deepEqual(plain(f.events.at(-1)), ["selection", ["2026-11-10", "2026-11-11", "2026-11-12"]]);
+  assert.equal(f.host.querySelector('[data-date="2026-11-14"]').getAttribute("aria-disabled"), null);
+});
+
 test("calendar keyboard navigation and Persian month layout use the actual rendered dates", async t => {
   const f = await fixture(t, dates, { editable: false, min: "2026-11-01", allowedDates: key => key !== "2026-11-03" });
   const first = f.host.querySelector('[data-date="2026-11-01"]');first.focus();first.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));await Vue.nextTick();await Vue.nextTick();

@@ -262,6 +262,22 @@ test("appointments save places per hour, dated hour exceptions and weekly hours 
   });
 });
 
+test("list labels name the whole run: a blocked range's last date and an hour run's end", async (t) => {
+  const dates = ["2031-01-15", "2031-01-16", "2031-01-17", "2031-01-18"];
+  const f = await mount(t, { product: { id: 27, quantity: 9, outputs: {
+    type: "APPOINTMENT", timezone: "UTC", days: { Wednesday: [14, 15, 16] }, disabled: dates,
+    capacity: { approval: "manual", hourly: 2, overrides: { "2031-01-08:14": 0, "2031-01-08:15": 0, "2031-01-08:16": 0, "2031-01-09:10": 3 } },
+  } } });
+  assert.equal(f.vm.runLabel(dates), `${f.vm.shortDate(dates[0])} – ${f.vm.shortDate(dates[3])}`);
+  assert.deepEqual(plain(f.vm.blockedRuns.map((run) => run.dates.length)), [4]);
+  const ranges = f.vm.exceptionItems.map((item) => item.range);
+  assert.ok(ranges.includes(`${f.vm.shortDate("2031-01-08")} · 14:00–17:00`), ranges.join(" | "));
+  assert.ok(ranges.includes(`${f.vm.shortDate("2031-01-09")} · 10:00`), ranges.join(" | "));
+  // Stepper buttons are named after the field they change, and the service clock shows minutes.
+  assert.ok(f.host.querySelector(`[aria-label="${f.t("service_design.refined.planner.step_increase", { field: f.t(p("places_title")) })}"]`));
+  assert.match(f.vm.ruleRows.find(([label]) => label === f.t(p("local_now")))[1], /^\d{2}:\d{2}$/);
+});
+
 test("reserved units load for the visible period plus today, ignore stale answers and report upcoming reservations", async (t) => {
   requests.length = 0;
   // Like the real SDK, the builder reads its base URL from `this`; a detached call would fail.

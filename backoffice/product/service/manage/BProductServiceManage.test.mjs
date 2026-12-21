@@ -417,6 +417,36 @@ async function renderConfiguration(language, workspace, product) {
   return html;
 }
 
+test("a checklist row keeps its list key while its task is typed or its progress dragged, so the input keeps focus", () => {
+  const checklist = cards["./BProductServiceChecklist.vue"]();
+  assert.match(read("./BProductServiceChecklist.vue"), /:item-key="keyOf"/);
+  const emitted = [];
+  const state = { tasks: Vue.reactive([{ title: "d", progress: 0 }, { title: "x", progress: 10 }]), editable: true, $emit: (_, value) => emitted.push(value) };
+  for (const [name, method] of Object.entries(checklist.methods)) state[name] = method.bind(state);
+  Object.defineProperty(state, "rows", { get: checklist.computed.rows.bind(state) });
+  const keys = state.rows.map((task) => state.keyOf(task));
+  assert.notEqual(keys[0], keys[1]);
+  state.patch(0, { title: "dd" });
+  // The parent stores the emitted array in reactive outputs, so rows come back as proxies of the new objects.
+  state.tasks = Vue.reactive(emitted.at(-1));
+  state.patch(0, { progress: 40 });
+  const rows = Vue.reactive(emitted.at(-1));
+  assert.deepEqual(plain(rows), [{ title: "dd", progress: 40 }, { title: "x", progress: 10 }]);
+  assert.deepEqual(rows.map((task) => state.keyOf(task)), keys);
+});
+
+test("every service model has its own SVG line icon for the preview tile, drawn inside one 24px box", async () => {
+  const icon = compile("./BProductServiceModelIcon.vue");
+  const codes = [...Object.keys(types.ServiceTypes), undefined];
+  const drawings = await Promise.all(codes.map((code) => renderToString(Vue.createSSRApp(icon, { code, size: 21 }))));
+  for (const html of drawings) {
+    assert.match(html, /^<svg[^>]+viewBox="0 0 24 24"[^>]+width="21"[^>]+height="21"[^>]+aria-hidden="true"/);
+    assert.match(html, /<(path|rect|circle)/);
+  }
+  const shapes = drawings.map((html) => html.replace(/^<svg[^>]*>/, ""));
+  assert.equal(new Set(shapes).size, codes.length, "Each model, and the unknown fallback, draws a different icon");
+});
+
 test("both real configuration layouts render model-specific fields in English and Persian", async () => {
   for (const language of ["en", "fa"]) for (const code of Object.keys(types.ServiceTypes)) for (const workspace of [false, true]) {
     const state = fixture({ type: null });

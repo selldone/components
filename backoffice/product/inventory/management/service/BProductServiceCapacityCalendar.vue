@@ -22,6 +22,7 @@
     ref="root"
     class="sd-modern-widget b-service-planner"
     :class="{ 'b-service-planner--narrow': narrow }"
+    @click.capture="notePointer"
     :aria-busy="state === 'loading'"
   >
     <header class="b-service-planner__head">
@@ -517,6 +518,8 @@ export default {
       selection: null as Selection | null,
       complete: true,
       amount: "" as number | string,
+      /** The clicked button and its top before a pick, to keep it under the pointer. */
+      pointer: null as { el: Element; top: number } | null,
       hourDate: this.today,
       entries: {} as Record<string, string | number>,
       maxUnits: MAX_UNITS,
@@ -942,6 +945,7 @@ export default {
         if (this.unit === "hour") this.hourDate = date;
       }
       this.resetAmount();
+      this.keepPointer();
     },
     pickDate(date: string) {
       if (!this.editable || date < this.today) return;
@@ -953,6 +957,7 @@ export default {
         this.selection = { type: "dates", anchor: date, first: date, last: date };
         this.complete = false;
       }
+      this.keepPointer();
     },
     pickHour(room: string | null, date: string, hour: number) {
       if (!this.editable || date < this.today) return;
@@ -965,6 +970,28 @@ export default {
         this.complete = false;
       }
       this.resetAmount();
+      this.keepPointer();
+    },
+    notePointer(event: Event) {
+      const button = (event.target as Element | null)?.closest?.("button");
+      this.pointer = typeof button?.getBoundingClientRect === "function" ? { el: button, top: button.getBoundingClientRect().top } : null;
+    },
+    /**
+     * The selection bar above the grid changes height as a pick starts or ends, which would move the
+     * grid under the pointer and send the second click of a range to another cell. Scroll by the shift.
+     */
+    keepPointer() {
+      const pointer = this.pointer;
+      this.pointer = null;
+      if (!pointer) return;
+      this.$nextTick(() => {
+        if (!pointer.el.isConnected) return;
+        const shift = pointer.el.getBoundingClientRect().top - pointer.top;
+        if (Math.abs(shift) < 1) return;
+        let scroller: Element | null = pointer.el.parentElement;
+        while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+        (scroller ?? window).scrollBy(0, shift);
+      });
     },
     pickChip(id: string) {
       this.chip = id;
@@ -1011,11 +1038,14 @@ export default {
       if (!this.editable || !this.selection || this.selection.type === "dates") return;
       const room = this.selection.type === "hours" && this.selection.room === null ? null : this.selectionRoom?.id ?? null;
       this.$emit("apply", { room, keys: [...this.selectionKeys], value });
+      // A one-cell pick is still open for a range; once changed, the next click starts a new pick.
+      this.complete = true;
       this.$nextTick(this.resetAmount);
     },
     blockSelection(blocked: boolean) {
       if (!this.editable || !this.selectionDates.length) return;
       this.$emit("block", { dates: [...this.selectionDates], blocked });
+      this.complete = true;
     },
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 🧭 Navigation ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1286,7 +1316,8 @@ export default {
   }
 
   // ━━━━━━━━━━━━━━━━ Grids ━━━━━━━━━━━━━━━━
-  &__scroll { margin-block-start: 14px; overflow-x: auto; }
+  // Sideways only: the page keeps vertical scrolling (see keepPointer).
+  &__scroll { margin-block-start: 14px; overflow-x: auto; overflow-y: hidden; }
   &__timeline, &__hours {
     min-inline-size: 640px;
     .b-service-planner__row, .b-service-planner__months-row {

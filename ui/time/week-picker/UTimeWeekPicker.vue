@@ -20,7 +20,7 @@
         :key="day.value"
         type="button"
         :aria-pressed="selectedDay === day.value"
-        :aria-label="`${$t(day.name)} · ${workspace ? hoursSummary(day.value) : $t('global.service.availability.selected_hours', { count: hoursForDay(day.value).length })}`"
+        :aria-label="`${$t(day.name)} · ${workspace ? hoursSummary(day.value) : $t('global.service.availability.selected_hours', { count: hoursForDay(day.value).length }, hoursForDay(day.value).length)}`"
         @click="selectedDay = day.value"
       >
         <span>{{ workspace ? $t(day.name) : shortDay(day) }}</span>
@@ -31,7 +31,7 @@
     <div class="u-time-week-modern__inspector">
     <div class="u-time-week-modern__caption" aria-live="polite">
       <span>{{ $t(WeekDaysSource[selectedDay].name) }}</span>
-      <small>{{ $t('global.service.availability.selected_hours', { count: hoursForDay(selectedDay).length }) }}</small>
+      <small>{{ $t('global.service.availability.selected_hours', { count: hoursForDay(selectedDay).length }, hoursForDay(selectedDay).length) }}</small>
     </div>
     <p v-if="workspace" class="u-time-week-modern__instruction">{{ $t('service_design.refined.availability.pick_hours') }}</p>
     <div class="u-time-week-modern__hours" dir="ltr">

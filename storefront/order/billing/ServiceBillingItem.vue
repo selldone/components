@@ -1393,6 +1393,11 @@ export default {
   border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
   font-size: 13px;
 }
+// Dashboard cards: line the reservation and rental rows up with the card body.
+.s-service-billing-item-modern > .s-service-reservation,
+.s-service-billing-item-modern > .s-service-rental {
+  padding-inline: 18px;
+}
 .s-service-appointment-request {
   display: grid;
   gap: 3px;

@@ -34,6 +34,7 @@
     <draggable
       v-if="rows.length"
       :model-value="rows"
+      :item-key="keyOf"
       tag="ul"
       handle=".b-svc-tasks__handle"
       :disabled="!editable"
@@ -55,7 +56,6 @@
           <span v-else></span>
           <span class="b-svc-tasks__number" aria-hidden="true">{{ $n(index + 1) }}</span>
           <input
-            ref="titles"
             class="b-svc-tasks__title"
             type="text"
             maxlength="1000"
@@ -99,10 +99,13 @@
 </template>
 
 <script lang="ts">
-import { defineAsyncComponent } from "vue";
+import { defineAsyncComponent, toRaw } from "vue";
 
 type Task = { title?: string | null; progress?: number | null };
 const MAX_TASKS = 100;
+/** Tasks have no id, and every edit makes a new object; a row keeps its key so its input is not rebuilt (and keeps focus) while typing. */
+const rowKeys = new WeakMap<object, number>();
+let lastRowKey = 0;
 
 export default {
   name: "BProductServiceChecklist",
@@ -125,17 +128,25 @@ export default {
       const value = Number(task?.progress);
       return Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 0;
     },
+    keyOf(task: Task) {
+      const raw = toRaw(task);
+      if (!rowKeys.has(raw)) rowKeys.set(raw, ++lastRowKey);
+      return rowKeys.get(raw);
+    },
     patch(index: number, change: Task) {
       if (!this.editable) return;
-      this.$emit("update", this.rows.map((task, position) => (position === index ? { ...task, ...change } : task)));
+      this.$emit("update", this.rows.map((task, position) => {
+        if (position !== index) return task;
+        const next = { ...task, ...change };
+        rowKeys.set(next, this.keyOf(task)!);
+        return next;
+      }));
     },
     add() {
       if (!this.editable || this.rows.length >= MAX_TASKS) return;
       this.$emit("update", [...this.rows, { title: "", progress: 0 }]);
-      this.$nextTick(() => {
-        const titles = this.$refs.titles as HTMLInputElement[] | undefined;
-        titles?.at(-1)?.focus();
-      });
+      // Rows render inside the sortable list's slot, where template refs do not collect into an array.
+      this.$nextTick(() => (Array.from(this.$el.querySelectorAll(".b-svc-tasks__title")).at(-1) as HTMLInputElement | undefined)?.focus());
     },
     remove(index: number) {
       if (this.editable) this.$emit("update", this.rows.filter((_, position) => position !== index));

@@ -41,7 +41,7 @@
     <div class="price" :aria-live="$slots.valuation ? 'polite' : undefined">
       <p v-if="discount_value" class="m-0">
         <u-price
-          :amount="discount_value + calculated_price"
+          :amount="(discount_value + calculated_price + unit_extra) * price_multi"
           class="discount-value"
           line-through
         ></u-price>
@@ -98,11 +98,12 @@
 
       <u-price
         v-else
-        :amount="calculated_price * price_multi"
+        :amount="service_price"
         class="price-value font-weight-black single-line"
       ></u-price>
 
       <small v-if="$product.unit && (!embedMode || is_valid_embed_price)" class="ms-2">/ {{ $product.unit }}</small>
+      <small v-else-if="service_units && !embedMode" class="ms-2">{{ service_units }}</small>
 
       <span v-if="price_label" class="mx-1">{{ price_label }}</span>
 
@@ -156,10 +157,12 @@ import { BasketHelper } from "@selldone/core-js/helper/shop/BasketHelper";
 import SProductSectionWaitingAuction from "../auction/SProductSectionWaitingAuction.vue";
 import UPriceInvalid from "@selldone/components-vue/ui/price/invalid/UPriceInvalid.vue";
 import ProductMixin from "@selldone/components-vue/mixin/product/ProductMixin.ts";
+import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
+import { isHourlyRental, rentalUnits, serviceAmount } from "../../service/service-rental";
 
 export default {
   name: "SProductSectionPrice",
-  mixins: [ProductMixin],
+  mixins: [ProductMixin, CurrencyMixin],
 
   components: { UPriceInvalid, SProductSectionWaitingAuction, SProductPrice },
   inject: {
@@ -187,7 +190,7 @@ export default {
     revers_col() {
       return (
         this.$vuetify.display.xs &&
-        this.calculated_price * this.price_multi > 9999999
+        this.service_price > 9999999
       ); /*Long number!*/
     },
 
@@ -233,26 +236,28 @@ export default {
     // ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
     price_multi() {
-      if (
-        this.isService &&
-        this.outputs &&
-        ServiceTypes[this.outputs.type]?.form?.includes("booking")
-      ) {
-        //console.log("preferences", this.preferences);
-        if (
-          this.preferences.dates &&
-          this.preferences.dates[0] &&
-          this.preferences.dates[1]
-        ) {
-          const diff_days =
-            (new Date(this.preferences.dates[1]).getTime() -
-              new Date(this.preferences.dates[0]).getTime()) /
-            (1000 * 3600 * 24);
-          return Math.abs(diff_days);
-        }
-      }
-
-      return 1;
+      if (!this.isService || !ServiceTypes[this.outputs?.type]?.form?.includes("booking")) return 1;
+      // The server's count: whole nights or days, or clock hours for an hourly rental.
+      return rentalUnits(this.outputs, this.preferences) ?? 1;
+    },
+    /** The chosen room or rental type adds its price to each night, day or hour, as the cart does. */
+    unit_extra() {
+      if (!this.isService || !ServiceTypes[this.outputs?.type]?.form?.includes("booking")) return 0;
+      const room = this.outputs?.capacity?.rooms?.find((item) => item?.id === this.preferences?.room_type);
+      const extra = Number(room?.price);
+      if (!(extra > 0) || !this.$product.currency) return 0;
+      return serviceAmount(this.$shop, extra, this.$product.currency, this.GetUserSelectedCurrency()?.code).amount;
+    },
+    /** "/ 1 night" until the dates are chosen, then the counted nights, days or hours. */
+    service_units() {
+      if (!this.isService || !ServiceTypes[this.outputs?.type]?.form?.includes("booking")) return null;
+      const key = isHourlyRental(this.outputs) ? "global.service.rental.hours"
+        : this.outputs.type === "RENTAL" ? "global.service.cart.days" : "global.service.cart.nights";
+      const units = rentalUnits(this.outputs, this.preferences);
+      return units ? this.$t(key, units) : `/ ${this.$t(key, 1)}`;
+    },
+    service_price() {
+      return (this.calculated_price + this.unit_extra) * this.price_multi;
     },
     // ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 

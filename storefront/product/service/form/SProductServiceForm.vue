@@ -42,7 +42,8 @@
     <div v-if="has_reserve" class="mb-2" :class="{ 'service-cart-panel': cartView }">
       <p v-if="!cartView" class="font-weight-bold mb-0">
         <v-icon :color="modern ? undefined : 'black'">date_range</v-icon>
-        {{ $t("global.service.appointment.title") }}
+        <!-- A weekly request picks preferred hours, not one dated appointment. -->
+        {{ $t(appointmentTimezone ? "global.service.appointment.title" : "global.service.cart.weekly_times") }}
       </p>
       <p v-if="!cartView" class="text-subtitle-2 mb-1">
         {{ $t(appointmentTimezone ? "global.service.availability.dated_request_intro" : "global.service.appointment.message") }}
@@ -164,7 +165,7 @@
         {{ $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}
       </p>
       <p v-if="!cartView" class="text-subtitle-2 mb-1">
-        {{ $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_intro' : 'global.service.booking.message') }}
+        {{ $t(outputs.type !== 'RENTAL' ? 'global.service.booking.message' : rentalHourly ? 'global.service.availability.rental_intro_hourly' : 'global.service.availability.rental_intro') }}
       </p>
 
       <div v-if="!cartView || bookingEditing" :class="{ 'service-cart-editor': cartView }">
@@ -174,6 +175,9 @@
           :items="rooms"
           :item-title="roomLabel" item-value="id"
           :label="$t(outputs.type === 'RENTAL' ? 'global.service.capacity.rental_type' : 'global.service.capacity.room_type')"
+          :hint="room ? undefined : $t('global.service.capacity.choose_type_first')"
+          persistent-hint
+          class="mb-2"
           :disabled="busy"
           variant="underlined"
           @update:model-value="selectRoom"
@@ -212,7 +216,7 @@
           :editable="false"
           :disabled="busy"
           :checkout-exclusive="!!rooms.length && !rentalHourly"
-          :highlight-range="cartView"
+          highlight-range
           :allowed-dates="rooms.length ? nightAvailable : null"
           selection-mode="range"
           @visible-month="bookingMonth = $event"
@@ -289,13 +293,13 @@
       <span role="alert">{{ $t('global.service.availability.preferences_unsaved') }}</span>
       <v-btn variant="text" :disabled="busy || checkingStay" @click="bookingEditing ? applyBookingEditor() : saveBasketItemPreferences()">{{ $t('global.service.availability.retry_preferences') }}</v-btn>
     </div>
-    <p v-if="(modern || cartView) && has_subscription" class="s-product-service-form__help" :class="{ 'service-cart-panel service-cart-value': cartView }">
+    <p v-if="(modern || cartView) && has_subscription" class="s-product-service-form__help" :class="cartView ? 'service-cart-panel service-cart-value' : 's-product-service-form__term'">
       <span>{{ $t(cartView ? 'global.service.cart.access_period' : 'global.service.subscription.title') }}</span>
-      <b>{{ outputs.subscription ?? outputs.days }} {{ $t('global.commons.days') }}</b>
+      <b>{{ $t('global.service.cart.days', Number(outputs.subscription ?? outputs.days) || 0) }}</b>
     </p>
-    <p v-if="(modern || cartView) && has_charge" class="s-product-service-form__help" :class="{ 'service-cart-panel service-cart-value': cartView }">
+    <p v-if="(modern || cartView) && has_charge" class="s-product-service-form__help" :class="cartView ? 'service-cart-panel service-cart-value' : 's-product-service-form__term'">
       <span>{{ $t(cartView ? 'global.service.cart.starting_balance' : 'global.service.charge.title') }}</span>
-      <b>{{ outputs.charge }} {{ $t('global.service.availability.units') }}</b>
+      <b>{{ formatCount(outputs.charge) }} {{ $t('global.service.availability.units') }}</b>
     </p>
   </div>
 </template>
@@ -728,12 +732,19 @@ export default {
     displayWeekday(value) {
       return this.formatCivilDate(value, { weekday: "long" });
     },
+    formatCount(value) {
+      return new Intl.NumberFormat(this.getCurrentLanguage().full_locale).format(Number(value) || 0);
+    },
+    /** The saved type, or the only type there is, so a customer never has to pick from a list of one. */
+    startRoomId() {
+      return this.preferences.room_type ?? (this.rooms.length === 1 ? this.rooms[0].id : null);
+    },
     toggleBookingEditor() {
       if (this.bookingEditing) return this.closeBookingEditor();
       this.bookingEditing = true;
       this.bookingClearPending = false;
       this.resetRentalDraft();
-      this.bookingRoomId = this.preferences.room_type ?? (this.rooms.length === 1 ? this.rooms[0].id : null);
+      this.bookingRoomId = this.startRoomId();
       this.bookingSelection = this.preferences.dates.map(serviceDateKey).filter(Boolean);
     },
     closeBookingEditor() {
@@ -837,7 +848,7 @@ export default {
     },
     cancelBookingDates() {
       this.stayRequest++;
-      this.bookingRoomId = this.preferences.room_type ?? null;
+      this.bookingRoomId = this.startRoomId();
       this.bookingSelection = this.preferences.dates.map(serviceDateKey).filter(Boolean);
       this.bookingError = "";
       this.resetRentalDraft();
@@ -925,7 +936,7 @@ export default {
       if (this.has_booking) {
         if (!Array.isArray(this.preferences.dates)) this.preferences.dates = [];
       }
-      this.bookingRoomId = this.preferences.room_type ?? null;
+      this.bookingRoomId = this.startRoomId();
       this.bookingSelection = this.has_booking ? this.preferences.dates.map(serviceDateKey).filter(Boolean) : [];
       this.appointmentDate = getAppointmentDate(this.preferences.appointment?.date) || this.appointmentToday;
       this.appointmentCalendar = false;
@@ -1113,6 +1124,9 @@ export default {
   &__hours > .v-btn { min-height: 44px; min-width: 68px; font-family: inherit; font-size: 13px; letter-spacing: normal; }
   &__hours > .v-btn[aria-pressed="true"] { border-width: 2px; }
   &__help { margin: 6px 0 0; }
+  // Product page: "Subscription  30 days" on one line.
+  &__term { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+  &__term > b { color: rgb(var(--v-theme-on-surface)); }
   &__request { margin-block-start: 10px; font-size: 13px; line-height: 20px; }
   &__request > .v-btn { min-height: 44px; padding-inline: 10px; text-transform: none; letter-spacing: normal; }
 }

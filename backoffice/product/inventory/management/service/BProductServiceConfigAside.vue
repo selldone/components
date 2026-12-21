@@ -24,6 +24,10 @@
         </span>
       </div>
       <s-service-cart-row v-if="product.outputs?.type" :key="previewKey" :product="product" class="b-svc-aside__row">
+        <template #tile="{ thumbnail, serviceCode }">
+          <img v-if="thumbnail" :src="thumbnail" alt="" class="b-svc-aside__thumb">
+          <b-product-service-model-icon v-else :code="serviceCode" :size="21" />
+        </template>
         <span v-if="product.pricing === 'AGREEMENT' && !Number(product.price)">{{ $t('global.service.cart.price_on_request') }}</span>
         <template v-else-if="product.price != null && product.currency">
           <u-price :amount="product.price" :currency="product.currency" />
@@ -48,11 +52,12 @@
 
 <script lang="ts">
 import SServiceCartRow from "@selldone/components-vue/storefront/product/service/SServiceCartRow.vue";
+import BProductServiceModelIcon from "../../../service/manage/BProductServiceModelIcon.vue";
 import { priceUnit } from "./service-workspace-summary";
 
 export default {
   name: "BProductServiceConfigAside",
-  components: { SServiceCartRow },
+  components: { SServiceCartRow, BProductServiceModelIcon },
   emits: ["preview", "navigate"],
   props: {
     product: { type: Object, required: true },
@@ -91,7 +96,9 @@ export default {
     padding: 12px;
     border-radius: 14px;
     :deep(.s-cart-row__head) { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; gap: 0 10px; }
-    :deep(.s-cart-row__tile) { border-radius: 10px; }
+    // Model line icon (SVG) in a tinted tile, or the product picture filling it.
+    :deep(.s-cart-row__tile) { border-radius: 10px; background: rgba(var(--v-theme-primary), .08); color: rgb(var(--v-theme-primary)); }
+    .b-svc-aside__thumb { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
     :deep(.s-cart-row__kind) { margin: 0; font-size: 11px; font-weight: 400; line-height: 15px; }
     :deep(.s-cart-row__note) { display: none; }
     :deep(h3) { font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0; }
@@ -102,13 +109,23 @@ export default {
     :deep(.service-cart-headline) { gap: 4px 8px; min-width: 0; }
     :deep(.service-cart-headline > strong) { font-size: 13px; font-weight: 600; line-height: 21px; }
     :deep(.service-cart-zone) { font-size: 11px; }
-    :deep(.service-cart-bar > .v-btn) { flex: none; min-width: 0; height: auto; padding: 0; font-size: 12px; font-weight: 600; letter-spacing: 0; }
+    // Text buttons keep a little padding (pulled back into the edge) so their start icon is never clipped.
+    :deep(.service-cart-bar > .v-btn), :deep(.s-product-service-form__date-row > .v-btn) {
+      flex: none; min-width: 0; height: auto; min-height: 28px; padding: 0 6px; margin-inline-end: -6px; border-radius: 8px;
+      font-size: 12px; font-weight: 600; letter-spacing: 0;
+    }
+    :deep(.service-cart-bar > .v-btn .v-icon--start), :deep(.s-product-service-form__date-row > .v-btn .v-icon--start) {
+      margin-inline: 0 5px; font-size: 16px; inline-size: 16px; block-size: 16px;
+    }
     :deep(.service-cart-endpoint > span) { font-size: 11px; line-height: 16px; }
     :deep(.service-cart-endpoint > strong) { font-size: 15px; line-height: 20px; }
-    :deep(.s-product-service-form__appointment) { padding: 12px; border-radius: 12px; background: rgba(var(--v-theme-on-surface), .038); }
-    :deep(.s-product-service-form__date-row) { flex-wrap: nowrap; gap: 8px; }
-    :deep(.s-product-service-form__date-row > .v-btn) { flex: none; min-width: 0; min-height: 0; height: auto; padding: 0; font-size: 12px; font-weight: 600; }
+    // One soft panel: the customer panel keeps its tint, the appointment block inside it stays flat.
+    :deep(.service-cart-panel) { padding: 12px; }
+    :deep(.s-product-service-form__appointment) { padding: 0; }
+    :deep(.s-product-service-form__date-row) { flex-wrap: nowrap; align-items: flex-start; gap: 8px; }
     :deep(.service-cart-schedule) { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    // The chosen date reads on one line ("Dec 21 · Monday") above the hours.
+    :deep(.service-cart-schedule > .service-cart-endpoint) { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 6px; }
     :deep(.s-product-service-form__hours) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
     :deep(.s-product-service-form__hours > .v-btn) { min-width: 0; height: auto; min-height: 37px; padding: 4px 6px; border-radius: 10px; }
     :deep(.s-product-service-form__hours > .v-btn .v-btn__content) { justify-content: center; text-align: center; }

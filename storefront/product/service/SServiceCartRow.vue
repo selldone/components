@@ -1,6 +1,7 @@
 <template>
   <s-shop-basket-row class="s-service-cart-row" :product="product" :image="image" :to="to">
     <template #meta><slot name="meta" /></template>
+    <template v-if="$slots.tile" #tile="scope"><slot name="tile" v-bind="scope" /></template>
     <template #price>
       <slot>
         <span v-if="product.pricing === 'AGREEMENT' && !Number(product.price)">{{ $t('global.service.cart.price_on_request') }}</span>

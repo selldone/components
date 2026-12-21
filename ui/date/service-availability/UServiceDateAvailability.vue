@@ -157,11 +157,24 @@ export default {
     dateLabel(key) {
       if (this.workspace && key < this.minimum) return `${this.formatDate(key, { dateStyle: "full" })} · ${this.$t('service_design.refined.availability.past')}`;
       if (this.closedBySchedule(key)) return `${this.formatDate(key, { dateStyle: "full" })} · ${this.$t('service_design.refined.availability.closed_by_schedule')}`;
-      const available = this.isDeparture(key) || key >= this.minimum && !this.blockedDates.includes(key) && (this.editable || !this.allowedDates || this.allowedDates(key));
+      const available = this.isDeparture(key) || !this.beyondDeparture(key) && key >= this.minimum && !this.blockedDates.includes(key) && (this.editable || !this.allowedDates || this.allowedDates(key));
       return `${this.formatDate(key, { dateStyle: "full" })} · ${this.$t(available ? 'global.service.availability.available' : 'global.service.availability.blocked')}`;
     },
-    isDeparture(key) { return this.checkoutExclusive && this.selected.length === 1 && key > this.selected[0]; },
-    isSelectable(key) { return !this.disabled && key >= this.minimum && (this.editable || this.isDeparture(key) || !this.blockedDates.includes(key) && (!this.allowedDates || this.allowedDates(key))); },
+    /** The latest return day: the first blocked night after the start, since that night is never used. */
+    departureLimit() {
+      if (!this.checkoutExclusive || this.selected.length !== 1) return null;
+      return this.blockedDates.find(date => date > this.selected[0]) ?? null;
+    },
+    isDeparture(key) {
+      if (!this.checkoutExclusive || this.selected.length !== 1 || key <= this.selected[0]) return false;
+      const limit = this.departureLimit();
+      return !limit || key <= limit;
+    },
+    beyondDeparture(key) {
+      const limit = this.departureLimit();
+      return !!limit && key > limit;
+    },
+    isSelectable(key) { return !this.disabled && key >= this.minimum && !this.beyondDeparture(key) && (this.editable || this.isDeparture(key) || !this.blockedDates.includes(key) && (!this.allowedDates || this.allowedDates(key))); },
     moveMonth(offset) {
       if (this.disabled || offset < 0 && this.previousDisabled) return;
       this.monthAnchor = serviceCalendarMonth(this.monthAnchor, this.calendarType, offset).start;
@@ -244,7 +257,7 @@ export default {
   &__calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   &__calendar > small { padding-block: 4px; text-align: center; font-size: 11px; line-height: 18px; color: rgba(var(--v-theme-on-surface), .65); }
   &__calendar > button { min-width: 0; min-height: 38px; padding: 6px 2px; border-radius: 7px; background: transparent; }
-  &__calendar > button:hover:not(:disabled, [aria-disabled="true"]) { background: rgba(var(--v-theme-on-surface), .06); }
+  &__calendar > button:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) { background: rgba(var(--v-theme-on-surface), .06); }
   &__calendar > &__day--blocked { background: rgba(var(--v-theme-on-surface), .05); text-decoration: line-through; color: rgba(var(--v-theme-on-surface), .65); }
   &__calendar > button[aria-pressed="true"] { background: rgb(var(--v-theme-on-surface)); color: rgb(var(--v-theme-surface)); text-decoration: none; }
   &--range &__calendar > button[aria-pressed="true"][data-range-edge="false"] {

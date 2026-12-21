@@ -4,8 +4,10 @@
       <component :is="to ? 'router-link' : 'div'" :to="to || undefined"
         class="s-cart-row__tile" :class="{ 's-cart-row__tile--service': serviceType }"
         :aria-label="to ? product.title : undefined" :tabindex="to ? -1 : undefined">
-        <v-img v-if="thumbnail" :src="thumbnail" alt="" />
-        <v-icon v-else size="26" aria-hidden="true">{{ serviceIcons[serviceType?.code] || 'design_services' }}</v-icon>
+        <slot name="tile" :thumbnail="thumbnail" :service-code="serviceType?.code">
+          <v-img v-if="thumbnail" :src="thumbnail" alt="" />
+          <v-icon v-else size="26" aria-hidden="true">{{ serviceIcons[serviceType?.code] || 'design_services' }}</v-icon>
+        </slot>
       </component>
       <div class="s-cart-row__identity">
         <small v-if="kind" class="s-cart-row__kind">{{ $t(kind) }}</small>
