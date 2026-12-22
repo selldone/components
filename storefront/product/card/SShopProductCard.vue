@@ -687,6 +687,8 @@ export default {
           this.$shop,
           this.product,
           null,
+          null,
+          this.product.valuation,
         );
       } catch (e) {
         return null;

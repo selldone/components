@@ -83,7 +83,7 @@
     :density="dense ? 'compact' : 'default'"
     :flat="flat"
     :hide-details="hideDetails"
-    :item-title="(i) => $t(i.name)"
+    :item-title="getCurrencyName"
     :items="currencies"
     :label="$t('global.currency_selector.label')"
     :loading="loading"
@@ -147,7 +147,7 @@
         small
       />
 
-      <span v-if="!icon" class="ms-3">{{ $t(item.raw.name) }}</span>
+      <span v-if="!icon" class="ms-3">{{ getCurrencyName(item.raw) }}</span>
     </template>
     <template v-if="$slots['append-inner']" v-slot:append-inner>
       <slot name="append-inner"></slot>
