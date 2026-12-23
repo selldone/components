@@ -426,7 +426,7 @@ function renderedText(state) {
   const visit = (node) => {
     if (typeof node === "string") return text.push(node.trim());
     if (Array.isArray(node)) return node.forEach(visit);
-    if (!node || typeof node !== "object") return;
+    if (!node || typeof node !== "object" || node.type === Vue.Comment) return;
     visit(node.children);
     if (node.type !== "bdi" && typeof node.children?.default === "function") visit(node.children.default());
   };
@@ -498,6 +498,9 @@ test("the section renders every state from the catalogs in both languages", () =
     for (const kind of ["file", "virtual", "physical", "service"])
       for (const gateways of [null, [gateway("PayPal", "paypal_usd")], [gateway("Stripe", "stripe_usd")]]) {
         const state = locationChecks(kind, gateways, copy);
+        // Closed, the guide is only its link.
+        assert.deepEqual(renderedText(state), [copy.title]);
+        state.open = true;
         const text = renderedText(state);
         const shows = (value) => text.includes(value);
         assert.ok(shows(copy.title));

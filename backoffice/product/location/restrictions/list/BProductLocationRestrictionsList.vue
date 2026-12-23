@@ -97,16 +97,6 @@
             <template #append><b-product-location-icon name="arrow" :size="15" /></template>
           </v-btn>
         </div>
-        <v-btn
-          v-if="location_source === 'product'"
-          variant="text"
-          color="primary"
-          class="sd-modern-button sd-modern-button--small sd-modern-button--inline b-product-locations__link"
-          @click="$refs.checks.show()"
-        >
-          {{ $t("product_location_restrictions.checks.see") }}
-          <template #append><b-product-location-icon name="down" :size="15" /></template>
-        </v-btn>
       </section>
       <div class="b-product-locations__details">
         <u-widget-header
@@ -464,16 +454,15 @@
             </template>
           </div>
         </v-expand-transition>
-
-        <!-- Below Save, so the rules and their Save button stay together. -->
-        <b-product-location-checks
-          v-if="modern && location_source === 'product'"
-          ref="checks"
-          :kind="check_kind"
-          :gateways="visible_gateways"
-        />
       </div>
     </div>
+
+    <!-- Help, not a setting: it stays closed and outside the card. -->
+    <b-product-location-checks
+      v-if="modern && location_source === 'product'"
+      :kind="check_kind"
+      :gateways="visible_gateways"
+    />
     <!-- ██████████████████████ Dialog > Add country ██████████████████████ -->
 
     <v-bottom-sheet

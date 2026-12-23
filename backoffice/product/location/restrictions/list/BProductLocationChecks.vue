@@ -13,189 +13,188 @@
   -->
 
 <!--
-  Shows sellers where Selldone checks the buyer's location against this product's rules.
+  A closed help link below the card. It opens to show sellers where Selldone checks the buyer's location against this product's rules.
   Digital orders have no delivery address: checkout checks the billing address and Stripe adds the card's ZIP
   code. Keep the steps in sync with the checkout and Stripe location checks in the backend.
 -->
 <template>
-  <section
-    v-intersect.once="onSeen"
-    :class="{ 'b-product-location-checks--seen': seen }"
-    aria-labelledby="b-product-location-checks-title"
-    class="b-product-location-checks text-start"
-  >
-    <h3 id="b-product-location-checks-title" ref="title" tabindex="-1">
+  <details class="b-product-location-checks text-start" @toggle="onToggle">
+    <summary class="b-product-location-checks__toggle b-product-location-checks__toggle--help">
+      <b-product-location-icon :size="17" name="info" />
       {{ $t("product_location_restrictions.checks.title") }}
-    </h3>
-    <p class="b-product-location-checks__subtitle">
-      {{ $t(`product_location_restrictions.checks.${kind}.${card === "maybe" ? "intro_shared" : "intro"}`) }}
-    </p>
+      <b-product-location-icon :size="15" name="down" />
+    </summary>
+    <template v-if="open">
+      <p class="b-product-location-checks__subtitle">
+        {{ $t(`product_location_restrictions.checks.${kind}.${card === "maybe" ? "intro_shared" : "intro"}`) }}
+      </p>
 
-    <div class="b-product-location-checks__panel">
-      <!-- ━━━ The buyer's way through the order, with what is checked at each step ━━━ -->
-      <ol class="b-product-location-checks__flow">
-        <li v-for="(step, index) in steps" :key="step.icon">
-          <span class="b-product-location-checks__rail">
-            <span
-              :class="step.state && `b-product-location-checks__tile--${step.state}`"
-              class="b-product-location-checks__tile"
-            >
-              <b-product-location-icon :name="step.icon" :size="21" />
-            </span>
-            <i
-              v-if="index < steps.length - 1"
-              :class="{ 'b-product-location-checks__link--idle': steps[index + 1].state === 'off' }"
-              :style="{ animationDelay: `${index * 0.6}s` }"
-              aria-hidden="true"
-              class="b-product-location-checks__link"
-            />
-          </span>
-          <div class="b-product-location-checks__step">
-            <div>
-              <strong>{{ step.title }}</strong>
-              <span>{{ step.text }}</span>
-            </div>
-            <span v-if="step.tag" class="sd-modern-status sd-modern-status--plain">
+      <div class="b-product-location-checks__panel">
+        <!-- ━━━ The buyer's way through the order, with what is checked at each step ━━━ -->
+        <ol class="b-product-location-checks__flow">
+          <li v-for="(step, index) in steps" :key="step.icon">
+            <span class="b-product-location-checks__rail">
+              <span
+                :class="step.state && `b-product-location-checks__tile--${step.state}`"
+                class="b-product-location-checks__tile"
+              >
+                <b-product-location-icon :name="step.icon" :size="21" />
+              </span>
               <i
-                :class="{ 'sd-modern-status__dot--success': !step.idle }"
+                v-if="index < steps.length - 1"
+                :class="{ 'b-product-location-checks__link--idle': steps[index + 1].state === 'off' }"
+                :style="{ animationDelay: `${index * 0.6}s` }"
+                aria-hidden="true"
+                class="b-product-location-checks__link"
+              />
+            </span>
+            <div class="b-product-location-checks__step">
+              <div>
+                <strong>{{ step.title }}</strong>
+                <span>{{ step.text }}</span>
+              </div>
+              <span v-if="step.tag" class="sd-modern-status sd-modern-status--plain">
+                <i
+                  :class="{ 'sd-modern-status__dot--success': !step.idle }"
+                  aria-hidden="true"
+                  class="sd-modern-status__dot"
+                />
+                {{ $t(`product_location_restrictions.checks.tags.${step.tag}`) }}
+              </span>
+            </div>
+          </li>
+        </ol>
+
+        <!-- ━━━ What Stripe does while the money is only held ━━━ -->
+        <div v-if="card === 'on'" class="b-product-location-checks__more">
+          <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.checks.hold.title") }}</p>
+          <div class="b-product-location-checks__hold">
+            <div class="b-product-location-checks__box">
+              <b-product-location-icon :size="19" name="hold" />
+              <div>
+                <strong>{{ $t("product_location_restrictions.checks.hold.amount") }}</strong>
+                <span>{{ $t("product_location_restrictions.checks.hold.amount_text") }}</span>
+              </div>
+            </div>
+            <svg aria-hidden="true" class="b-product-location-checks__arrow">
+              <path d="M1 6h25M22 2l5 4-5 4" />
+              <path d="M6 1v18M2 16l4 5 4-5" />
+            </svg>
+            <div class="b-product-location-checks__box">
+              <b-product-location-icon :size="19" name="scan" />
+              <div>
+                <strong>{{ $t("product_location_restrictions.checks.hold.zip") }}</strong>
+                <span>{{ $t("product_location_restrictions.checks.hold.zip_text") }}</span>
+              </div>
+            </div>
+            <!-- The narrow layout stacks both results, so a plain arrow replaces the fork there. -->
+            <svg aria-hidden="true" class="b-product-location-checks__arrow b-product-location-checks__arrow--stacked">
+              <path d="M1 6h25M22 2l5 4-5 4" />
+              <path d="M6 1v18M2 16l4 5 4-5" />
+            </svg>
+            <svg aria-hidden="true" class="b-product-location-checks__fork" viewBox="0 0 44 176">
+              <path d="M1 88h17M18 88V50a8 8 0 0 1 8-8h14M36 38l5 4-5 4" />
+              <path d="M18 88v38a8 8 0 0 0 8 8h14M36 130l5 4-5 4" />
+            </svg>
+            <div class="b-product-location-checks__outcomes">
+              <div class="b-product-location-checks__outcome">
+                <b-product-location-icon class="b-product-location-checks__mark--ok" name="check" />
+                <div>
+                  <strong>{{ $t("product_location_restrictions.checks.hold.ok") }}</strong>
+                  <span>{{ $t(`product_location_restrictions.checks.${kind}.ok_text`) }}</span>
+                </div>
+              </div>
+              <div class="b-product-location-checks__outcome">
+                <b-product-location-icon class="b-product-location-checks__mark--bad" name="block" />
+                <div>
+                  <strong>{{ $t("product_location_restrictions.checks.hold.bad") }}</strong>
+                  <span>{{ $t("product_location_restrictions.checks.hold.bad_text") }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ━━━ What is not checked, or the way to add the card check ━━━ -->
+        <div v-else-if="note" class="b-product-location-checks__more b-product-location-checks__note">
+          <div>
+            <b-product-location-icon :name="note.icon" />
+            <p>
+              <strong>{{ note.title }}</strong>
+              <span>{{ note.text }}</span>
+            </p>
+          </div>
+          <v-btn
+            v-if="card === 'off'"
+            :to="{ name: 'BPageShopFinanceGateways' }"
+            class="sd-modern-button sd-modern-button--form"
+            variant="outlined"
+            >{{ $t("product_location_restrictions.checks.connect.button") }}</v-btn
+          >
+        </div>
+      </div>
+
+      <!-- ━━━ The shop's own payment methods ━━━ -->
+      <div v-if="digital && methods?.length" class="b-product-location-checks__methods">
+        <div class="b-product-location-checks__methods-head">
+          <p id="b-product-location-checks-methods" class="sd-modern-eyebrow">
+            {{ $t("product_location_restrictions.checks.methods.title") }}
+          </p>
+          <v-btn
+            :to="{ name: 'BPageShopFinanceGateways' }"
+            class="sd-modern-button sd-modern-button--small sd-modern-button--inline b-product-location-checks__manage"
+            color="primary"
+            variant="text"
+          >
+            {{ $t("product_location_restrictions.checks.methods.manage") }}
+            <template #append><b-product-location-icon :size="15" name="arrow" /></template>
+          </v-btn>
+        </div>
+        <ul aria-labelledby="b-product-location-checks-methods">
+          <li v-for="method in all_methods ? methods : methods.slice(0, 4)" :key="method.name">
+            <v-avatar rounded="lg" size="28">
+              <v-img v-if="method.icon" :src="getShopImagePath(method.icon)" alt="" />
+              <span v-else aria-hidden="true">{{ method.name.charAt(0) }}</span>
+            </v-avatar>
+            <strong><bdi>{{ method.name }}</bdi></strong>
+            <span class="sd-modern-status sd-modern-status--plain">
+              <i
+                :class="{ 'sd-modern-status__dot--success': method.stripe }"
                 aria-hidden="true"
                 class="sd-modern-status__dot"
               />
-              {{ $t(`product_location_restrictions.checks.tags.${step.tag}`) }}
+              {{ $t(`product_location_restrictions.checks.methods.${method.stripe ? "zip" : "billing"}`) }}
             </span>
-          </div>
-        </li>
-      </ol>
-
-      <!-- ━━━ What Stripe does while the money is only held ━━━ -->
-      <div v-if="card === 'on'" class="b-product-location-checks__more">
-        <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.checks.hold.title") }}</p>
-        <div class="b-product-location-checks__hold">
-          <div class="b-product-location-checks__box">
-            <b-product-location-icon :size="19" name="hold" />
-            <div>
-              <strong>{{ $t("product_location_restrictions.checks.hold.amount") }}</strong>
-              <span>{{ $t("product_location_restrictions.checks.hold.amount_text") }}</span>
-            </div>
-          </div>
-          <svg aria-hidden="true" class="b-product-location-checks__arrow">
-            <path d="M1 6h25M22 2l5 4-5 4" />
-            <path d="M6 1v18M2 16l4 5 4-5" />
-          </svg>
-          <div class="b-product-location-checks__box">
-            <b-product-location-icon :size="19" name="scan" />
-            <div>
-              <strong>{{ $t("product_location_restrictions.checks.hold.zip") }}</strong>
-              <span>{{ $t("product_location_restrictions.checks.hold.zip_text") }}</span>
-            </div>
-          </div>
-          <!-- The narrow layout stacks both results, so a plain arrow replaces the fork there. -->
-          <svg aria-hidden="true" class="b-product-location-checks__arrow b-product-location-checks__arrow--stacked">
-            <path d="M1 6h25M22 2l5 4-5 4" />
-            <path d="M6 1v18M2 16l4 5 4-5" />
-          </svg>
-          <svg aria-hidden="true" class="b-product-location-checks__fork" viewBox="0 0 44 176">
-            <path d="M1 88h17M18 88V50a8 8 0 0 1 8-8h14M36 38l5 4-5 4" />
-            <path d="M18 88v38a8 8 0 0 0 8 8h14M36 130l5 4-5 4" />
-          </svg>
-          <div class="b-product-location-checks__outcomes">
-            <div class="b-product-location-checks__outcome">
-              <b-product-location-icon class="b-product-location-checks__mark--ok" name="check" />
-              <div>
-                <strong>{{ $t("product_location_restrictions.checks.hold.ok") }}</strong>
-                <span>{{ $t(`product_location_restrictions.checks.${kind}.ok_text`) }}</span>
-              </div>
-            </div>
-            <div class="b-product-location-checks__outcome">
-              <b-product-location-icon class="b-product-location-checks__mark--bad" name="block" />
-              <div>
-                <strong>{{ $t("product_location_restrictions.checks.hold.bad") }}</strong>
-                <span>{{ $t("product_location_restrictions.checks.hold.bad_text") }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ━━━ What is not checked, or the way to add the card check ━━━ -->
-      <div v-else-if="note" class="b-product-location-checks__more b-product-location-checks__note">
-        <div>
-          <b-product-location-icon :name="note.icon" />
-          <p>
-            <strong>{{ note.title }}</strong>
-            <span>{{ note.text }}</span>
-          </p>
-        </div>
-        <v-btn
-          v-if="card === 'off'"
-          :to="{ name: 'BPageShopFinanceGateways' }"
-          class="sd-modern-button sd-modern-button--form"
-          variant="outlined"
-          >{{ $t("product_location_restrictions.checks.connect.button") }}</v-btn
+          </li>
+        </ul>
+        <!-- One hidden row would not be worth a click. -->
+        <button
+          v-if="methods.length > 5"
+          :aria-expanded="all_methods"
+          class="b-product-location-checks__toggle"
+          type="button"
+          @click="all_methods = !all_methods"
         >
+          <b-product-location-icon :size="17" name="down" />
+          {{ $t(`global.actions.${all_methods ? "collapse" : "show_all"}`) }}
+          <span v-if="!all_methods">· {{ $n(methods.length) }}</span>
+        </button>
       </div>
-    </div>
 
-    <!-- ━━━ The shop's own payment methods ━━━ -->
-    <div v-if="digital && methods?.length" class="b-product-location-checks__methods">
-      <div class="b-product-location-checks__methods-head">
-        <p id="b-product-location-checks-methods" class="sd-modern-eyebrow">
-          {{ $t("product_location_restrictions.checks.methods.title") }}
-        </p>
-        <v-btn
-          :to="{ name: 'BPageShopFinanceGateways' }"
-          class="sd-modern-button sd-modern-button--small sd-modern-button--inline b-product-location-checks__manage"
-          color="primary"
-          variant="text"
-        >
-          {{ $t("product_location_restrictions.checks.methods.manage") }}
-          <template #append><b-product-location-icon :size="15" name="arrow" /></template>
-        </v-btn>
-      </div>
-      <ul aria-labelledby="b-product-location-checks-methods">
-        <li v-for="method in all_methods ? methods : methods.slice(0, 4)" :key="method.name">
-          <v-avatar rounded="lg" size="28">
-            <v-img v-if="method.icon" :src="getShopImagePath(method.icon)" alt="" />
-            <span v-else aria-hidden="true">{{ method.name.charAt(0) }}</span>
-          </v-avatar>
-          <strong><bdi>{{ method.name }}</bdi></strong>
-          <span class="sd-modern-status sd-modern-status--plain">
-            <i
-              :class="{ 'sd-modern-status__dot--success': method.stripe }"
-              aria-hidden="true"
-              class="sd-modern-status__dot"
-            />
-            {{ $t(`product_location_restrictions.checks.methods.${method.stripe ? "zip" : "billing"}`) }}
-          </span>
-        </li>
-      </ul>
-      <!-- One hidden row would not be worth a click. -->
-      <button
-        v-if="methods.length > 5"
-        :aria-expanded="all_methods"
-        class="b-product-location-checks__toggle"
-        type="button"
-        @click="all_methods = !all_methods"
-      >
-        <b-product-location-icon :size="17" name="down" />
-        {{ $t(`global.actions.${all_methods ? "collapse" : "show_all"}`) }}
-        <span v-if="!all_methods">· {{ $n(methods.length) }}</span>
-      </button>
-    </div>
-
-    <details v-if="card === 'on' || card === 'maybe'" class="b-product-location-checks__details">
-      <summary class="b-product-location-checks__toggle">
-        <b-product-location-icon :size="17" name="down" />
-        {{ $t("product_location_restrictions.checks.details.title") }}
-      </summary>
-      <dl>
-        <template v-for="row in details" :key="row">
-          <dt>{{ $t(`product_location_restrictions.checks.details.${row}`) }}</dt>
-          <dd>{{ $t(`product_location_restrictions.checks.details.${row}_text`) }}</dd>
-        </template>
-      </dl>
-    </details>
-  </section>
+      <details v-if="card === 'on' || card === 'maybe'" class="b-product-location-checks__details">
+        <summary class="b-product-location-checks__toggle">
+          <b-product-location-icon :size="17" name="down" />
+          {{ $t("product_location_restrictions.checks.details.title") }}
+        </summary>
+        <dl>
+          <template v-for="row in details" :key="row">
+            <dt>{{ $t(`product_location_restrictions.checks.details.${row}`) }}</dt>
+            <dd>{{ $t(`product_location_restrictions.checks.details.${row}_text`) }}</dd>
+          </template>
+        </dl>
+      </details>
+    </template>
+  </details>
 </template>
 
 <script lang="ts">
@@ -217,7 +216,7 @@ export default {
     gateways: { type: Array as PropType<ShopGateway[] | null>, default: null },
   },
   data: () => ({
-    seen: false,
+    open: false,
     all_methods: false,
     details: ["us", "bank", "abroad", "usd", "refused"],
   }),
@@ -285,15 +284,12 @@ export default {
     },
   },
   methods: {
-    // The connectors draw once, when the section first comes into view.
-    onSeen(visible) {
-      if (visible) this.seen = true;
-    },
-    /** Bring the section into view and move the reading position to it. */
-    show() {
+    onToggle({ target }) {
+      this.open = target.open;
+      if (!this.open) return;
+      // The guide opens at the end of the page, usually below the fold.
       const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      this.$el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
-      this.$refs.title.focus({ preventScroll: true });
+      this.$nextTick(() => this.$el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" }));
     },
   },
 };
@@ -306,18 +302,12 @@ export default {
   --checks-idle: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 36%, rgb(var(--v-theme-surface)));
   --checks-line: rgba(var(--v-theme-on-surface), 0.16);
   container: location-checks / inline-size;
-  margin-block-start: 32px;
-  scroll-margin-block-start: 96px;
+  margin-block-start: 8px;
+  padding-inline: 24px; // Starts on the text column of the card above.
+  scroll-margin-block: 96px 24px;
 
-  h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 22px;
-
-    &:focus {
-      outline: none;
-    }
+  @media (max-width: 599px) {
+    padding-inline: 19px;
   }
 
   strong {
@@ -357,7 +347,6 @@ export default {
     padding: 20px;
     border: 1px solid var(--sd-modern-border);
     border-radius: 14px;
-    background: var(--sd-modern-inset);
   }
 
   // ━━━ Steps ━━━
@@ -412,7 +401,7 @@ export default {
     align-items: center;
     margin-inline: 8px;
     transform-origin: left;
-    animation: location-check-across 0.6s ease-out both paused;
+    animation: location-check-across 0.6s ease-out both;
 
     &::before {
       content: "";
@@ -434,10 +423,6 @@ export default {
         border-block-start-style: dashed;
       }
     }
-  }
-
-  &--seen &__link {
-    animation-play-state: running;
   }
 
   &__step {
@@ -686,8 +671,22 @@ export default {
   }
 
   &__toggle[aria-expanded="true"] > svg,
-  &__details[open] &__toggle > svg {
+  &__details[open] &__toggle > svg,
+  &[open] > &__toggle > svg:last-child {
     rotate: 180deg;
+  }
+
+  // The link that opens this guide.
+  &__toggle--help {
+    gap: 8px;
+    color: var(--checks-accent);
+    font-weight: 500;
+
+    &:hover {
+      color: var(--checks-accent);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
 
   // ━━━ What the card check covers ━━━
@@ -742,6 +741,7 @@ export default {
   --checks-accent-soft: color-mix(in srgb, rgb(var(--v-theme-primary)) 26%, rgb(var(--v-theme-on-surface)));
 }
 
+.smart-invert .s--card-window-content .b-product-location-checks__toggle--help,
 .smart-invert .s--card-window-content .b-product-location-checks__tile--card,
 .smart-invert .s--card-window-content .b-product-location-checks__link:not(.b-product-location-checks__link--idle),
 .smart-invert .s--card-window-content .b-product-location-checks__box > svg,
