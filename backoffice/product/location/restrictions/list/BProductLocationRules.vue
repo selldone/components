@@ -359,6 +359,7 @@ type LocationRule = {
   kind: string;
   value?: string;
   end?: string;
+  message?: string | null;
 };
 
 const ruleLimit = 500;
@@ -390,7 +391,7 @@ export default {
     showExamples: false,
     editingIndex: -1,
     attempted: false,
-    draft: { effect: "include", country: "", kind: "country", value: "", end: "" },
+    draft: { effect: "include", country: "", kind: "country", value: "", end: "", message: "" },
     examples: [
       { kind: "state", lines: [{ effect: "include", text: "US" }, { effect: "exclude", text: "US · WA" }] },
       {
@@ -510,7 +511,7 @@ export default {
       this.ruleTrigger = trigger;
       this.editingIndex = index;
       this.attempted = false;
-      this.draft = { effect: "include", country: "", kind: "country", value: "", end: "", ...rule };
+      this.draft = { effect: "include", country: "", kind: "country", value: "", end: "", message: "", ...rule };
       this.dialog = true;
     },
     removeRule(index) {
@@ -535,8 +536,8 @@ export default {
     applyRule() {
       this.attempted = true;
       if (this.disabled || this.validationError) return;
-      const { effect, country, kind, value, end } = this.draft;
-      const rule: LocationRule = { effect, country, kind };
+      const { effect, country, kind, value, end, message } = this.draft;
+      const rule: LocationRule = { effect, country, kind, ...(message && { message }) };
       if (kind !== "country") rule.value = value.trim();
       if (kind === "range") rule.end = end.trim();
 
