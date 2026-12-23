@@ -350,6 +350,7 @@
 <script lang="ts">
 import { h, type PropType } from "vue";
 import SCountrySelect from "../../../../../ui/country/select/SCountrySelect.vue";
+import { CountriesResourceHelper } from "../../../../../utils/country/CountriesResourceHelper.ts";
 import BProductLocationIcon from "./BProductLocationIcon.vue";
 
 type LocationRule = {
@@ -402,6 +403,10 @@ export default {
       { kind: "prefix", lines: [{ effect: "include", text: "US · 08*" }] },
     ],
   }),
+  created() {
+    // Saved rules keep only the state code; the country list holds the names.
+    if (!this.$store.getters.getCountries?.length) CountriesResourceHelper.FetchCountries(this);
+  },
   computed: {
     dialogTitle() {
       return this.$t(`product_location_restrictions.rules.${this.editingIndex < 0 ? "add" : "edit"}`);
