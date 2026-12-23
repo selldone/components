@@ -80,6 +80,11 @@
           <div class="b-product-location-rules__place">
             <strong>{{ getCountryName(rule.country) }}</strong>
             <span>{{ areaText(rule) }}</span>
+            <p v-if="rule.message" class="b-product-location-rules__message">
+              <b-product-location-icon :size="15" name="chat" />
+              <span class="d-sr-only">{{ $t("product_location_restrictions.rules.message.seen") }}</span>
+              <bdi>{{ rule.message }}</bdi>
+            </p>
           </div>
           <v-btn
             :aria-label="$t('product_location_restrictions.rules.edit')"
@@ -157,7 +162,15 @@
     </details>
 
     <!-- ██████████████████████ Dialog > Add / edit rule ██████████████████████ -->
-    <v-dialog v-model="dialog" :aria-label="dialogTitle" max-width="620" scrollable @after-leave="returnFocus">
+    <v-dialog
+      v-model="dialog"
+      :aria-label="dialogTitle"
+      content-class="b-product-location-rule-overlay"
+      max-width="620"
+      scrollable
+      @after-enter="showArea"
+      @after-leave="returnFocus"
+    >
       <v-card
         tag="form"
         class="b-product-location-rule-dialog sd-modern-widget text-start"
@@ -232,7 +245,7 @@
                   @update:model-value="changeCountry"
                 />
 
-                <div>
+                <div ref="area">
                   <p id="b-product-location-rule-area" class="sd-modern-label">
                     {{ $t("product_location_restrictions.rules.kind") }}
                   </p>
@@ -298,6 +311,42 @@
                 </p>
               </div>
             </li>
+
+            <li class="sd-modern-step">
+              <span class="sd-modern-step__number" aria-hidden="true">3</span>
+              <h3 class="sd-modern-step__title">
+                {{ $t("product_location_restrictions.rules.message.title") }}
+                <span>· {{ $t("global.commons.optional") }}</span>
+              </h3>
+              <div class="sd-modern-step__body">
+                <v-textarea
+                  :model-value="draft.message"
+                  :label="$t('product_location_restrictions.rules.message.label')"
+                  :maxlength="messageLimit"
+                  :placeholder="$t('product_location_restrictions.rules.message.standard')"
+                  aria-describedby="b-product-location-rule-message-hint"
+                  auto-grow
+                  class="sd-modern-underlined-field b-product-location-rule-dialog__message"
+                  dir="auto"
+                  hide-details
+                  no-resize
+                  persistent-placeholder
+                  rows="1"
+                  variant="underlined"
+                  @update:model-value="setMessage"
+                />
+                <div class="b-product-location-rule-dialog__message-foot">
+                  <span id="b-product-location-rule-message-hint">{{
+                    $t(`product_location_restrictions.rules.message.${draft.effect}_hint`)
+                  }}</span>
+                  <bdi dir="ltr">{{ draft.message.length }} / {{ messageLimit }}</bdi>
+                </div>
+                <p v-if="attempted && !messageIsPlain" class="b-product-location-rule-dialog__error" role="alert">
+                  <v-icon size="18" aria-hidden="true">error_outline</v-icon>
+                  {{ $t("product_location_restrictions.rules.message.error") }}
+                </p>
+              </div>
+            </li>
           </ol>
 
           <!-- What the rule means for buyers, in one sentence, before it is applied. -->
@@ -316,12 +365,22 @@
                 <span v-else>{{ $t("product_location_restrictions.rules.preview_empty") }}</span>
               </div>
             </div>
-            <div class="b-product-location-rule-dialog__preview b-product-location-rule-dialog__preview--checked">
+            <div class="b-product-location-rule-dialog__preview b-product-location-rule-dialog__preview--buyer">
               <b-product-location-icon name="scan" />
               <div>
                 <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.checks.rule.title") }}</p>
                 <strong>{{ $t(`product_location_restrictions.checks.rule.${checkedAt}`) }}</strong>
                 <span>{{ $t(`product_location_restrictions.checks.rule.${checkedAt}_note`) }}</span>
+              </div>
+            </div>
+            <div class="b-product-location-rule-dialog__preview b-product-location-rule-dialog__preview--buyer">
+              <b-product-location-icon name="chat" />
+              <div>
+                <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.rules.message.seen") }}</p>
+                <strong
+                  ><bdi>{{ draft.message.trim() || $t("product_location_restrictions.rules.message.standard") }}</bdi></strong
+                >
+                <span>{{ $t(`product_location_restrictions.rules.message.${messageSeen}`) }}</span>
               </div>
             </div>
           </div>
@@ -363,6 +422,7 @@ type LocationRule = {
 };
 
 const ruleLimit = 500;
+const messageLimit = 300; // AdvancedProductLocationRule::MAX_MESSAGE_LENGTH
 // Postal codes stay left-to-right inside translated (also RTL) sentences.
 const effectIcons = { include: "check", exclude: "block" };
 // The select fields' chevron, drawn with the tab's own icon set.
@@ -384,6 +444,7 @@ export default {
   },
   data: () => ({
     ruleLimit,
+    messageLimit,
     effectIcons,
     menuIcon,
     dialog: false,
@@ -414,6 +475,15 @@ export default {
     },
     checkedAt() {
       return ["file", "virtual"].includes(this.checkKind) ? "digital" : this.checkKind;
+    },
+    /** Who meets the text, and where. */
+    messageSeen() {
+      if (!this.draft.message.trim()) return "seen_standard";
+      if (this.draft.effect === "include") return "seen_include";
+      return this.checkedAt === "digital" ? "seen_digital" : "seen_cart";
+    },
+    messageIsPlain() {
+      return !/[<>]/.test(this.draft.message);
     },
     groups() {
       return ["include", "exclude"]
@@ -511,11 +581,15 @@ export default {
       this.ruleTrigger = trigger;
       this.editingIndex = index;
       this.attempted = false;
-      this.draft = { effect: "include", country: "", kind: "country", value: "", end: "", message: "", ...rule };
+      this.draft = { effect: "include", country: "", kind: "country", value: "", end: "", ...rule, message: rule?.message || "" };
       this.dialog = true;
     },
     removeRule(index) {
       this.$emit("update:modelValue", this.modelValue.filter((_, position) => position !== index));
+    },
+    /** On a phone the areas share one scrolling row, so a saved choice may start out of view. */
+    showArea() {
+      this.$refs.area?.querySelector(".v-btn--active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     },
     returnFocus() {
       // The opener is gone when its group emptied or the list replaced the first-rule button.
@@ -528,6 +602,9 @@ export default {
       if (this.draft.kind === "state") this.draft.kind = "country";
       this.clearValues();
     },
+    setMessage(text) {
+      this.draft.message = (text || "").replace(/\p{Cc}+/gu, " "); // One line: buyers see it inside a sentence.
+    },
     clearValues() {
       this.draft.value = "";
       this.draft.end = "";
@@ -535,8 +612,9 @@ export default {
     },
     applyRule() {
       this.attempted = true;
-      if (this.disabled || this.validationError) return;
-      const { effect, country, kind, value, end, message } = this.draft;
+      if (this.disabled || this.validationError || !this.messageIsPlain) return;
+      const { effect, country, kind, value, end } = this.draft;
+      const message = this.draft.message.trim();
       const rule: LocationRule = { effect, country, kind, ...(message && { message }) };
       if (kind !== "country") rule.value = value.trim();
       if (kind === "range") rule.end = end.trim();
@@ -691,7 +769,7 @@ export default {
       align-items: center;
       gap: 10px;
       min-block-size: 65px;
-      padding: 6px 12px;
+      padding: 8px 12px;
       border-block-end: 1px solid var(--sd-modern-border, rgba(var(--v-theme-on-surface), 0.09));
     }
   }
@@ -709,10 +787,29 @@ export default {
       line-height: 20px;
     }
 
-    span {
+    > span {
       color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
       font-size: 13px;
       line-height: 19px;
+    }
+  }
+
+  // What buyers read instead of the standard text.
+  &__message {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 19px;
+
+    svg {
+      margin-block-start: 2px;
+      color: var(--rules-link);
+    }
+
+    bdi {
+      min-inline-size: 0;
     }
   }
 
@@ -813,6 +910,11 @@ export default {
 
 .smart-invert .s--card-window-content .b-product-location-rules__arrow {
   stroke: color-mix(in srgb, rgb(var(--v-theme-primary)) 60%, rgb(var(--v-theme-surface)));
+}
+
+// `dir="auto"` follows the typed text; the field itself stays on the page's side.
+.v-locale--is-rtl .b-product-location-rule-dialog__message :deep(textarea) {
+  text-align: right;
 }
 
 .v-locale--is-rtl .b-product-location-rules__caption,
@@ -955,6 +1057,12 @@ export default {
   .sd-modern-step__title {
     font-size: 15px;
     line-height: 26px;
+
+    > span {
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      font-weight: 400;
+    }
   }
 
   // ━━━ Step 1: two cards, each with the icon and colour of what the rule does ━━━
@@ -1097,6 +1205,42 @@ export default {
     direction: ltr;
   }
 
+  // ━━━ Step 3: the seller's own text for buyers ━━━
+  .b-product-location-rule-dialog__message {
+    :deep(.v-field.v-field--variant-underlined .v-field__field) {
+      // Vuetify sizes the growing field from these values.
+      --v-field-padding-top: 26px;
+      --v-input-padding-top: 0px;
+      --v-field-padding-bottom: 9px;
+    }
+
+    :deep(.v-field.v-field--variant-underlined textarea.v-field__input.v-field__input) {
+      padding-block: 26px 9px;
+      line-height: 21px;
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+
+  .b-product-location-rule-dialog__message-foot {
+    display: flex;
+    gap: 16px;
+    margin-block-start: 8px;
+    color: var(--sd-modern-muted);
+    font-size: 13px;
+    line-height: 20px;
+
+    span {
+      flex: 1;
+      min-width: 0;
+      text-wrap: pretty;
+    }
+
+    bdi {
+      flex: none;
+    }
+  }
+
   .b-product-location-rule-dialog__error {
     display: flex;
     align-items: flex-start;
@@ -1153,7 +1297,7 @@ export default {
     }
   }
 
-  .b-product-location-rule-dialog__preview--checked {
+  .b-product-location-rule-dialog__preview--buyer {
     border-block-start: 1px solid var(--sd-modern-border);
 
     > svg {
@@ -1203,8 +1347,24 @@ export default {
       padding: 18px 16px 16px;
     }
 
-    .b-product-location-rule-dialog__effects {
+    // The steps keep their number column on a phone.
+    .sd-modern-step__body {
+      grid-column: 2;
+    }
+
+    .b-product-location-rule-dialog__effects,
+    .b-product-location-rule-dialog__fields {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sd-modern-segmented.v-btn-toggle {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+
+      > .v-btn {
+        flex: 1 0 auto;
+        padding-inline: 10px;
+      }
     }
 
     .b-product-location-rule-dialog__actions {
@@ -1214,6 +1374,15 @@ export default {
         flex: 1 1 auto;
       }
     }
+  }
+}
+
+@media (max-width: 599px) {
+  :global(.v-dialog > .b-product-location-rule-overlay.v-overlay__content) {
+    width: calc(100% - 28px);
+    max-width: calc(100% - 28px);
+    max-height: calc(100% - 28px);
+    margin: 14px;
   }
 }
 </style>

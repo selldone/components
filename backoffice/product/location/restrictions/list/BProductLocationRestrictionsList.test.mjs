@@ -228,6 +228,49 @@ test("rule fields preserve their canonical values and never apply an invalid ran
   ]);
 });
 
+test("a rule keeps the seller's message as one plain line, and an empty one is not sent", () => {
+  const state = ruleEditor();
+  state.modelValue = [{ effect: "exclude", country: "US", kind: "state", value: "WA", message: "Not sold here." }];
+
+  state.editRule(0);
+  assert.equal(state.draft.message, "Not sold here.");
+  state.setMessage("  State law\r\ndoesn’t allow it.  ");
+  state.applyRule();
+  assert.equal(state.modelValue[0].message, "State law doesn’t allow it.");
+
+  state.editRule(0);
+  state.setMessage("<b>No</b>");
+  state.applyRule();
+  assert.equal(state.messageIsPlain, false);
+  assert.equal(state.dialog, true); // The server refuses markup, so the dialog says it first.
+  assert.equal(state.modelValue[0].message, "State law doesn’t allow it.");
+
+  state.setMessage(null);
+  state.applyRule();
+  assert.deepEqual(state.modelValue, [{ effect: "exclude", country: "US", kind: "state", value: "WA" }]);
+
+  // A profile saved through the API may carry an explicit null.
+  state.modelValue[0].message = null;
+  state.editRule(0);
+  assert.equal(state.draft.message, "");
+});
+
+test("the dialog says who meets the message", () => {
+  const state = ruleEditor();
+  state.editRule();
+  state.draft.effect = "exclude";
+  assert.equal(state.messageSeen, "seen_standard");
+  state.setMessage("Not sold here.");
+  state.checkKind = "file";
+  assert.equal(state.messageSeen, "seen_digital");
+  for (const kind of ["physical", "service"]) {
+    state.checkKind = kind; // Their checkout never checks the card.
+    assert.equal(state.messageSeen, "seen_cart");
+  }
+  state.draft.effect = "include";
+  assert.equal(state.messageSeen, "seen_include");
+});
+
 test("rules are grouped by effect without losing their saved positions", () => {
   const state = ruleEditor();
   state.modelValue = [
@@ -601,6 +644,14 @@ test("English and Persian location copy have the same keys", () => {
     assert.ok(key in en.rules, key);
   for (const kind of ["postal", "range", "prefix"])
     assert.ok(`${kind}_hint` in en.rules, kind);
+  for (const locale of ["en", "fa"]) {
+    const { message } = copy(locale).rules;
+    for (const key of ["include_hint", "exclude_hint", "seen_standard", "seen_digital", "seen_cart", "seen_include"])
+      assert.ok(message[key], `${locale} ${key}`);
+    // The dialog promises the text that the server sends when a rule has no message.
+    const php = readFileSync(new URL(`../../../../../../../Backend/lang/${locale}/product_locations.php`, import.meta.url), "utf8");
+    assert.equal(message.standard, php.match(/'unavailable' => '([^']+)'/)[1]);
+  }
 });
 
 test("the rules editor and checks templates compile and their motion respects reduced motion", () => {
