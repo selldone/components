@@ -29,13 +29,15 @@
       <!-- Same heading as the editor's other tabs (Specifications): outline icon, title, muted intro. -->
       <header v-if="modern" class="b-product-locations__header">
         <div class="b-product-locations__heading">
-          <b-product-edit-info-icon name="MapPin" />
+          <b-product-location-icon name="pin" />
           <h2>{{ $t("b_product_inventory.locations.title") }}</h2>
           <!-- Profiles and "Use store locations" live in this menu (vendors get only the latter). -->
           <u-smart-menu
             v-if="location_menu_items.length"
             :items="location_menu_items"
+            :title="$t('global.commons.more_options')"
             class="b-product-locations__menu"
+            modern
           />
         </div>
         <p class="b-product-locations__intro">
@@ -62,7 +64,7 @@
             }"
             :aria-current="option.value === location_source ? 'true' : undefined"
           >
-            <v-icon size="20" aria-hidden="true">{{ option.icon }}</v-icon>
+            <b-product-location-icon :name="option.icon" />
             <div>
               <strong>{{ $t(`product_location_restrictions.source.${option.value}`) }}</strong>
               <span>{{ $t(`product_location_restrictions.source.${option.value}_hint`) }}</span>
@@ -78,10 +80,9 @@
         </ul>
         <div class="b-product-locations__summary">
           <p>{{ $t(`product_location_restrictions.source.${location_source_text}`) }}</p>
-          <!-- An empty exact-code list does not restrict sales (the checkout treats it as no list). -->
+          <!-- The store's own countries; the product's rules are listed right below. -->
           <b-product-locations-summary
-            :locations="has_countries ? locations : null"
-            :rules="location_rules"
+            v-if="location_source === 'store'"
             :countries="shop.countries"
             :limit="8"
           />
@@ -90,11 +91,22 @@
             :to="{ name: 'BPageShopSettingLocations' }"
             variant="text"
             color="primary"
-            class="sd-modern-button sd-modern-button--small sd-modern-button--inline"
-            append-icon="arrow_forward"
-            >{{ $t("product_flow.location.shop_locations") }}</v-btn
+            class="sd-modern-button sd-modern-button--small sd-modern-button--inline b-product-locations__link"
           >
+            {{ $t("product_flow.location.shop_locations") }}
+            <template #append><b-product-location-icon name="arrow" :size="15" /></template>
+          </v-btn>
         </div>
+        <v-btn
+          v-if="location_source === 'product'"
+          variant="text"
+          color="primary"
+          class="sd-modern-button sd-modern-button--small sd-modern-button--inline b-product-locations__link"
+          @click="$refs.checks.show()"
+        >
+          {{ $t("product_location_restrictions.checks.see") }}
+          <template #append><b-product-location-icon name="down" :size="15" /></template>
+        </v-btn>
       </section>
       <div class="b-product-locations__details">
         <u-widget-header
@@ -120,6 +132,7 @@
           :model-value="location_rules"
           :countries="shop.countries"
           :exact-codes="has_countries"
+          :check-kind="check_kind"
           :disabled="busy_save || busy_save_profile"
           @update:model-value="updateLocationRules"
         >
@@ -128,9 +141,9 @@
             <v-btn
               :disabled="busy_save || busy_save_profile"
               class="sd-modern-button sd-modern-button--form"
-              prepend-icon="sim_card_download"
-              variant="text"
+              variant="outlined"
               @click="dialog_load_profile = true"
+              ><template #prepend><b-product-location-icon :size="17" name="download" /></template
               >{{ $t("product_location_restrictions.import.title") }}</v-btn
             >
           </template>
@@ -151,9 +164,10 @@
                   v-bind="props"
                   :aria-label="$t('b_product_inventory.locations.lists.how')"
                   class="sd-modern-icon-button sd-modern-info-button"
-                  icon="info_outline"
+                  icon
                   variant="text"
-                />
+                  ><b-product-location-icon :size="17" name="info"
+                /></v-btn>
               </template>
               {{ $t("b_product_inventory.locations.lists.help") }}
             </v-tooltip>
@@ -161,9 +175,9 @@
               v-if="locations"
               :disabled="busy_save || busy_save_profile"
               class="sd-modern-button sd-modern-button--small b-product-locations__lists-remove"
-              prepend-icon="delete_outline"
               variant="text"
               @click="setPostalLists(false)"
+              ><template #prepend><b-product-location-icon :size="16" name="trash" /></template
               >{{ $t("b_product_inventory.locations.lists.remove") }}</v-btn
             >
           </div>
@@ -171,7 +185,7 @@
             {{ $t("b_product_inventory.locations.lists.subtitle") }}
           </p>
           <div v-if="!locations" class="b-product-locations__lists-empty">
-            <v-icon size="22" aria-hidden="true">pin_drop</v-icon>
+            <b-product-location-icon :size="22" name="list" />
             <div>
               <strong>{{ $t("b_product_inventory.locations.lists.empty_title") }}</strong>
               <p>{{ $t("b_product_inventory.locations.lists.empty_text") }}</p>
@@ -179,10 +193,9 @@
             <v-btn
               :disabled="busy_save || busy_save_profile"
               class="sd-modern-button sd-modern-button--form"
-              color="primary"
-              prepend-icon="add"
-              variant="text"
+              variant="outlined"
               @click="setPostalLists(true)"
+              ><template #prepend><b-product-location-icon :size="17" name="add" /></template
               >{{ $t("b_product_inventory.locations.lists.add") }}</v-btn
             >
           </div>
@@ -451,6 +464,14 @@
             </template>
           </div>
         </v-expand-transition>
+
+        <!-- Below Save, so the rules and their Save button stay together. -->
+        <b-product-location-checks
+          v-if="modern && location_source === 'product'"
+          ref="checks"
+          :kind="check_kind"
+          :gateways="visible_gateways"
+        />
       </div>
     </div>
     <!-- ██████████████████████ Dialog > Add country ██████████████████████ -->
@@ -713,7 +734,8 @@ import BProductLocationRestrictionsInput from "../../../../product/location/rest
 import BProductFlowErrorsLocation from "../../../../product/flow/errors/location/BProductFlowErrorsLocation.vue";
 import BProductLocationsSummary from "../../summary/BProductLocationsSummary.vue";
 import BProductLocationRules from "./BProductLocationRules.vue";
-import BProductEditInfoIcon from "../../../edit/info/BProductEditInfoIcon.vue";
+import BProductLocationChecks from "./BProductLocationChecks.vue";
+import BProductLocationIcon from "./BProductLocationIcon.vue";
 import { getCodes } from "@selldone/core-js/models/general/country/country-helper.ts";
 
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
@@ -722,9 +744,10 @@ export default {
   name: "BProductLocationRestrictionsList",
   mixins: [],
   components: {
-    BProductEditInfoIcon,
     BProductLocationsSummary,
     BProductLocationRules,
+    BProductLocationChecks,
+    BProductLocationIcon,
     BProductFlowErrorsLocation,
     BProductLocationRestrictionsInput,
     USmartMenu,
@@ -816,9 +839,18 @@ export default {
     },
     source_options() {
       return [
-        { value: "store", icon: "storefront" },
-        { value: "product", icon: "rule" },
+        { value: "store", icon: "store" },
+        { value: "product", icon: "tune" },
       ];
+    },
+    // Which address the checkout compares with the rules; services and subscriptions only have the buyer's own answer.
+    check_kind() {
+      return { FILE: "file", VIRTUAL: "virtual", PHYSICAL: "physical" }[this.product.type] || "service";
+    },
+    // Vendors and staff without finance access don't see the shop's payment methods.
+    visible_gateways() {
+      if (this.IS_VENDOR_PANEL || !this.readShopAccess("ACCOUNTING")) return null;
+      return this.shop.shop_gateways || null;
     },
     // Countries the store sells to that the rule does not list yet.
     addable_countries() {
@@ -1024,6 +1056,8 @@ export default {
 
 <style scoped lang="scss">
 .b-product-locations--modern {
+  --locations-line: rgba(var(--v-theme-on-surface), 0.16);
+  --locations-link: rgb(var(--v-theme-primary));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1031,7 +1065,7 @@ export default {
   .b-product-locations__widget {
     min-width: 0;
     padding: 23px;
-    border-radius: 16px;
+    border-radius: 18px;
     flex: 1;
     display: flex;
     flex-direction: column;
@@ -1050,13 +1084,20 @@ export default {
     font-size: 16px;
     font-weight: 500;
     line-height: 24px;
-    letter-spacing: -0.15px;
   }
   .b-product-locations__menu {
     margin-inline-start: auto;
   }
+  // Quiet icon actions: the icon alone, on its own hover surface.
+  .b-product-locations__menu :deep(.sd-modern-icon-button.v-btn),
+  .sd-modern-icon-button.v-btn {
+    --sd-modern-icon-button-size: 32px;
+    border: 0;
+    color: var(--sd-modern-muted);
+    background: transparent;
+  }
   .b-product-locations__intro {
-    margin: 9px 0 0;
+    margin: 6px 0 0;
     color: var(--sd-modern-muted);
     font-size: 12px;
     line-height: 19px;
@@ -1068,6 +1109,9 @@ export default {
   .b-product-locations__source > .sd-modern-eyebrow {
     margin-block-end: 8px;
     font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
+    letter-spacing: 0.65px;
   }
   .b-product-locations__sources {
     display: grid;
@@ -1083,15 +1127,13 @@ export default {
   .b-product-locations__source-option {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
     padding: 12px 14px;
     border-radius: 10px;
-    color: var(--sd-modern-muted);
   }
-  .b-product-locations__source-option > .v-icon {
-    flex: 0 0 auto;
-    margin-block-start: 1px;
+  .b-product-locations__source-option > svg {
+    color: var(--sd-modern-muted);
   }
   .b-product-locations__source-option > div {
     flex: 1;
@@ -1105,38 +1147,57 @@ export default {
   }
   .b-product-locations__source-option > div > span {
     display: block;
+    color: var(--sd-modern-muted);
     font-size: 12px;
     line-height: 18px;
   }
   .b-product-locations__source-option > .sd-modern-status {
     flex: 0 0 auto;
-    margin-block-start: 1px;
-    color: rgb(var(--v-theme-on-surface));
+    gap: 6px;
     font-size: 12px;
     line-height: 18px;
     white-space: nowrap;
   }
   .b-product-locations__source-option--current {
-    color: rgb(var(--v-theme-on-surface));
     background: rgb(var(--v-theme-surface));
     box-shadow: var(--sd-modern-selected-shadow);
   }
+  .b-product-locations__source-option--current > svg {
+    color: rgb(var(--v-theme-on-surface));
+  }
+  // The label starts on the text edge; only its hover surface reaches past it.
+  .b-product-locations__link.sd-modern-button {
+    gap: 0;
+    margin-inline-start: -10px;
+    color: var(--locations-link) !important; // Over the legacy .text-primary blue.
+    font-size: 13px;
+
+    :deep(.v-btn__append) {
+      margin-inline: 6px 0;
+    }
+
+    @media (min-width: 600px) and (pointer: fine) {
+      min-height: 32px;
+      height: 32px;
+    }
+  }
+
   .b-product-locations__summary {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 16px;
-    margin-block-start: 12px;
-    padding-inline: 4px;
+    margin-block-start: 10px;
     font-size: 13px;
     line-height: 20px;
   }
   .b-product-locations__summary > p {
     flex: 1 1 100%;
     margin: 0;
+    color: var(--sd-modern-muted);
   }
   .b-product-locations__details {
-    margin-block-start: 24px;
+    margin-block-start: 22px;
     min-width: 0;
   }
   .b-product-locations__details :deep(.v-list-subheader__text) {
@@ -1232,12 +1293,24 @@ export default {
     gap: 14px;
     margin-block-start: 14px;
     padding: 16px;
-    border: 1px dashed var(--sd-modern-border);
+    border: 1px dashed var(--locations-line);
     border-radius: 12px;
   }
-  .b-product-locations__lists-empty > .v-icon {
-    flex: 0 0 auto;
+  .b-product-locations__lists-empty > svg {
     color: var(--sd-modern-muted);
+  }
+  // Secondary actions: an outlined button with the ink of its label.
+  .sd-modern-button--form.v-btn--variant-outlined {
+    gap: 0;
+    min-height: 40px;
+    padding-block: 0;
+    border-color: var(--locations-line);
+    border-radius: 10px;
+    background: rgb(var(--v-theme-surface));
+
+    :deep(.v-btn__prepend) {
+      margin-inline: 0 7px;
+    }
   }
   .b-product-locations__lists-empty > div {
     flex: 1;
@@ -1270,9 +1343,19 @@ export default {
     border-block-start: 1px solid var(--sd-modern-border);
     font-size: 13px;
   }
+  @media (max-width: 599px), (pointer: coarse) {
+    .b-product-locations__menu :deep(.sd-modern-icon-button.v-btn),
+    .sd-modern-icon-button.v-btn {
+      --sd-modern-icon-button-size: 44px;
+    }
+    .sd-modern-button--form.v-btn--variant-outlined {
+      min-height: 44px;
+    }
+  }
   @media (max-width: 639px) {
     .b-product-locations__widget {
       padding: 18px;
+      border-radius: 16px;
     }
     .b-product-locations__sources {
       grid-template-columns: minmax(0, 1fr);
@@ -1313,6 +1396,15 @@ export default {
       grid-column: 1 / -1;
     }
   }
+}
+// The Vendor app uses a real dark theme, where links need a lighter blue.
+.v-theme--dark .b-product-locations--modern {
+  --locations-link: color-mix(in srgb, rgb(var(--v-theme-primary)) 60%, rgb(var(--v-theme-on-surface)));
+}
+// The app marks RTL only on .v-application, so :dir(rtl) never matches here.
+.v-locale--is-rtl .b-product-locations__source > .sd-modern-eyebrow {
+  letter-spacing: normal;
+  text-transform: none;
 }
 .b-product-locations-sheet {
   border-start-start-radius: 16px;

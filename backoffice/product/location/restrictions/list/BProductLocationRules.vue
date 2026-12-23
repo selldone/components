@@ -13,9 +13,11 @@
             v-bind="props"
             :aria-label="$t('product_location_restrictions.rules.how')"
             class="sd-modern-icon-button sd-modern-info-button"
-            icon="info_outline"
+            icon
             variant="text"
-          />
+          >
+            <b-product-location-icon :size="17" name="info" />
+          </v-btn>
         </template>
         {{ $t("product_location_restrictions.rules.priority") }}
       </v-tooltip>
@@ -24,10 +26,10 @@
         :disabled="disabled || modelValue.length >= ruleLimit"
         class="sd-modern-button sd-modern-button--small b-product-location-rules__add"
         color="primary"
-        prepend-icon="add"
         variant="text"
         @click="editRule(-1, $event.currentTarget)"
       >
+        <template #prepend><b-product-location-icon :size="16" name="add" /></template>
         {{ $t("product_location_restrictions.rules.add") }}
       </v-btn>
     </div>
@@ -37,7 +39,7 @@
 
     <!-- No rules: one clear way in. -->
     <div v-if="!modelValue.length" class="b-product-location-rules__empty">
-      <v-icon size="22" aria-hidden="true">add_location_alt</v-icon>
+      <b-product-location-icon :size="22" name="pin" />
       <div>
         <strong>{{ $t("product_location_restrictions.rules.empty_title") }}</strong>
         <p>{{ $t("product_location_restrictions.rules.empty_text") }}</p>
@@ -48,10 +50,10 @@
           :disabled="disabled"
           class="sd-modern-button sd-modern-button--form sd-modern-button--primary"
           color="primary"
-          prepend-icon="add"
           variant="flat"
           @click="editRule(-1, $event.currentTarget)"
         >
+          <template #prepend><b-product-location-icon :size="17" name="add" /></template>
           {{ $t("product_location_restrictions.rules.add") }}
         </v-btn>
       </div>
@@ -64,12 +66,11 @@
       class="b-product-location-rules__group"
     >
       <p class="sd-modern-eyebrow b-product-location-rules__caption">
-        <v-icon
+        <b-product-location-icon
           :class="`b-product-location-rules__mark--${group.effect}`"
-          size="16"
-          aria-hidden="true"
-          >{{ group.effect === "include" ? "task_alt" : "block" }}</v-icon
-        >
+          :name="effectIcons[group.effect]"
+          :size="16"
+        />
         {{ $t(`product_location_restrictions.rules.group_${group.effect}`) }}
         <span>· {{ group.items.length }}</span>
       </p>
@@ -89,7 +90,7 @@
             variant="text"
             @click="editRule(index, $event.currentTarget)"
           >
-            <v-icon size="18" aria-hidden="true">edit</v-icon>
+            <b-product-location-icon :size="17" name="edit" />
             <v-tooltip
               activator="parent"
               location="top"
@@ -107,7 +108,7 @@
             variant="text"
             @click="removeRule(index)"
           >
-            <v-icon size="18" aria-hidden="true">close</v-icon>
+            <b-product-location-icon :size="17" name="close" />
             <v-tooltip
               activator="parent"
               location="top"
@@ -126,7 +127,7 @@
 
     <details class="b-product-location-rules__examples" @toggle="showExamples = $event.target.open">
       <summary>
-        <v-icon class="b-product-location-rules__chevron" size="18" aria-hidden="true">expand_more</v-icon>
+        <b-product-location-icon :size="17" class="b-product-location-rules__chevron" name="down" />
         {{ $t("product_location_restrictions.rules.examples") }}
       </summary>
       <ul class="d-sr-only">
@@ -164,9 +165,7 @@
         @submit.prevent="applyRule"
       >
         <header class="b-product-location-rule-dialog__header">
-          <v-icon size="22" aria-hidden="true">{{
-            editingIndex < 0 ? "add_location_alt" : "edit_location_alt"
-          }}</v-icon>
+          <b-product-location-icon :size="22" name="pin" />
           <div>
             <h2>{{ dialogTitle }}</h2>
             <p>{{ $t("product_location_restrictions.rules.dialog_subtitle") }}</p>
@@ -179,7 +178,7 @@
             variant="text"
             @click="dialog = false"
           >
-            <v-icon size="16" aria-hidden="true">close</v-icon>
+            <b-product-location-icon :size="17" name="close" />
             <v-tooltip
               activator="parent"
               location="top"
@@ -196,19 +195,25 @@
               <span class="sd-modern-step__number" aria-hidden="true">1</span>
               <h3 class="sd-modern-step__title">{{ $t("product_location_restrictions.rules.step_effect") }}</h3>
               <div class="sd-modern-step__body">
-                <u-smart-select
-                  v-model="draft.effect"
+                <div
                   :aria-label="$t('product_location_restrictions.rules.step_effect')"
-                  :items="effectOptions"
-                  accessible
-                  border
-                  class="sd-modern-smart-select sd-modern-smart-select--columns"
-                  force-show-all
-                  item-description="description"
-                  item-icon="icon"
-                  item-text="title"
-                  item-value="value"
-                />
+                  class="b-product-location-rule-dialog__effects"
+                  role="radiogroup"
+                >
+                  <label
+                    v-for="(icon, effect) in effectIcons"
+                    :key="effect"
+                    :class="{ 'b-product-location-rule-dialog__effect--selected': draft.effect === effect }"
+                    class="b-product-location-rule-dialog__effect"
+                  >
+                    <input v-model="draft.effect" :value="effect" class="d-sr-only" name="location-rule-effect" type="radio" />
+                    <b-product-location-icon :class="`b-product-location-rules__mark--${effect}`" :name="icon" />
+                    <span>
+                      <strong>{{ $t(`product_location_restrictions.rules.${effect}`) }}</strong>
+                      <span>{{ $t(`product_location_restrictions.rules.${effect}_description`) }}</span>
+                    </span>
+                  </label>
+                </div>
               </div>
             </li>
 
@@ -220,6 +225,7 @@
                   :model-value="draft.country || null"
                   :filter="countries"
                   :label="$t('global.commons.country')"
+                  :menu-icon="menuIcon"
                   class="sd-modern-underlined-field"
                   hide-details
                   item-value="alpha2"
@@ -241,7 +247,7 @@
                       {{ kind.title }}
                     </v-btn>
                   </v-btn-toggle>
-                  <p class="b-product-location-rule-dialog__hint">
+                  <p v-if="['postal', 'range', 'prefix'].includes(draft.kind)" class="b-product-location-rule-dialog__hint">
                     {{ $t(`product_location_restrictions.rules.${draft.kind}_hint`) }}
                   </p>
                 </div>
@@ -251,6 +257,8 @@
                   v-model="draft.value"
                   :items="states(draft.country)"
                   :label="$t('product_location_restrictions.rules.state')"
+                  :menu-icon="menuIcon"
+                  :menu-props="{ contentClass: 'text-start' }"
                   class="sd-modern-underlined-field"
                   hide-details
                   variant="underlined"
@@ -293,22 +301,28 @@
           </ol>
 
           <!-- What the rule means for buyers, in one sentence, before it is applied. -->
-          <div
-            class="b-product-location-rule-dialog__preview"
-            :class="preview && `b-product-location-rule-dialog__preview--${draft.effect}`"
-            role="status"
-            aria-live="polite"
-          >
-            <v-icon size="20" aria-hidden="true">{{
-              !preview ? "travel_explore" : draft.effect === "include" ? "task_alt" : "block"
-            }}</v-icon>
-            <div>
-              <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.rules.preview_title") }}</p>
-              <template v-if="preview">
-                <strong>{{ preview.text }}</strong>
-                <span>{{ preview.note }}</span>
-              </template>
-              <span v-else>{{ $t("product_location_restrictions.rules.preview_empty") }}</span>
+          <div class="b-product-location-rule-dialog__outcome">
+            <div class="b-product-location-rule-dialog__preview" role="status" aria-live="polite">
+              <b-product-location-icon
+                :class="`b-product-location-rules__mark--${draft.effect}`"
+                :name="effectIcons[draft.effect]"
+              />
+              <div>
+                <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.rules.preview_title") }}</p>
+                <template v-if="preview">
+                  <strong>{{ preview.text }}</strong>
+                  <span>{{ preview.note }}</span>
+                </template>
+                <span v-else>{{ $t("product_location_restrictions.rules.preview_empty") }}</span>
+              </div>
+            </div>
+            <div class="b-product-location-rule-dialog__preview b-product-location-rule-dialog__preview--checked">
+              <b-product-location-icon name="scan" />
+              <div>
+                <p class="sd-modern-eyebrow">{{ $t("product_location_restrictions.checks.rule.title") }}</p>
+                <strong>{{ $t(`product_location_restrictions.checks.rule.${checkedAt}`) }}</strong>
+                <span>{{ $t(`product_location_restrictions.checks.rule.${checkedAt}_note`) }}</span>
+              </div>
             </div>
           </div>
         </v-card-text>
@@ -319,12 +333,12 @@
           </v-btn>
           <v-btn
             :disabled="disabled"
-            :prepend-icon="editingIndex < 0 ? 'add' : 'save'"
             class="sd-modern-button sd-modern-button--form sd-modern-button--primary"
             color="primary"
             type="submit"
             variant="flat"
           >
+            <template #prepend><b-product-location-icon :name="editingIndex < 0 ? 'add' : 'done'" :size="17" /></template>
             {{ $t(`product_location_restrictions.rules.${editingIndex < 0 ? "add" : "update"}`) }}
           </v-btn>
         </footer>
@@ -334,9 +348,9 @@
 </template>
 
 <script lang="ts">
-import type { PropType } from "vue";
+import { h, type PropType } from "vue";
 import SCountrySelect from "../../../../../ui/country/select/SCountrySelect.vue";
-import USmartSelect from "../../../../../ui/smart/select/USmartSelect.vue";
+import BProductLocationIcon from "./BProductLocationIcon.vue";
 
 type LocationRule = {
   effect: string;
@@ -348,34 +362,34 @@ type LocationRule = {
 
 const ruleLimit = 500;
 // Postal codes stay left-to-right inside translated (also RTL) sentences.
+const effectIcons = { include: "check", exclude: "block" };
+// The select fields' chevron, drawn with the tab's own icon set.
+const menuIcon = () => h(BProductLocationIcon, { name: "down", size: 17 });
 const isolate = (value?: string) => `⁦${value ?? ""}⁩`;
 
 export default {
   name: "BProductLocationRules",
-  components: { SCountrySelect, USmartSelect },
+  components: { SCountrySelect, BProductLocationIcon },
   emits: ["update:modelValue"],
   props: {
     modelValue: { type: Array as PropType<LocationRule[]>, required: true },
     countries: { type: Array, default: null },
     /** The product also has individual postal codes, which count as inclusions. */
     exactCodes: Boolean,
+    /** Which address the checkout compares with the rules: file, virtual, physical or service. */
+    checkKind: { type: String, default: "service" },
     disabled: Boolean,
   },
   data: () => ({
     ruleLimit,
+    effectIcons,
+    menuIcon,
     dialog: false,
     ruleTrigger: null as HTMLElement | null,
     showExamples: false,
     editingIndex: -1,
     attempted: false,
     draft: { effect: "include", country: "", kind: "country", value: "", end: "" },
-    effectOptions: ["include", "exclude"].map((value) => ({
-      value,
-      // USmartSelect translates these keys itself.
-      title: `product_location_restrictions.rules.${value}`,
-      description: `product_location_restrictions.rules.${value}_description`,
-      icon: value === "include" ? "task_alt" : "block",
-    })),
     examples: [
       { kind: "state", lines: [{ effect: "include", text: "US" }, { effect: "exclude", text: "US · WA" }] },
       {
@@ -391,6 +405,9 @@ export default {
   computed: {
     dialogTitle() {
       return this.$t(`product_location_restrictions.rules.${this.editingIndex < 0 ? "add" : "edit"}`);
+    },
+    checkedAt() {
+      return ["file", "virtual"].includes(this.checkKind) ? "digital" : this.checkKind;
     },
     groups() {
       return ["include", "exclude"]
@@ -534,6 +551,17 @@ export default {
 
 <style scoped lang="scss">
 .b-product-location-rules {
+  --rules-line: rgba(var(--v-theme-on-surface), 0.16);
+  --rules-link: rgb(var(--v-theme-primary));
+
+  // Quiet row and info actions: the icon alone, on its own hover surface.
+  .sd-modern-icon-button.v-btn {
+    --sd-modern-icon-button-size: 32px;
+    border: 0;
+    color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
+    background: transparent;
+  }
+
   &__head {
     display: flex;
     align-items: center;
@@ -548,8 +576,22 @@ export default {
     }
   }
 
-  &__add {
-    margin-inline-start: auto;
+  // The label ends on the text edge; only its hover surface reaches past it.
+  &__add.sd-modern-button {
+    gap: 0;
+    margin-inline: auto -10px;
+    padding-inline: 10px !important;
+    color: var(--rules-link) !important; // Over the legacy .text-primary blue.
+    font-size: 13px;
+
+    :deep(.v-btn__prepend) {
+      margin-inline: 0 6px;
+    }
+
+    @media (min-width: 600px) and (pointer: fine) {
+      min-height: 32px;
+      height: 32px;
+    }
   }
 
   &__subtitle {
@@ -565,15 +607,14 @@ export default {
     gap: 14px;
     margin-block-start: 14px;
     padding: 16px;
-    border: 1px dashed var(--sd-modern-border, rgba(var(--v-theme-on-surface), 0.14));
+    border: 1px dashed var(--rules-line);
     border-radius: 12px;
 
-    > .v-icon {
-      flex: 0 0 auto;
+    > svg {
       color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.66));
     }
 
-    > div {
+    > svg + div {
       flex: 1;
       min-width: 0;
     }
@@ -597,6 +638,15 @@ export default {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+
+    > .v-btn {
+      gap: 0;
+      border-radius: 10px;
+    }
+
+    > .v-btn :deep(.v-btn__prepend) {
+      margin-inline: 0 7px;
+    }
   }
 
   &__group {
@@ -608,6 +658,9 @@ export default {
     align-items: center;
     gap: 6px;
     font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
+    letter-spacing: 0.65px;
 
     span {
       letter-spacing: 0;
@@ -631,13 +684,9 @@ export default {
       display: flex;
       align-items: center;
       gap: 10px;
-      min-block-size: 52px;
+      min-block-size: 65px;
       padding: 6px 12px;
       border-block-end: 1px solid var(--sd-modern-border, rgba(var(--v-theme-on-surface), 0.09));
-
-      > .v-btn + .v-btn {
-        margin-inline-start: 2px;
-      }
     }
   }
 
@@ -715,7 +764,8 @@ export default {
   &__result {
     padding: 12px;
     background: rgb(var(--v-theme-surface));
-    border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
+    border: 1px solid var(--rules-line);
+    border-radius: 12px;
     font-size: 13px;
     line-height: 20px;
     overflow-wrap: anywhere;
@@ -724,31 +774,45 @@ export default {
   &__sample {
     display: grid;
     gap: 4px;
-    border-radius: 18px;
     animation: location-example-enter 500ms ease-out both;
   }
 
   &__arrow {
     width: 20px;
     height: 20px;
-    stroke: rgb(var(--sd-modern-illustration-accent-rgb, 147, 66, 193));
+    stroke: var(--rules-link);
     fill: none;
-    stroke-width: 1.6;
+    stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
     animation: location-example-enter 420ms ease-out 620ms both;
   }
 
   &__result {
-    border-radius: 14px;
     animation: location-example-enter 560ms ease-out 1150ms both;
   }
 }
 
 // Keep the include/exclude hues inside the dashboard's inverted (Smart invert) content window.
 .smart-invert .s--card-window-content .b-product-location-rules__mark--include,
-.smart-invert .s--card-window-content .b-product-location-rules__mark--exclude {
+.smart-invert .s--card-window-content .b-product-location-rules__mark--exclude,
+.smart-invert .s--card-window-content .b-product-location-rules__arrow {
   filter: invert(1);
+}
+
+// Links and thin arrows need a lighter blue on dark surfaces.
+.v-theme--dark .b-product-location-rules {
+  --rules-link: color-mix(in srgb, rgb(var(--v-theme-primary)) 60%, rgb(var(--v-theme-on-surface)));
+}
+
+.smart-invert .s--card-window-content .b-product-location-rules__arrow {
+  stroke: color-mix(in srgb, rgb(var(--v-theme-primary)) 60%, rgb(var(--v-theme-surface)));
+}
+
+.v-locale--is-rtl .b-product-location-rules__caption,
+.v-locale--is-rtl .b-product-location-rule-dialog .sd-modern-eyebrow {
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 // The app marks RTL only on .v-application, so :dir(rtl) never matches here.
@@ -770,7 +834,17 @@ export default {
   .v-locale--is-rtl .b-product-location-rules__arrow { justify-self: center; rotate: 90deg; scale: none; }
 }
 
+@media (max-width: 599px), (pointer: coarse) {
+  .b-product-location-rules .sd-modern-icon-button.v-btn {
+    --sd-modern-icon-button-size: 44px;
+  }
+}
+
 @media (max-width: 599px) {
+  .b-product-location-rules__list li {
+    padding-inline: 0;
+  }
+
   .b-product-location-rules__empty {
     flex-wrap: wrap;
   }
@@ -791,12 +865,23 @@ export default {
     &__sample, &__arrow, &__result { animation: none; }
     &__chevron { transition: none; }
   }
+
+  .b-product-location-rule-dialog__effect { transition: none !important; }
 }
 
 // ━━━ Rule dialog (teleported; scoped attributes still apply) ━━━
 .b-product-location-rule-dialog.v-card {
+  --rule-accent: rgb(var(--v-theme-primary));
+  --rule-accent-soft: color-mix(in srgb, rgb(var(--v-theme-primary)) 7%, rgb(var(--v-theme-surface)));
+  --rule-line: rgba(var(--v-theme-on-surface), 0.16);
   padding: 0;
+  border: 0;
   border-radius: 18px;
+
+  &.v-theme--dark {
+    --rule-accent: color-mix(in srgb, rgb(var(--v-theme-primary)) 60%, rgb(var(--v-theme-on-surface)));
+    --rule-accent-soft: color-mix(in srgb, rgb(var(--v-theme-primary)) 26%, rgb(var(--v-theme-surface)));
+  }
 
   .b-product-location-rule-dialog__header {
     display: flex;
@@ -805,7 +890,7 @@ export default {
     padding: 22px 24px 18px;
     border-block-end: 1px solid var(--sd-modern-border);
 
-    > .v-icon {
+    > svg {
       margin-block-start: 2px;
       color: var(--sd-modern-muted);
     }
@@ -830,21 +915,150 @@ export default {
     }
   }
 
-  .b-product-location-rule-dialog__close {
+  .b-product-location-rule-dialog__close.v-btn {
     --sd-modern-icon-button-size: 32px;
+    border: 0;
+    color: var(--sd-modern-muted);
+    background: transparent;
   }
 
   .b-product-location-rule-dialog__body {
+    padding: 20px 24px;
     font-size: 14px;
     line-height: 21px;
+    letter-spacing: normal;
+  }
+
+  .sd-modern-step {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 8px 14px;
+
+    + .sd-modern-step {
+      padding-block-start: 0;
+      border-block-start: 0;
+    }
+  }
+
+  .sd-modern-step__number {
+    width: 26px;
+    height: 26px;
+    border-color: var(--rule-line);
+    font-size: 12px;
   }
 
   .sd-modern-step__title {
     font-size: 15px;
+    line-height: 26px;
   }
 
-  .sd-modern-step__body {
-    padding-block-start: 6px;
+  // ━━━ Step 1: two cards, each with the icon and colour of what the rule does ━━━
+  .b-product-location-rule-dialog__effects {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .b-product-location-rule-dialog__effect {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--sd-modern-border);
+    border-radius: 12px;
+    background: rgb(var(--v-theme-surface));
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+
+    &:hover {
+      border-color: var(--rule-line);
+    }
+
+    &:has(:focus-visible) {
+      outline: 2px solid var(--rule-accent);
+      outline-offset: 2px;
+    }
+
+    &--selected,
+    &--selected:hover {
+      border-color: var(--rule-accent);
+      background: var(--rule-accent-soft);
+    }
+
+    strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+    }
+
+    span > span {
+      display: block;
+      color: var(--sd-modern-muted);
+      font-size: 12px;
+      line-height: 18px;
+    }
+  }
+
+  // ━━━ Step 2: quiet underlined fields and an even area track ━━━
+  .sd-modern-underlined-field {
+    --sd-modern-field-height: 57px;
+
+    :deep(.v-field:not(:hover, .v-field--focused, .v-field--error) .v-field__outline) {
+      --v-field-border-opacity: 0.16;
+    }
+
+    :deep(.v-field.v-field--variant-underlined .v-field__input.v-field__input) {
+      padding-block: 25px 8px;
+    }
+
+    :deep(.v-field.v-field--variant-underlined .v-field-label) {
+      top: 27px;
+      color: var(--sd-modern-muted);
+      font-weight: 400;
+      opacity: 1;
+    }
+
+    :deep(.v-field.v-field--variant-underlined .v-field-label--floating) {
+      top: 15px;
+    }
+
+    // The country picker indents its flag; here it starts on the field's edge.
+    :deep(.v-field.v-field--prepended) {
+      --v-field-padding-start: 0px;
+    }
+
+    :deep(.v-autocomplete__selection > .m-1) {
+      margin: 0 !important;
+    }
+
+    :deep(.v-select__menu-icon),
+    :deep(.v-autocomplete__menu-icon) {
+      margin-inline: 4px -3px; // The drawn arrow, not its box, ends on the field's edge.
+      color: var(--sd-modern-muted);
+      opacity: 1;
+    }
+  }
+
+  .sd-modern-segmented.v-btn-toggle {
+    display: flex;
+    gap: 2px;
+    border: 1px solid var(--sd-modern-border);
+
+    > .v-btn {
+      flex: 1 1 0;
+      min-width: max-content;
+      min-height: 34px;
+      padding-inline: 6px;
+      border-radius: 8px !important;
+      font-size: 12.5px;
+      font-weight: 400;
+    }
+
+    > .v-btn--active {
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(var(--v-theme-on-surface), 0.16);
+    }
   }
 
   .b-product-location-rule-dialog__fields {
@@ -854,6 +1068,10 @@ export default {
 
   .sd-modern-label {
     margin: 0 0 6px;
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 20px;
   }
 
   .b-product-location-rule-dialog__hint {
@@ -886,27 +1104,24 @@ export default {
     }
   }
 
-  // Neutral surface; only the small icon carries the include/exclude colour.
+  // Neutral surface; only the small icons carry colour.
+  .b-product-location-rule-dialog__outcome {
+    margin-block-start: 24px;
+    padding-inline: 16px;
+    border-radius: 12px;
+    background: var(--sd-modern-inset);
+    border: 1px solid var(--sd-modern-border);
+  }
+
   .b-product-location-rule-dialog__preview {
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    margin-block-start: 24px;
-    padding: 14px 16px;
-    border-radius: 12px;
-    background: var(--sd-modern-inset);
-    border: 1px solid var(--sd-modern-border);
-
-    > .v-icon {
-      flex: 0 0 auto;
-      margin-block-start: 1px;
-      color: var(--sd-modern-muted);
-    }
+    padding-block: 14px;
 
     > div {
       display: flex;
       flex-direction: column;
-      gap: 2px;
       min-width: 0;
       font-size: 13px;
       line-height: 20px;
@@ -915,9 +1130,13 @@ export default {
 
     .sd-modern-eyebrow {
       font-size: 11px;
+      font-weight: 400;
+      line-height: 16px;
+      letter-spacing: 0.65px;
     }
 
     strong {
+      margin-block-start: 2px;
       font-size: 14px;
       font-weight: 500;
       line-height: 21px;
@@ -928,12 +1147,12 @@ export default {
     }
   }
 
-  .b-product-location-rule-dialog__preview--include > .v-icon {
-    color: rgb(var(--v-theme-success));
-  }
+  .b-product-location-rule-dialog__preview--checked {
+    border-block-start: 1px solid var(--sd-modern-border);
 
-  .b-product-location-rule-dialog__preview--exclude > .v-icon {
-    color: rgb(var(--v-theme-error));
+    > svg {
+      color: var(--rule-accent);
+    }
   }
 
   .b-product-location-rule-dialog__actions {
@@ -943,15 +1162,43 @@ export default {
     gap: 8px;
     padding: 14px 24px;
     border-block-start: 1px solid var(--sd-modern-border);
+
+    > .v-btn {
+      gap: 0;
+      height: 40px;
+      min-height: 40px;
+      padding-block: 0;
+      border-radius: 10px;
+    }
+
+    > .v-btn :deep(.v-btn__prepend) {
+      margin-inline: 0 7px;
+    }
+  }
+
+  @media (max-width: 599px), (pointer: coarse) {
+    .b-product-location-rule-dialog__actions > .v-btn {
+      height: 44px;
+      min-height: 44px;
+    }
+
+    .b-product-location-rule-dialog__close.v-btn {
+      --sd-modern-icon-button-size: 44px;
+    }
+
+    .sd-modern-segmented.v-btn-toggle > .v-btn {
+      min-height: 44px;
+    }
   }
 
   @media (max-width: 599px) {
-    .b-product-location-rule-dialog__header {
+    .b-product-location-rule-dialog__header,
+    .b-product-location-rule-dialog__body {
       padding: 18px 16px 16px;
     }
 
-    .b-product-location-rule-dialog__close {
-      --sd-modern-icon-button-size: 44px;
+    .b-product-location-rule-dialog__effects {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .b-product-location-rule-dialog__actions {
@@ -959,7 +1206,6 @@ export default {
 
       > .v-btn {
         flex: 1 1 auto;
-        min-height: 44px;
       }
     }
   }

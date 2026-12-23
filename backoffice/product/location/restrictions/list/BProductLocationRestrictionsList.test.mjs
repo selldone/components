@@ -69,6 +69,7 @@ function widget(locations) {
     $nextTick: (callback) => callback(),
     getCountryName: (iso) => `name:${iso}`,
     USER: () => null,
+    readShopAccess: () => true,
   };
   for (const [name, getter] of Object.entries(options.computed))
     Object.defineProperty(state, name, { get: () => getter.call(state) });
@@ -365,6 +366,166 @@ test("switching back to store locations clears rules and lists only after confir
   assert.equal(JSON.stringify(other.locations), '{"DK":["2100"]}');
 });
 
+const checksFile = new URL("BProductLocationChecks.vue", import.meta.url);
+const { descriptor: checksDescriptor } = parse(readFileSync(checksFile, "utf8"), {
+  filename: checksFile.pathname,
+});
+const checksExports = {};
+vm.runInNewContext(
+  ts.transpileModule(checksDescriptor.script.content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText,
+  { exports: checksExports, require: () => ({}) },
+);
+
+const gateway = (name, code, extra = {}) => ({
+  enable: true,
+  gateway: { name, code, icon: `${name}.png`, enable: true, cod: false, cash: false, ...extra },
+});
+
+/** The section's own copy, so a key that is missing from the catalog fails the test. */
+function locationChecks(kind, gateways, copy = checksCopy("en")) {
+  const options = checksExports.default;
+  const state = {
+    ...options.data(),
+    kind,
+    gateways,
+    $t(key) {
+      const text = key.replace("product_location_restrictions.checks.", "").split(".").reduce((at, part) => at?.[part], copy);
+      assert.equal(typeof text, "string", key);
+      return text;
+    },
+    getShopImagePath: (path) => path,
+  };
+  for (const [name, getter] of Object.entries(options.computed))
+    Object.defineProperty(state, name, { get: () => getter.call(state) });
+  for (const [name, method] of Object.entries(options.methods)) state[name] = method.bind(state);
+  return state;
+}
+
+function checksCopy(locale) {
+  const source = readFileSync(
+    new URL(`../../../../../../translate/dashboard/${locale}.ts`, import.meta.url),
+    "utf8",
+  );
+  const start = source.indexOf("\n    checks: {", source.indexOf("\n  product_location_restrictions: {"));
+  return new Function(`return {${source.slice(start, source.indexOf("\n    },", start) + 7)}}`)().checks;
+}
+
+function renderedText(state) {
+  const renderChecks = new Function(
+    "Vue",
+    compileDom(checksDescriptor.template.content, { mode: "function" }).code,
+  )({
+    ...Vue,
+    resolveComponent: (name) => name,
+    resolveDirective: () => ({}),
+    withDirectives: (node) => node,
+  });
+  const text = [];
+  const visit = (node) => {
+    if (typeof node === "string") return text.push(node.trim());
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!node || typeof node !== "object") return;
+    visit(node.children);
+    if (node.type !== "bdi" && typeof node.children?.default === "function") visit(node.children.default());
+  };
+  visit(renderChecks.call(state, state, []));
+  return text.filter(Boolean);
+}
+
+test("each product type names the address its checkout compares with the rules", () => {
+  const state = widget({});
+  for (const [type, kind] of Object.entries({
+    FILE: "file",
+    VIRTUAL: "virtual",
+    PHYSICAL: "physical",
+    SERVICE: "service",
+    SUBSCRIPTION: "service",
+  })) {
+    state.product = { id: 1, type };
+    assert.equal(state.check_kind, kind);
+  }
+
+  // Only digital orders have the payment step; the others say that the card is not checked.
+  const stripe = [gateway("Stripe", "stripe_usd")];
+  for (const kind of ["file", "virtual"])
+    assert.deepEqual([...locationChecks(kind, stripe).steps.map(({ icon }) => icon)].slice(0, 3), ["page", "receipt", "card"]);
+  for (const kind of ["physical", "service"]) {
+    const checks = locationChecks(kind, stripe);
+    assert.equal(checks.card, null);
+    assert.equal(checks.steps.length, 3);
+    assert.ok(checks.note.title);
+  }
+});
+
+test("only an active Stripe account turns the card check on", () => {
+  assert.equal(locationChecks("file", [gateway("PayPal", "paypal_usd"), gateway("Stripe", "stripe_usd")]).card, "on");
+  assert.equal(locationChecks("file", [gateway("PayPal", "paypal_usd")]).card, "off");
+  assert.equal(locationChecks("file", []).card, "off");
+  // A disabled account, or a service Selldone has turned off, never checks a card.
+  assert.equal(locationChecks("file", [{ ...gateway("Stripe", "stripe_usd"), enable: false }]).card, "off");
+  assert.equal(locationChecks("file", [gateway("Stripe", "stripe_usd", { enable: false })]).card, "off");
+  assert.equal(locationChecks("file", null).card, "maybe");
+});
+
+test("payment methods show once per service, Stripe first, without cash methods", () => {
+  const { methods } = locationChecks("file", [
+    gateway("PayPal", "paypal_usd"),
+    gateway("Cash on delivery", "cod_usd", { cod: true }),
+    gateway("Cash", "cash_usd", { cash: true }),
+    gateway("Stripe", "stripe_usd"),
+    gateway("Stripe", "stripe_eur"),
+  ]);
+  assert.deepEqual([...methods.map(({ name, stripe }) => `${name}:${stripe}`)], ["Stripe:true", "PayPal:false"]);
+});
+
+test("vendors and staff without finance access never receive the shop's payment methods", () => {
+  const state = widget({});
+  const shop_gateways = [gateway("Stripe", "stripe_usd")];
+  state.shop = { id: 1, countries: null, shop_gateways };
+  assert.equal(state.visible_gateways, shop_gateways);
+  state.readShopAccess = (region) => region !== "ACCOUNTING";
+  assert.equal(state.visible_gateways, null);
+  state.readShopAccess = () => true;
+  state.$route = { params: { vendor_id: 5 }, matched: [{ meta: { vendor: true } }] };
+  assert.equal(state.visible_gateways, null);
+});
+
+test("the section renders every state from the catalogs in both languages", () => {
+  for (const locale of ["en", "fa"]) {
+    const copy = checksCopy(locale);
+    for (const kind of ["file", "virtual", "physical", "service"])
+      for (const gateways of [null, [gateway("PayPal", "paypal_usd")], [gateway("Stripe", "stripe_usd")]]) {
+        const state = locationChecks(kind, gateways, copy);
+        const text = renderedText(state);
+        const shows = (value) => text.includes(value);
+        assert.ok(shows(copy.title));
+        assert.equal(shows(copy.hold.title), state.card === "on");
+        assert.equal(shows(copy.connect.button), state.card === "off");
+        assert.equal(shows(copy.details.title), state.card === "on" || state.card === "maybe");
+        assert.equal(shows(copy.methods.title), state.digital && !!gateways);
+      }
+  }
+});
+
+test("the section appears only while the product has its own locations", () => {
+  const types = (state) => {
+    const found = [];
+    const visit = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) return node.forEach(visit);
+      found.push(node.type);
+      visit(node.children);
+      if (typeof node.children?.default === "function") visit(node.children.default());
+    };
+    visit(render.call(state, state, []));
+    return found;
+  };
+  assert.ok(!types(widget(null)).includes("b-product-location-checks"));
+  assert.ok(types(widget({ DK: ["2100"] })).includes("b-product-location-checks"));
+});
+
 test("adding a list focuses Add a country once the country list has loaded", () => {
   const setup = (countries) => {
     const state = widget(null);
@@ -435,25 +596,27 @@ test("English and Persian location copy have the same keys", () => {
   assert.ok("unsaved" in inventory("en") && "help" in inventory("en").lists);
   for (const key of ["preview_include", "place_range", "row_prefix", "areas"])
     assert.ok(key in en.rules, key);
-  for (const kind of ["country", "state", "postal", "range", "prefix"])
+  for (const kind of ["postal", "range", "prefix"])
     assert.ok(`${kind}_hint` in en.rules, kind);
 });
 
-test("the rules editor template compiles and its examples respect reduced motion", () => {
-  assert.deepEqual(
-    compileTemplate({
-      source: ruleDescriptor.template.content,
-      filename: ruleFile.pathname,
-      id: "locations-rules",
-      transformAssetUrls: { includeAbsolute: true },
-    }).errors,
-    [],
-  );
-  assert.match(ruleDescriptor.styles[0].content, /prefers-reduced-motion: reduce/);
+test("the rules editor and checks templates compile and their motion respects reduced motion", () => {
+  for (const [source, { pathname }] of [[ruleDescriptor, ruleFile], [checksDescriptor, checksFile]]) {
+    assert.deepEqual(
+      compileTemplate({
+        source: source.template.content,
+        filename: pathname,
+        id: "locations",
+        transformAssetUrls: { includeAbsolute: true },
+      }).errors,
+      [],
+    );
+    assert.match(source.styles[0].content, /prefers-reduced-motion: reduce/);
+  }
 });
 
-test("both scoped stylesheets compile without app-wide RTL or Smart invert rules", async () => {
-  for (const [source, id] of [[ruleDescriptor, "rules"], [descriptor, "list"]]) {
+test("the scoped stylesheets compile without app-wide RTL or Smart invert rules", async () => {
+  for (const [source, id] of [[ruleDescriptor, "rules"], [descriptor, "list"], [checksDescriptor, "checks"]]) {
     const { code, errors } = await compileStyleAsync({
       source: source.styles[0].content,
       filename: `${id}.scss`,

@@ -78,11 +78,11 @@
                 item-value="alpha2" dense variant="outlined" :hide-details="!!billing_country" required @change="changeCountry"
               />
             </div>
-            <div v-if="tax_regions.length" class="billing-field">
+            <div v-if="regions.length" class="billing-field">
               <label class="billing-label" :for="formId + '-state'">{{ $t("global.address_info.state") }}</label>
               <v-select
-                :id="formId + '-state'" :model-value="billing_state" :items="tax_regions"
-                :error-messages="!billing_state ? $t('basket_page.errors.select_billing_state') : ''"
+                :id="formId + '-state'" :model-value="billing_state" :items="regions"
+                :error-messages="!billing_state && tax_regions.length ? $t('basket_page.errors.select_billing_state') : ''"
                 density="compact" variant="outlined" hide-details="auto" required @update:model-value="changeRegion"
               />
             </div>
@@ -92,12 +92,12 @@
             <label class="billing-label" :for="formId + '-street'">{{ $t("basket_page.business_vat.street_address") }}</label>
             <v-text-field
               :id="formId + '-street'" v-model="billing_address" autocomplete="street-address"
-              :maxlength="showBusinessVatFields ? 250 : undefined"
+              :maxlength="showBusinessVatFields ? 250 : undefined" :rules="requireAddress ? [GlobalRules.required()] : []"
               density="compact" variant="outlined" hide-details="auto" @change="onBillingEdited"
             />
           </div>
 
-          <div v-if="showBusinessVatFields" class="billing-pair">
+          <div v-if="showBusinessVatFields || requireAddress" class="billing-pair">
             <div class="billing-field">
               <label class="billing-label" :for="formId + '-city'">{{ $t("global.address_info.city") }}</label>
               <v-text-field
@@ -167,6 +167,8 @@ export default {
       default: false,
       type: Boolean,
     },
+    // Products sold only in certain locations: collect the state, city and postal code from every buyer.
+    requireAddress: Boolean,
   },
   data: () => ({
     MapHelper: MapHelper,
@@ -216,6 +218,14 @@ export default {
       return this.businessVatAvailable && this.billing_business;
     },
 
+    regions() {
+      if (!this.requireAddress) return this.tax_regions;
+      // The server resolves the state code from these names.
+      const country = this.$store.getters.getCountries?.find((it) => it.alpha2 === this.billing_country);
+      const states = Array.isArray(country?.states) ? country.states.map((it) => it.name) : [];
+      return [...new Set([...states, ...this.tax_regions])].sort((a, b) => a.localeCompare(b));
+    },
+
     canVerifyBusinessVat() {
       return !this.same_billing && this.showBusinessVatFields && [
         this.billing_tax_id, this.billing_country, this.business_name,
@@ -263,16 +273,18 @@ export default {
 
         tax_id: !this.same_billing && this.billing_business ? this.billing_tax_id : null,
       };
-      if (!this.businessVatAvailable) return values;
-
       const trim = (value) => value?.trim() || null;
+      const locality = values.business || this.requireAddress
+        ? { city: trim(this.billing_city), postal: trim(this.billing_postal) }
+        : { city: null, postal: null };
+      if (!this.businessVatAvailable) return this.requireAddress ? { ...values, ...locality } : values;
+
       return {
         ...values,
         name: trim(values.name),
         address: trim(values.address),
         tax_id: trim(values.tax_id),
-        city: values.business ? trim(this.billing_city) : null,
-        postal: values.business ? trim(this.billing_postal) : null,
+        ...locality,
         verify_eu_vat: !!values.business && this.verify_eu_vat,
       };
     },
