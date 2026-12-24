@@ -22,6 +22,7 @@ import { SetupService } from "@selldone/core-js/server/SetupService";
 import { aliases, md } from "vuetify/iconsets/md";
 import { shopQuotaIcons } from "./shop-quota-icons";
 import { scopeIcons } from "./scope-icons";
+import { checkboxIcons } from "./checkbox-icons";
 
 //import "@fortawesome/fontawesome-free/css/all.css"; // Ensure your project is capable of handling css files
 import { fa } from "vuetify/iconsets/fa";
@@ -35,6 +36,8 @@ const vuetifyOptions: VuetifyOptions = {
    // VTreeview,
   },
   directives,
+  // Also colors v-checkbox and the checkboxes inside selects and tables; a `color` prop still wins.
+  defaults: { VCheckboxBtn: { color: "primary" } },
   display: {
     thresholds: { md: 960, lg: 1280, xl: 1920, xxl: 2560 },
   },
@@ -77,7 +80,7 @@ const vuetifyOptions: VuetifyOptions = {
   },
   icons: {
     defaultSet: "md",
-    aliases,
+    aliases: { ...aliases, ...checkboxIcons },
     sets: {
       md,
       fa,

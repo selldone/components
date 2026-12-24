@@ -61,6 +61,36 @@ const paths = {
   // Connect OS card (BOrderConnectsList): send to the provider, refresh its status.
   send: "M12 13v8 M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.24 M8 17l4-4 4 4",
   refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
+  // Service cards (dashboard/service*): what a service includes, its rental steps and its actions.
+  calendar: "M5.5 5h13A1.5 1.5 0 0 1 20 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19V6.5A1.5 1.5 0 0 1 5.5 5z M4 9.8h16 M8 3v4 M16 3v4 M8.2 14.8l2.4 2.3 5-4.7",
+  moon: "M19.5 14.2A8 8 0 1 1 9.8 4.5a6.4 6.4 0 0 0 9.7 9.7z",
+  bed: "M3 19v-6.5h18V19 M3 16.5h18 M5 12.5V7a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 7v5.5 M8 12.5V10h8v2.5",
+  key: "M11 15.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M10 12.7 19.5 3.5 M16 7l3 3 M13.5 9.5l2 2",
+  units: "M12 3.5 20 8l-8 4.5L4 8z M4 12l8 4.5 8-4.5 M4 16l8 4.5 8-4.5",
+  repeat: "M5.2 8.9A7.6 7.6 0 0 1 18 6.4l1.5 1.5 M19.5 4v3.9h-4 M18.8 15.1A7.6 7.6 0 0 1 6 17.6l-1.5-1.5 M4.5 20v-3.9h4",
+  "hand-over": "M4 12h9 M9.5 8l4 4-4 4 M14 4.5h4A1.5 1.5 0 0 1 19.5 6v12a1.5 1.5 0 0 1-1.5 1.5h-4",
+  "hand-back": "M20 12h-9 M14.5 8l-4 4 4 4 M10 4.5H6A1.5 1.5 0 0 0 4.5 6v12A1.5 1.5 0 0 0 6 19.5h4",
+  shield: "M12 3.5 19 6v5.5c0 4.3-2.9 7.3-7 9-4.1-1.7-7-4.7-7-9V6z M9 12l2.2 2.2 4-4.2",
+  extend: "M20.5 12.5a8.5 8.5 0 1 1-8-9 M12 7.5V12l3 2 M18 3v6 M15 6h6",
+  undo: "M8 5 4 9l4 4 M4 9h10a5.5 5.5 0 0 1 0 11h-4",
+  play: "M7.5 4.8v14.4L19 12z",
+  flag: "M5.5 21V4 M5.5 4.5h12l-2.5 4 2.5 4h-12",
+  info: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 11v5.5 M12 7.6v.2",
+  save: "M5 4h11l3.5 3.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M8 4v5h7V4 M8 20v-6h8v6",
+  plus: "M12 5v14 M5 12h14",
+  minus: "M5 12h14",
+  close: "M6 6l12 12 M18 6 6 18",
+  grip: "M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01",
+  // Basket items (cart/item): what a customer chose, uploaded or measured.
+  sliders: "M4 7h9 M17 7h3 M15 5v4 M4 12h3 M11 12h9 M9 10v4 M4 17h11 M19 17h1 M17 15v4",
+  ruler: "M3.5 15.5 15.5 3.5l5 5-12 12z M7 12l2 2 M10 9l2.5 2.5 M13 6l2 2",
+  file: "M6.5 3h7.5l4.5 4.5V19.5A1.5 1.5 0 0 1 17 21H6.5A1.5 1.5 0 0 1 5 19.5v-15A1.5 1.5 0 0 1 6.5 3z M14 3v5h4.5",
+  download: "M12 4v11 M7.5 11l4.5 4.5 4.5-4.5 M5 19.5h14",
+  tag: "M4 4h7.5l8.5 8.5-7.5 7.5L4 11.5z M8.5 8.5h.01",
+  palette: "M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2-1 1.6-2.2-.5-1.5.4-2.8 2-2.8H18a2.5 2.5 0 0 0 2.5-2.5c0-5.3-3.8-9.5-8.5-9.5z M8 11.5h.01 M11 7.8h.01 M15.5 8.8h.01",
+  image: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z M4 16.5l4.5-4.5 4 4 2.5-2.5 5 5 M15.5 9h.01",
+  down: "M12 5v14 M6.5 13.5 12 19l5.5-5.5",
+  arrow: "M5 12h14 M13 6l6 6-6 6",
 } as const;
 
 withDefaults(defineProps<{ name: keyof typeof paths; size?: number }>(), {

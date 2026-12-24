@@ -233,19 +233,7 @@ test("the storefront picker reads in Persian and shows daily terms without hours
   assert.deepEqual([...persian.warnings, ...daily.warnings], []);
 });
 
-const requests = [];
-const notices = [];
-const panel = compileSetup("../../order/billing/rental/SServiceRentalPanel.vue", {
-  "../../../product/service/service-rental": rental,
-  "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {
-    showSuccessAlert: (...args) => notices.push(["success", ...args]),
-    showErrorAlert: (...args) => notices.push(["error", ...args]),
-    showLaravelError: (...args) => notices.push(["laravel", ...args]),
-  } },
-}, {
-  axios: { put: (url, body) => new Promise((resolve) => requests.push({ url, body, resolve })) },
-  window: { API: { PUT_SERVICE_RENTAL: (shop, basket, item) => `/shops/${shop}/process-center/baskets/${basket}/service/${item}/rental` } },
-});
+const panel = compileSetup("../../order/billing/rental/SServiceRentalPanel.vue", { "../../../product/service/service-rental": rental });
 function panelProps(rentalState = {}, extra = {}) {
   return {
     basket: { id: 8, shop_id: 1, currency: "USD", status: "Reserved", bills: [{ id: 4, status: "PAYED" }] },
@@ -271,107 +259,6 @@ test("customers see the rental state, pickup location and deposit without mercha
   assert.match(persian.host.textContent, /برگردانده شد/);
   assert.match(persian.host.textContent, /نگه داشته شد — Scratch/);
   assert.deepEqual([...warnings, ...late.warnings, ...persian.warnings], []);
-});
-
-test("merchants mark pickup, extend with a suggested charge and settle the deposit", async () => {
-  requests.length = 0;
-  notices.length = 0;
-  const updates = [];
-  const props = Vue.reactive({ ...panelProps({}), editable: true, onUpdated: (value) => updates.push(value) });
-  const { host, warnings } = mount(panel, props);
-  const click = (text) => {
-    const target = [...host.querySelectorAll("button")].find((row) => row.textContent.trim() === text);
-    assert.ok(target, `Missing button ${text}`);
-    target.click();
-  };
-  assert.match(host.querySelector(".s-service-rental__state").textContent, /Not picked up yet/);
-  click("Mark as picked up");
-  assert.equal(requests.at(-1).url, "/shops/1/process-center/baskets/8/service/3/rental");
-  assert.deepEqual(plain(requests.at(-1).body), { action: "picked_up" });
-  requests.at(-1).resolve({ data: { success: true, service_item: { id: 5 }, service_reservation: null, bill: null } });
-  await flush();
-  assert.equal(updates.length, 1);
-  assert.deepEqual(plain(notices.at(-1)), ["success", null, "Rental updated."]);
-  props.serviceItem = { ...props.serviceItem, rental: { picked_up_at: "2026-11-02 09:10:00" } };
-  await flush();
-
-  click("Extend rental");
-  await flush();
-  const date = host.querySelector('input[type="date"]');
-  assert.equal(date.value, "2026-11-05");
-  date.value = "2026-11-07";
-  date.dispatchEvent(new window.Event("input"));
-  await flush();
-  // 120 over three days, for two more days.
-  assert.match(host.textContent, /At the current rate: \$80\.00\./);
-  click("Use this amount");
-  await flush();
-  host.querySelector("form").dispatchEvent(new window.Event("submit"));
-  assert.deepEqual(plain(requests.at(-1).body), { action: "extend", end: "2026-11-07", price: 80 });
-  requests.at(-1).resolve({ data: { error: true, error_msg: "Not available" } });
-  await flush();
-  assert.deepEqual(plain(notices.at(-1)), ["error", null, "Not available"]);
-  assert.ok(host.querySelector("form"), "A failed extension keeps the form open");
-
-  click("Request deposit");
-  await flush();
-  assert.equal(host.querySelector('input[type="number"]').value, "50");
-  host.querySelector("form").dispatchEvent(new window.Event("submit"));
-  assert.deepEqual(plain(requests.at(-1).body), { action: "deposit", deposit_status: "requested", amount: 50, bill: true });
-  requests.at(-1).resolve({ data: { success: true, service_item: { id: 5 }, service_reservation: null, bill: { id: 9 } } });
-  await flush();
-
-  props.serviceItem = { ...props.serviceItem, rental: { picked_up_at: "2026-11-02 09:10:00", deposit: { status: "collected", amount: 50, currency: "USD" } } };
-  await flush();
-  click("Return deposit");
-  await flush();
-  const returned = host.querySelector('input[type="number"]');
-  returned.value = "60";
-  returned.dispatchEvent(new window.Event("input"));
-  await flush();
-  assert.equal([...host.querySelectorAll("form button")].at(-1).disabled, true);
-  returned.value = "35";
-  returned.dispatchEvent(new window.Event("input"));
-  const note = host.querySelector('input[type="text"]');
-  note.value = " Scratched frame ";
-  note.dispatchEvent(new window.Event("input"));
-  await flush();
-  host.querySelector("form").dispatchEvent(new window.Event("submit"));
-  assert.deepEqual(plain(requests.at(-1).body), { action: "deposit", deposit_status: "returned", returned_amount: 35, note: "Scratched frame" });
-  requests.at(-1).resolve({ data: { success: true, service_item: { id: 5 }, service_reservation: null, bill: null } });
-  await flush();
-
-  props.serviceItem = { ...props.serviceItem, rental: { picked_up_at: "2026-11-02 09:10:00", returned_at: "2026-11-05 08:00:00" } };
-  await flush();
-  click("Undo return");
-  assert.deepEqual(plain(requests.at(-1).body), { action: "returned", at: null });
-  props.basket = { ...props.basket, status: "Canceled" };
-  await flush();
-  assert.equal(host.querySelectorAll("button").length, 0);
-  assert.deepEqual(warnings, []);
-});
-
-test("an hourly extension sends the new return hour", async () => {
-  requests.length = 0;
-  const props = panelProps({ picked_up_at: "2026-11-04 09:00:00" }, {
-    item: { id: 3, price: 30, count: 2, preferences: { dates: ["2026-11-04", "2026-11-04"], times: [9, 12] } },
-    product: { currency: "USD", outputs: { type: "RENTAL", timezone: "UTC", rental: { unit: "hour", hours: [9, 18] } } },
-    serviceItem: { id: 5, start_at: "2026-11-04 09:00:00", end_at: "2026-11-04 12:00:00", rental: { picked_up_at: "2026-11-04 09:00:00" } },
-    editable: true,
-  });
-  const { host, warnings } = mount(panel, props);
-  [...host.querySelectorAll("button")].find((row) => row.textContent.trim() === "Extend rental").click();
-  await flush();
-  const hour = host.querySelector("form select");
-  assert.equal(hour.value, "12");
-  hour.value = "14";
-  hour.dispatchEvent(new window.Event("change"));
-  await flush();
-  // 30 over three hours × 2 items, for two more hours.
-  assert.match(host.textContent, /At the current rate: \$40\.00\./);
-  host.querySelector("form").dispatchEvent(new window.Event("submit"));
-  assert.deepEqual(plain(requests.at(-1).body), { action: "extend", end: "2026-11-04", to_hour: 14, price: 0 });
-  assert.deepEqual(warnings, []);
 });
 
 const termsEditor = compileSetup("../../../backoffice/product/service/manage/BProductServiceRentalTerms.vue", { "./rental-terms": terms }, { crypto: globalThis.crypto });

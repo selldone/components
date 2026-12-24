@@ -13,220 +13,341 @@
   -->
 
 <template>
-  <div
-    :class="
-      modern
-        ? 'sd-modern-widget b-order-service-billing-modern'
-        : { '-activated': in_this_step, 'widget shadow m-3': true }
-    "
-    class="text-start"
+  <b-order-service-card
+    id="order-service-details"
+    v-model:open="open"
+    icon="service"
+    :title="$t('order_service.details.title')"
+    :count="basket.items.length > 1 ? basket.items.length : undefined"
+    :status="unpriced ? (quoting ? 'active' : null) : 'complete'"
+    :subtitle="$t(quoting && unpriced ? 'order_service.details.sub_quote' : 'order_service.details.sub')"
+    :done="done"
   >
-    <u-widget-header
-      v-if="modern"
-      :title="$t('process_center.modern.service_details_title')"
-      class="sd-modern-form-header b-order-service-billing-modern__header"
-    >
-      <template #icon><b-order-processing-icon name="service" class="--icon" /></template>
-      <template #append-actions>
-        <v-btn
-          variant="text"
-          color="primary"
-          class="sd-modern-button sd-modern-button--inline"
-          @click="copyToClipboard(customer_order_page)"
-        >
-          <v-icon start size="16" aria-hidden="true">content_copy</v-icon
-          >{{ $t("process_center.modern.service_customer_order_link") }}
-          <v-tooltip
-            activator="parent"
-            location="top"
-            :open-on-focus="true"
-            content-class="sd-modern-tooltip text-start"
-            >{{
-              $t("process_center.modern.service_customer_order_link_help")
-            }}</v-tooltip
-          >
-        </v-btn>
-      </template>
-    </u-widget-header>
-    <p
-      v-if="modern"
-      class="sd-modern-subtitle b-order-service-billing-modern__subtitle"
-    >
-      <span>{{ $t("process_center.modern.service_details_subtitle") }}</span>
-      <v-tooltip
-        location="top"
-        :open-on-focus="true"
-        :open-on-click="true"
-        content-class="sd-modern-tooltip text-start"
-      >
-        <template #activator="{ props }"
-          ><v-btn
-            v-bind="props"
-            icon="info_outline"
-            variant="text"
-            class="sd-modern-icon-button sd-modern-info-button"
-            :aria-label="$t('process_center.modern.service_details_title')"
-        /></template>
-        {{ $t("process_center.modern.service_details_help") }}
-      </v-tooltip>
-    </p>
-    <v-expansion-panels
-      v-else
-      class="mb-5 rounded-18px overflow-hidden text-start"
-    >
-      <v-expansion-panel elevation="0">
-        <v-expansion-panel-title>
-          <div>
-            <v-icon class="me-2" color="#111">help</v-icon>
-            How to process this order?
-          </div>
-        </v-expansion-panel-title>
-        <v-expansion-panel-text>
-          <ol>
-            <li>
-              Review and <b>set prices</b> for all basket items. Confirm their
-              availability or make changes as needed.
-            </li>
-            <li>
-              In the payment section, click '<b>Add New Bill</b>' to generate
-              one or more bills.
-            </li>
-            <li>
-              Direct the customer to the order page to pay the bill(s). The
-              customer order page is <i>{{ customer_order_page }}</i>
-              <v-icon
-                class="mx-1"
-                size="small"
-                @click="copyToClipboard(customer_order_page)"
-                >file_copy
-              </v-icon>
-            </li>
-            <li>
-              Once the order is paid, provide the service and keep the order
-              progress updated here.
-            </li>
-          </ol>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
+    <template #summary>
+      <i18n-t keypath="order_service.details.summary" tag="span" scope="global">
+        <template #price><u-price :amount="basket.price" :currency="basket.currency" /></template>
+      </i18n-t>
+      <template v-if="paid"> · {{ $t("order_service.details.paid") }}</template>
+    </template>
+    <template #end>
+      <v-btn variant="text" color="primary" class="service-link" @click="copyLink">
+        <template #prepend><b-order-processing-icon name="copy" :size="17" /></template>
+        {{ $t("order_service.details.copy_link") }}
+        <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">
+          {{ $t("order_service.details.copy_link_help") }}
+        </v-tooltip>
+      </v-btn>
+    </template>
 
-    <div
-      :class="
-        modern
-          ? 'b-order-service-billing-modern__items'
-          : 'border-between-vertical'
-      "
-    >
-      <service-billing-item
-        v-for="item in items"
-        :key="item.id"
-        :basket="basket"
-        :initial-expand="in_this_step"
-        :item="item"
-        :product="item.product"
-        :shop="shop"
-        :modern="modern"
-        editing
-        view-only-progress
-      ></service-billing-item>
+    <div v-if="basket.items.length > 1" class="service-details__head" :class="{ 'service-details__head--tree': marketplace }">
+      <span class="service-eyebrow">{{ $t("order_service.service") }}</span>
+      <span class="service-eyebrow">{{ $t("order_service.details.includes") }}</span>
+      <span class="service-eyebrow">{{ $t("order_service.details.price") }}</span>
     </div>
-  </div>
+
+    <section v-for="group in groups" :key="group.vendor_order?.id ?? 'shop'" class="service-details__group">
+      <b-order-service-vendor v-if="marketplace" :shop="shop" :vendor-order="group.vendor_order" :note="vendorNote(group.vendor_order)">
+        <span class="service-details__subtotal service-muted">
+          <span>{{ $t("order_service.details.subtotal") }}</span>
+          <strong><u-price :amount="subtotal(group.rows)" :currency="basket.currency" /></strong>
+        </span>
+      </b-order-service-vendor>
+      <ul :class="{ 'service-tree': marketplace }">
+        <li v-for="item in group.rows" :id="'order-service-item-' + item.id" :key="item.id" class="service-details__item" :class="{ 'service-details__item--open': item.id === open_item }">
+          <div class="service-details__row" :class="{ 'service-press service-press--row': editable }" @click="editable && toggle(item)">
+            <img class="service-thumb no-inv" :src="getProductImage(item.product_id, IMAGE_SIZE_SMALL)" alt="" />
+            <div class="service-details__name">
+              <span class="service-name">{{ item.product?.title }}<span v-if="item.count > 1" class="service-details__quantity">&nbsp;× {{ $n(item.count) }}</span></span>
+              <span class="service-muted">{{ typeLabel(item) }}</span>
+            </div>
+            <div class="service-details__facts">
+              <template v-if="item.id !== open_item">
+                <span v-for="fact in facts(item)" :key="fact.icon" :class="{ 'service-details__missing': fact.missing }">
+                  <b-order-processing-icon :name="fact.icon" :size="15" />
+                  <bdi v-if="fact.text">{{ fact.text }}</bdi>
+                  <i18n-t v-else keypath="order_service.details.deposit" tag="span" scope="global">
+                    <template #amount><u-price :amount="fact.amount" :currency="basket.currency" /></template>
+                  </i18n-t>
+                </span>
+              </template>
+            </div>
+            <strong class="service-details__price">
+              <u-price v-if="servicePrice(item) !== null" :amount="servicePrice(item)" :currency="basket.currency" />
+              <span v-else class="service-details__missing">{{ $t("order_service.details.not_priced") }}</span>
+            </strong>
+            <v-btn
+              v-if="editable"
+              icon
+              variant="text"
+              class="service-details__toggle"
+              :aria-expanded="item.id === open_item"
+              :aria-label="$t(item.id === open_item ? 'order_service.close' : 'order_service.details.edit', { title: item.product?.title })"
+              @click.stop="toggle(item)"
+            >
+              <b-order-processing-icon name="chevron" :size="18" :class="{ 'rotate-180': item.id === open_item }" />
+            </v-btn>
+          </div>
+          <b-order-service-item-editor
+            v-if="editable && item.id === open_item"
+            :shop="shop"
+            :basket="basket"
+            :item="item"
+            @saved="open_item = null"
+            @see-schedule="$emit('see-schedule')"
+          />
+        </li>
+      </ul>
+    </section>
+
+    <footer class="service-details__footer">
+      <dl>
+        <div>
+          <dt>{{ $t("order_service.details.before_tax") }}</dt>
+          <dd>
+            <u-price v-if="unpriced < basket.items.length" :amount="basket.price" :currency="basket.currency" />
+            <span v-else class="service-details__missing">{{ $t("order_service.details.not_priced") }}</span>
+          </dd>
+        </div>
+        <div v-if="tax">
+          <dt>{{ $t("global.commons.tax") }}</dt>
+          <dd><u-price :amount="tax" :currency="basket.currency" /></dd>
+        </div>
+        <div v-if="billed || quoting">
+          <dt>{{ $t("order_service.details.billed") }}</dt>
+          <dd><u-price :amount="billed" :currency="basket.currency" /></dd>
+        </div>
+        <div v-if="paid">
+          <dt>{{ $t("order_service.details.paid") }}</dt>
+          <dd class="service-details__paid"><u-price :amount="paid" :currency="basket.currency" /></dd>
+        </div>
+        <div>
+          <dt>{{ $t("order_service.details.left_to_bill") }}</dt>
+          <dd><u-price :amount="left" :currency="basket.currency" /></dd>
+        </div>
+      </dl>
+      <v-btn v-if="editable && (quoting || left > 0)" variant="outlined" class="sd-modern-button service-button" :disabled="left <= 0" @click="$emit('create-bill')">
+        <template #prepend><b-order-processing-icon name="receipt" :size="18" /></template>
+        {{ $t("order_service.details.create_bill") }}
+      </v-btn>
+    </footer>
+  </b-order-service-card>
 </template>
 
 <script lang="ts">
-import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
-import ServiceBillingItem from "../../../../storefront/order/billing/ServiceBillingItem.vue";
 import { Basket, ShopURLs } from "@selldone/core-js";
-import UWidgetHeader from "@selldone/components-vue/ui/widget/header/UWidgetHeader.vue";
+import UPrice from "../../../../ui/price/UPrice.vue";
+import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
+import { orderPaymentProgress } from "../payment/orderPaymentProgress";
+import BOrderServiceCard from "../service/BOrderServiceCard.vue";
+import BOrderServiceVendor from "../service/BOrderServiceVendor.vue";
+import BOrderServiceItemEditor from "./BOrderServiceItemEditor.vue";
+import { leftToBill, rentalDepositAmount, serviceForm, serviceFormat, serviceLength, servicePrice, serviceSchedule, serviceWork, vendorGroups } from "../service/service-order";
 
 export default {
   name: "BOrderDashboardServiceBilling",
-  components: { BOrderProcessingIcon, ServiceBillingItem, UWidgetHeader },
+  components: { BOrderProcessingIcon, BOrderServiceCard, BOrderServiceItemEditor, BOrderServiceVendor, UPrice },
+  emits: ["see-schedule", "create-bill"],
   props: {
-    modern: { type: Boolean, default: false },
-    shop: {
-      require: true,
-      type: Object,
-    },
-    basket: {
-      require: true,
-      type: Object,
-    },
+    shop: { type: Object, required: true },
+    basket: { type: Object, required: true },
   },
-
-  data: function () {
-    return {};
+  data() {
+    // A new quote starts at the first service without a price.
+    const quoting = this.basket.status === Basket.Status.Reserved.code && this.basket.delivery_state === Basket.ServiceOrderStates.CheckQueue.code;
+    return {
+      open: false,
+      open_item: (quoting && this.basket.items.find((item) => servicePrice(item) === null)?.id) || null,
+    };
   },
-
   computed: {
-    items() {
-      return this.basket.items;
+    editable() {
+      return this.writeShopAccess("ORDERS") && this.basket.status !== Basket.Status.Canceled.code;
+    },
+    quoting() {
+      return this.basket.status === Basket.Status.Reserved.code;
+    },
+    /** Services that still need a price. */
+    unpriced() {
+      return this.basket.items.filter((item) => servicePrice(item) === null).length;
+    },
+    done() {
+      return !this.unpriced && !this.left &&
+        [Basket.ServiceOrderStates.PreparingOrder.code, Basket.ServiceOrderStates.ToCustomer.code].includes(this.basket.delivery_state);
+    },
+    groups() {
+      return vendorGroups(this.basket, this.basket.items, (item) => item);
+    },
+    marketplace() {
+      return this.groups.some((group) => group.vendor_order);
+    },
+    schedule() {
+      return Object.fromEntries(serviceSchedule(this.basket).map((entry) => [entry.item.id, entry]));
+    },
+    format() {
+      return serviceFormat(this.getCurrentLanguage().full_locale);
     },
 
-    in_this_step() {
-      return (
-        this.basket.status === Basket.Status.Reserved.code &&
-        this.basket.delivery_state ===
-          Basket.ServiceOrderStates.CheckQueue.code &&
-        this.in_service_billing_state
-      );
+    // ━━━━━━━━━ Totals ━━━━━━━━━
+    tax() {
+      return Number(this.basket.tax ?? 0) + Number(this.basket.tax_shipping ?? 0);
     },
-    /**
-     * Service pre checkout step:
-     * All items must have service_item (set by seller in the service billing state)
-     * @returns {boolean|*}
-     */
-    in_service_billing_state() {
-      return this.items.some((it) => !it.service_item?.id);
+    paid() {
+      return orderPaymentProgress(this.basket, "service", false)?.received ?? 0;
     },
-
+    billed() {
+      return (this.basket.bills ?? []).reduce((sum, bill) => sum + (bill.status === "CANCELED" ? 0 : Number(bill.price)), 0);
+    },
+    left() {
+      return leftToBill(this.basket);
+    },
     customer_order_page() {
-      return (
-        ShopURLs.MainShopUrl(this.shop) +
-        `/orders/service/${this.getBasketOrderCode(this.basket)}`
-      );
+      return `${ShopURLs.MainShopUrl(this.shop)}/orders/service/${this.getBasketOrderCode(this.basket)}`;
     },
   },
-  methods: {},
-  created() {},
+  methods: {
+    servicePrice,
+    copyLink() {
+      this.copyToClipboard(this.customer_order_page);
+    },
+    toggle(item) {
+      this.open_item = item.id === this.open_item ? null : item.id;
+    },
+    /** Opens one service for editing, also from the other cards. */
+    async edit(item) {
+      this.open = true;
+      this.open_item = item.id;
+      await this.$nextTick();
+      document.getElementById("order-service-item-" + item.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    },
+    typeLabel(item) {
+      const type = item.product?.outputs?.type;
+      return type ? this.$t(`global.ServiceTypes.${type}.title`) : "";
+    },
+    vendorNote(vendor_order) {
+      return vendor_order
+        ? `VND-${vendor_order.vendor_id} · ${this.$t(vendor_order.vendor?.access ? "order_service.vendor.has_access" : "order_service.vendor.no_access")}`
+        : this.$t("order_service.vendor.own");
+    },
+    subtotal(items) {
+      return items.reduce((sum, item) => sum + (servicePrice(item) ?? 0), 0);
+    },
+    /** What the price covers, in a few words with their icons. */
+    facts(item) {
+      const list = [];
+      const form = serviceForm(item);
+      const outputs = item.product?.outputs ?? {};
+      const entry = this.schedule[item.id];
+      const length = entry?.from && entry.state !== "ask" ? serviceLength(entry) : null;
+      if (length) {
+        const key = { nights: "global.service.cart.nights", days: "global.service.cart.days", hours: "global.service.rental.hours" }[length.unit];
+        list.push({ icon: length.unit === "nights" ? "moon" : "clock", text: this.$t(key, { count: this.$n(length.count) }, length.count) });
+      } else if (entry && entry.state !== "ask") list.push({ icon: "clock", text: this.format.moment(entry.from) });
+      if (item.service_reservation?.room_title) list.push({ icon: outputs.type === "RENTAL" ? "key" : "bed", text: item.service_reservation.room_title });
+      const tasks = serviceWork(item, this.basket.bills).tasks.length;
+      if (tasks) list.push({ icon: "checklist", text: this.$t("order_service.tasks", { count: this.$n(tasks) }, tasks) });
+      const deposit = outputs.type === "RENTAL" ? rentalDepositAmount(item, this.basket.currency) : 0;
+      if (deposit) list.push({ icon: "shield", amount: deposit });
+      if (form.includes("subscription")) {
+        const days = Number(item.service_item?.subscription ?? outputs.subscription ?? 0);
+        list.push({ icon: "repeat", text: this.$t("global.service.cart.days", { count: this.$n(days) }, days) });
+      }
+      if (form.includes("charge")) {
+        const units = Number(item.service_item?.charge ?? outputs.charge ?? 0);
+        list.push({ icon: "units", text: this.$t("order_service.details.units", { count: this.$n(units) }, units) });
+      }
+      if (entry?.state === "ask") list.push({ icon: "clock", text: this.$t("order_service.schedule.state.ask"), missing: true });
+      return list;
+    },
+  },
 };
 </script>
 
 <style lang="scss" scoped>
-.b-order-service-billing-modern {
-  &.sd-modern-widget {
-    padding: 20px;
-    margin-block-end: 18px;
-    border-radius: 16px;
-    font-family: inherit;
-    font-size: 12px;
-    line-height: 18px;
+.service-details {
+  &__head,
+  &__row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.1fr) 96px 32px;
+    align-items: center;
+    gap: 0 10px;
+    padding-block: 4px;
+    padding-inline: 10px 8px;
   }
-  &__header {
-    margin-block-end: 0;
+  &__head {
+    padding-block: 0 4px;
+    > :first-child { grid-column: 1 / 3; }
+    > :last-child { text-align: end; }
+    &--tree { margin-inline-start: 38px; }
   }
-  &__header :deep(h2) {
-    font-family: inherit;
-    font-size: 18px;
-    line-height: 24px;
-    font-weight: 500;
+  // A long title grows downwards; the image stays where its branch ends.
+  &__row { border-radius: 9px; > .service-thumb { align-self: start; width: 28px; height: 28px; margin-block: 2px; border-radius: 7px; } }
+  &__group {
+    & + & { margin-block-start: 8px; }
+    ul { margin: 0; padding: 0; list-style: none; }
   }
-  &__subtitle {
+  &__item {
+    --branch-y: 21px;
+    & + &:not(&--open) { border-block-start: 1px solid var(--sd-modern-border); }
+    &--open {
+      // The frame moves the row, not its branch.
+      --branch-x: -17px;
+      --branch-gap: 7px;
+      margin-block: 6px;
+      border: 1px solid rgba(var(--v-theme-on-surface), 0.16);
+      border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(var(--v-theme-on-surface), 0.05);
+      + .service-details__item { border-block-start-color: transparent; }
+    }
+  }
+  &__name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; > .service-name { font-size: 13.5px; } }
+  &__quantity { color: var(--sd-modern-muted); font-weight: 400; }
+  &__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+    > span { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; line-height: 20px; }
+    svg { flex: none; color: var(--sd-modern-muted); }
+  }
+  &__missing { &, svg { color: var(--service-warn) !important; } font-size: 13px; font-weight: 500; }
+  &__facts &__missing { font-weight: 400; }
+  &__price { font-size: 13.5px; font-weight: 600; line-height: 20px; text-align: end; }
+  &__toggle.v-btn { --v-btn-height: 26px; width: 32px; height: 32px; border-radius: 8px; }
+  &__subtotal {
+    white-space: nowrap;
+    strong { margin-inline-start: 8px; color: rgb(var(--v-theme-on-surface)); font-size: 13.5px; font-weight: 600; }
+    // The shop's own heading has no menu; its sum stays above the prices.
+    &:last-child { margin-inline-end: 42px; }
+  }
+
+  &__footer {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin: 4px 0 20px;
-    font-size: 12px;
-    line-height: 18px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 28px;
+    margin-block-start: 8px;
+    padding-block-start: 12px;
+    border-block-start: 1px solid var(--sd-modern-border);
+    dl { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 0; > div { display: flex; align-items: baseline; gap: 8px; } }
+    dt { color: var(--sd-modern-muted); font-size: 12.5px; font-weight: 400; line-height: 18px; }
+    dd { margin: 0; font-size: 14.5px; font-weight: 600; line-height: 22px; }
+    .service-details__missing { font-size: 14.5px; font-weight: 600; }
   }
-  &__items {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  @media (max-width: 600px) {
-    &.sd-modern-widget {
-      padding: 17px 13px;
+  &__paid { color: var(--service-ok); }
+
+  @container service-card (max-width: 640px) {
+    &__head { display: none; }
+    &__item { --branch-y: 26px; }
+    &__row { grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 0 10px; padding: 4px 0; > .service-thumb { margin-block: 8px; } }
+    &__facts { grid-area: 2 / 2 / auto / -1; &:not(:empty) { padding-block-end: 6px; } }
+    &__toggle.v-btn { width: 44px; max-width: none; height: 44px; margin-inline: -6px -10px; }
+    &__item--open { --branch-x: -16px; border: 0; border-radius: 0; box-shadow: none; }
+    // The sum stands above its prices; the short line has no room for the word.
+    &__subtotal { > span { display: none; } &:last-child { margin-inline-end: 38px; } }
+    // On a phone the totals read as a receipt.
+    &__footer {
+      dl { display: grid; gap: 4px; width: 100%; > div { justify-content: space-between; } }
+      > .v-btn { width: 100%; }
     }
   }
 }

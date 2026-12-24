@@ -2336,10 +2336,10 @@ export default {
     },
 
     //――――――――――――――――――――――― Add Payment (Service) ―――――――――――――――――――――――
-    showAddPayment() {
+    showAddPayment(price = 0) {
       if (this.isRolePanel) return;
       this.add_bill_dialog = true;
-      this.bill_price = 0;
+      this.bill_price = price;
     },
     addBill() {
       if (this.isRolePanel) return;

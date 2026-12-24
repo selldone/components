@@ -58,7 +58,8 @@ export function parseServerTime(value: unknown): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
-function zonedParts(date: Date, zone?: string | null) {
+/** A moment as the calendar day, hour and minute of a time zone. */
+export function zonedParts(date: Date, zone?: string | null) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone || "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).formatToParts(date);

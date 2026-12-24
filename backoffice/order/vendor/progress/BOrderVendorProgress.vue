@@ -19,27 +19,27 @@
     <ol class="b-order-vendor-progress__stages">
       <li v-for="stage in progress.stages" :key="stage.key" :aria-current="stage.state === 'now' ? 'step' : undefined" class="b-order-vendor-progress__stage" :class="['b-order-vendor-progress__stage--' + stage.state, stage.after ? 'b-order-vendor-progress__stage--to-' + stage.after : null]">
         <span class="b-order-vendor-progress__rail">
-          <span class="b-order-vendor-progress__mark"><b-order-processing-icon :name="stage.state === 'done' ? 'check' : stage.state === 'now' && progress.stopped ? 'ban' : stage.icon" :size="14" /></span>
+          <span class="b-order-vendor-progress__mark"><b-order-processing-icon :name="stageIcon(stage)" :size="14" :class="{ 'b-order-vendor-progress__turn': stageIcon(stage) === 'play' }" /></span>
         </span>
         <span class="b-order-vendor-progress__stage-text">
           <span class="b-order-vendor-progress__stage-label">{{ $t('vendor_fulfillment.progress.stage_' + stage.key) }}</span>
           <time v-if="stage.at" :datetime="stage.at" :title="getLocalTimeString(stage.at)" class="b-order-vendor-progress__stage-caption">{{ getLocalTimeString(stage.at, true) }}</time>
-          <span v-else-if="stage.state !== 'done'" class="b-order-vendor-progress__stage-caption">{{ $t(stage.state === 'now' && progress.stopped ? 'vendor_fulfillment.progress.stopped_here' : 'vendor_fulfillment.progress.todo_' + stage.key) }}</span>
+          <span v-else-if="stage.state !== 'done'" class="b-order-vendor-progress__stage-caption">{{ $t(stage.state === 'now' && progress.stopped ? 'vendor_fulfillment.progress.stopped_here' : stage.state === 'now' && progress.next.key === 'service_approval' ? 'vendor_fulfillment.progress.waits_shop' : 'vendor_fulfillment.progress.todo_' + stage.key) }}</span>
         </span>
       </li>
     </ol>
 
     <!-- ━━━━━━━━━━━━━━━━━━━━━━ ▶ Next step ━━━━━━━━━━━━━━━━━━━━━━ -->
     <div class="b-order-vendor-progress__next">
-      <span class="b-order-vendor-progress__next-icon" :class="{ 'b-order-vendor-progress__next-icon--done': progress.done, 'b-order-vendor-progress__next-icon--stopped': progress.stopped }" aria-hidden="true"><b-order-processing-icon :name="nextIcon" :size="20" /></span>
+      <span class="b-order-vendor-progress__next-icon" :class="{ 'b-order-vendor-progress__next-icon--done': progress.done, 'b-order-vendor-progress__next-icon--stopped': progress.stopped }" aria-hidden="true"><b-order-processing-icon :name="nextIcon" :size="20" :class="{ 'b-order-vendor-progress__turn': nextIcon === 'play' }" /></span>
       <div class="b-order-vendor-progress__next-body">
-        <span class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.eyebrow_' + (progress.stopped ? 'stopped' : progress.done ? 'done' : progress.waiting || progress.next.key === 'sent' ? 'now' : 'next')) }}</span>
+        <span class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.eyebrow_' + (progress.stopped ? 'stopped' : progress.done ? 'done' : progress.waiting || ['sent', 'service_approval'].includes(progress.next.key) ? 'now' : 'next')) }}</span>
         <strong>{{ $t('vendor_fulfillment.progress.next_' + nextCopy + '_title') }}</strong>
         <span v-if="progress.rejected" class="b-order-vendor-progress__next-text">
           {{ $t('vendor_fulfillment.progress.next_rejected_body', { reason: rejectReason }) }}
           <span v-if="timeLeft" class="b-order-vendor-progress__countdown">{{ $t('vendor_fulfillment.progress.rejected_time_left') }} <bdi dir="ltr">{{ timeLeft }}</bdi></span>
         </span>
-        <span v-else class="b-order-vendor-progress__next-text">{{ $t('vendor_fulfillment.progress.next_' + nextCopy + '_body', { shop: shop.title }) }}</span>
+        <span v-else class="b-order-vendor-progress__next-text">{{ nextBody }}</span>
       </div>
       <v-btn v-if="progress.rejected" class="sd-modern-button b-order-vendor-progress__keep" variant="outlined" :loading="busy" :disabled="readonly || busy" @click="$emit('keep')">
         <b-vendor-order-icon name="rotate-ccw" :size="16" class="me-2" />
@@ -60,16 +60,21 @@
       </div>
       <div>
         <dt class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.items') }}</dt>
-        <dd>{{ $t('vendor_fulfillment.progress.products_count', items.length) }} · {{ $t('vendor_fulfillment.progress.units_count', { n: formatNumber(units) }, Math.ceil(units)) }}</dd>
+        <dd>{{ service ? $t('order_service.services', { count: formatNumber(items.length) }, items.length) : $t('vendor_fulfillment.progress.products_count', items.length) }} · {{ $t('vendor_fulfillment.progress.units_count', { n: formatNumber(units) }, Math.ceil(units)) }}</dd>
         <dd class="b-order-vendor-progress__fact-sub">{{ itemsNote }}</dd>
       </div>
-      <div>
+      <div v-if="!service">
         <dt class="b-order-vendor-progress__eyebrow">{{ $t('global.commons.package') }}</dt>
         <dd><bdi dir="ltr">{{ packed ? packageSummary : $t('vendor_fulfillment.progress.package_items_weight', { weight: itemsWeight }) }}</bdi></dd>
         <dd class="b-order-vendor-progress__fact-sub">{{ [packed ? null : $t('vendor_fulfillment.progress.package_not_packed'), shippingMethod].filter(Boolean).join(' · ') }}</dd>
       </div>
+      <div v-else-if="schedule.length">
+        <dt class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.fact_schedule') }}</dt>
+        <dd><bdi>{{ scheduleDates || $t('order_service.schedule.state.ask') }}</bdi></dd>
+        <dd v-if="scheduleDates" class="b-order-vendor-progress__fact-sub">{{ scheduleNote }}</dd>
+      </div>
       <div v-if="shipToName || shipToRegion">
-        <dt class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.fact_ship_to') }}</dt>
+        <dt class="b-order-vendor-progress__eyebrow">{{ $t(service ? 'process_center.modern.service_location_title' : 'vendor_fulfillment.progress.fact_ship_to') }}</dt>
         <dd>{{ shipToName }}</dd>
         <dd class="b-order-vendor-progress__fact-sub">{{ shipToRegion }}</dd>
       </div>
@@ -86,7 +91,11 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UPrice from "@selldone/components-vue/ui/price/UPrice.vue";
 import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
 import BVendorOrderIcon from "../../../process-center/list/icon/BVendorOrderIcon.vue";
+import { localMoment, serviceFormat, serviceSchedule } from "../../dashboard/service/service-order.ts";
 import { vendorOrderProgress } from "./VendorOrderProgress.ts";
+
+/** Cards of a service order that bring their own id; the page names the others `vendor-order-…`. */
+const SERVICE_CARDS = { schedule: "order-service-schedule", progress: "order-service-progress" };
 
 export default {
   name: "BOrderVendorProgress",
@@ -125,20 +134,33 @@ export default {
       return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, "0")).join(":");
     },
     progress() {
-      return vendorOrderProgress(this.basket);
+      return vendorOrderProgress(this.basket, this.pending.length);
     },
-    /** Collective marketplaces receive vendor packages at their own warehouse. */
+    service() {
+      return this.basket.type === "SERVICE";
+    },
+    /** Collective marketplaces receive vendor packages at their own warehouse; a service has no package. */
     collective() {
-      return this.shop.marketplace?.mode !== "Direct";
+      return !this.service && this.shop.marketplace?.mode !== "Direct";
     },
     nextIcon() {
       if (this.progress.stopped) return "ban";
-      if (this.progress.waiting) return "pending";
-      return this.progress.stages[Math.min(this.progress.reached, 4)].icon;
+      if (this.progress.waiting || this.progress.next.key === "service_approval") return "pending";
+      return this.progress.done ? "check" : this.progress.stages[this.progress.reached].icon;
     },
     nextCopy() {
       const key = this.progress.next.key;
       return this.collective && ["ready", "sent"].includes(key) ? key + "_collective" : key;
+    },
+    nextBody() {
+      const p = "vendor_fulfillment.progress.";
+      const [n, total] = [this.pending.length, this.schedule.length];
+      if (this.nextCopy === "service_approval" && total > 1)
+        return this.$t(p + "next_service_approval_many_body", { shop: this.shop.title, n: this.formatNumber(n), total: this.formatNumber(total) }, n);
+      const body = this.$t(p + "next_" + this.nextCopy + "_body", { shop: this.shop.title });
+      const at = this.nextCopy === "service_delivered" && this.basket.delivery_at;
+      if (!at) return body;
+      return this.$t("order_service.progress.sub_finished", { date: this.format.moment(localMoment(new Date(at), Intl.DateTimeFormat().resolvedOptions().timeZone)) }) + " " + body;
     },
     rejectReason() {
       const reason = Order.RejectReasons[this.basket.reject];
@@ -171,6 +193,31 @@ export default {
       return adjusted ? this.$t(p + "items_adjusted", adjusted) : this.$t(p + "items_all");
     },
 
+    // ―――――――――――――――― 📅 Schedule (service) ――――――――――――――――
+    format() {
+      return serviceFormat(this.getCurrentLanguage().full_locale);
+    },
+    schedule() {
+      return this.service ? serviceSchedule(this.basket) : [];
+    },
+    /** Reservations the shop has not approved yet. */
+    pending() {
+      return this.schedule.filter((entry) => entry.state === "pending");
+    },
+    /** First to last reserved date; a time the customer only asked for is not reserved. */
+    scheduleDates() {
+      const days = this.schedule.filter((entry) => entry.from && entry.state !== "ask").flatMap((entry) => [entry.from.day, entry.to?.day ?? entry.from.day]);
+      return days.length ? this.format.span(Math.min(...days), Math.max(...days)) : null;
+    },
+    /** The state that needs attention first speaks for all dates. */
+    scheduleNote() {
+      const total = this.schedule.length;
+      const count = (state) => this.schedule.filter((entry) => entry.state === state).length;
+      const state = ["pending", "released", "held", "ask", "confirmed"].find(count);
+      if (total === 1 || state === "held") return this.$t("order_service.schedule.state." + (state === "pending" ? "shop_approves" : state));
+      return this.$t("vendor_fulfillment.progress.schedule_" + state, { n: this.formatNumber(count(state)), total: this.formatNumber(total) }, count(state));
+    },
+
     // ―――――――――――――――― 📦 Package ――――――――――――――――
     massUnit() {
       return ShopOptionsHelper.GetMassUnit(this.shop);
@@ -195,9 +242,11 @@ export default {
       return own?.title || (ShopTransportations[type] ? this.$t(ShopTransportations[type].name) : null);
     },
 
-    // ―――――――――――――――― 🚚 Ship to ――――――――――――――――
+    // ―――――――――――――――― 🚚 Ship to, or where the service takes place ――――――――――――――――
     shipToName() {
       const receiver = this.basket.receiver_info;
+      // A shop can sell services without asking for an address.
+      if (this.service && !receiver) return null;
       if (this.collective) return receiver ? this.$t("vendor_fulfillment.progress.ship_to_warehouse", { shop: this.shop.title }) : null;
       return receiver?.name || this.basket.buyer?.name || null;
     },
@@ -210,9 +259,12 @@ export default {
     formatNumber(value) {
       return new Intl.NumberFormat(this.$i18n?.locale, { maximumFractionDigits: 3 }).format(value || 0);
     },
-    /** The page gives each card its id; a card that is not rendered yet is skipped. */
+    stageIcon({ state, icon }) {
+      return state === "done" ? "check" : state === "now" && this.progress.stopped ? "ban" : icon;
+    },
+    /** Each card has its id on the page; a card that is not rendered yet is skipped. */
     go(target) {
-      document.getElementById("vendor-order-" + target)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById(SERVICE_CARDS[target] ?? "vendor-order-" + target)?.scrollIntoView({ behavior: "smooth", block: "start" });
     },
   },
 };
@@ -261,6 +313,8 @@ export default {
   &__next-text { color: var(--sd-modern-muted); font-size: 12px; line-height: 18px; }
   &__countdown { color: var(--progress-ink); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
   &__go :deep(.b-order-processing-icon) { flex: none; }
+  // "Start" points in the reading direction.
+  .v-locale--is-rtl &__turn { transform: scaleX(-1); }
 
   // ━━━ Facts
   &__facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin: 16px 0 0; }

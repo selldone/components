@@ -35,7 +35,7 @@ Service configuration shows a Rental terms section for the Rental model. `BProdu
 
 In Inventory, each rental type can add an extra price per day, or per hour for hourly rentals, and hourly capacity counts the items out in each clock hour.
 
-On the order page, `SServiceRentalPanel` shows the rental's state (not picked up, picked up, overdue, returned), its times, location and deposit. Merchants can mark the pickup and return, undo either, extend the return with an optional extra bill, and request, collect or return the deposit. Customers see the same panel without actions.
+On the order page, the Service progress card (`BOrderServiceRental`) shows the rental from pickup to return and deposit. Merchants can mark the pickup and return, undo either, extend the return with an optional extra bill, and request, collect or return the deposit. Vendors read the pickup and return. Customers see the rental's state, times, location and deposit in `SServiceRentalPanel`.
 
 ## Editing and saving
 

@@ -733,6 +733,11 @@ BUG: vutify size table haa ro kheyli riz mikone!!!!
     --v-medium-emphasis-opacity: 0.9;
   }
 
+  // An empty checkbox is a quiet outline; the checked one stands out.
+  .v-checkbox-btn .v-selection-control__input > .v-icon {
+    --v-medium-emphasis-opacity: 0.45;
+  }
+
   .v-list {
     .v-list-subheader {
       --v-medium-emphasis-opacity: 0.5;

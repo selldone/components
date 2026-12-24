@@ -1143,6 +1143,7 @@
       }"
     >
       <b-order-payment-table
+        ref="table"
         :cod-enable="codEnable"
         :is-role-panel="isRolePanel"
         :order="order"
@@ -2904,6 +2905,10 @@ export default {
     },
   },
   methods: {
+    /** Opens the new bill form with the amount that is left. */
+    createBill() {
+      this.$refs.table?.showAddPayment(this.$refs.table.bills_remains);
+    },
     getMerchantResourceRoute(name, parameter, resource, region) {
       if (!this.modern || !this.isMerchantOrderContext || !resource?.id || resource.deleted_at) return null;
       // 🔏 The read permission must belong to the same shop as the order.

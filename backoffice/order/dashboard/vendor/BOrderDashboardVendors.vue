@@ -135,6 +135,7 @@
     >
       <li
         v-for="vendor_order in vendorOrders"
+        :id="'order-vendor-' + vendor_order.id"
         :key="vendor_order.id"
         class="b-order-vendors__item"
       >

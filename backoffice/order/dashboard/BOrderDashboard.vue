@@ -207,7 +207,7 @@
       ></s-order-delivery-state>
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Pre Payment Slot ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
-      <slot name="pre-payment" :openReject="openOrderRejection"></slot>
+      <slot name="pre-payment" :openReject="openOrderRejection" :createBill="createBill" :updateState="updateState"></slot>
 
       <b-order-dashboard-subscription
         v-if="isModernSubscription"
@@ -219,6 +219,7 @@
 
       <b-order-dashboard-payment
         v-if="basket && !IS_VENDOR_PANEL /*🟢 Not Vendor Panel 🟢*/"
+        ref="payment"
         :order="basket"
         :shop="shop"
         :modern="modern"
@@ -240,7 +241,7 @@
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ List > Items ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <v-lazy
         v-if="!isAvocado && has_local_processing_items"
-        :id="modernVendorPanel ? 'vendor-order-items' : undefined"
+        :id="modernVendorPanel ? 'vendor-order-items' : 'order-items'"
         :options="{ threshold: 0 }"
         :class="{ 'b-order-dashboard__basket': modern }"
         :min-height="modern ? undefined : 200"
@@ -344,6 +345,7 @@
 
       <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Other sections ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
       <slot
+        :createBill="createBill"
         :deliveryReturn="deliveryReturn"
         :getDeliveryServiceOrderInfo="getDeliveryServiceOrderInfo"
         :setTracking="setTracking"
@@ -666,7 +668,7 @@ export default {
       return this.modern && this.isHyper && this.type === "HYP" && !this.IS_VENDOR_PANEL && !this.isFulfillment;
     },
     modernVendorPanel() {
-      return this.modern && this.IS_VENDOR_PANEL && this.type === ProductType.PHYSICAL.code;
+      return this.modern && this.IS_VENDOR_PANEL && [ProductType.PHYSICAL.code, ProductType.SERVICE.code].includes(this.type);
     },
     vendorReadOnly() {
       return this.modernVendorPanel && (!this.vendor ||
@@ -848,6 +850,10 @@ export default {
       } catch {
         // A storage restriction must not prevent changing the current layout.
       }
+    },
+    /** Opens the bill form of the payment card with the amount that is left. */
+    createBill() {
+      this.$refs.payment?.createBill();
     },
     //―――――――――――――――― Order ▶ Update basket status ――――――――――――――――
 

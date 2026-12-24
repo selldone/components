@@ -180,7 +180,7 @@ export default {
   &__arrow {
     margin-block-end: 3px;
     color: var(--sd-modern-muted);
-    :global(.v-locale--is-rtl) & {
+    .v-locale--is-rtl & {
       transform: scaleX(-1);
     }
   }

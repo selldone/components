@@ -91,10 +91,15 @@ const leaf = (name) =>
               Vue.h(
                 "table",
                 null,
+                [Vue.h("thead", null, headers.map(({ key, value, title, ...column }) => slots[`header.${key || value}`]?.({
+                  column: { ...column, key, title }, getSortIcon: () => "sort",
+                  allSelected: attrs.modelValue.length === attrs.items.length, someSelected: !!attrs.modelValue.length,
+                  selectAll: (all) => attrs["onUpdate:modelValue"](all ? [...attrs.items] : []),
+                }))),
                 Vue.h(
                   "tbody",
                   null,
-                  attrs.items.map((item, index) =>
+                  attrs.items.map((item, index) => [
                     Vue.h(
                       "tr",
                       {
@@ -137,8 +142,9 @@ const leaf = (name) =>
                         );
                       }),
                     ),
-                  ),
-                ),
+                    attrs.expanded?.includes(item) ? slots["expanded-row"]({ item, columns: headers }) : null,
+                  ]),
+                )],
               ),
               slots.bottom?.(),
             ]),
@@ -168,6 +174,7 @@ const leaf = (name) =>
 function dependency(name) {
   if (name === "vue") return Vue;
   if (name === "./BOrderCartItemDetails.vue") return { default: CartItemDetails };
+  if (itemParts[name]) return itemParts[name];
   if (name.endsWith("getValuationChoiceImage")) return valuationChoiceImage;
   if (name.endsWith("/valuation/SProductSectionValuation.vue")) return { default: ProductValuation };
   if (name === "lodash-es") return { debounce };
@@ -246,6 +253,19 @@ async function loadCartComponent(name, id) {
     render: evaluate(template.code, dependency).render,
   };
 }
+// The row and its details have their own tests with real copy; here they only prove what the table gives them.
+const itemPart = (name) => ({
+  default: { name, inheritAttrs: false, setup: (_, { attrs }) => () => { calls.push({ name, attrs }); return Vue.h("section", { class: name }, attrs.product?.title); } },
+});
+const itemParts = {
+  "./item/BOrderCartItemHeading.vue": itemPart("BOrderCartItemHeading"),
+  "./item/BOrderCartItemPanel.vue": itemPart("BOrderCartItemPanel"),
+  "./item/basket-item": {
+    customSize: (item) => item.preferences?.dim_unit ? { mode: "area", unit: item.preferences.dim_unit } : null,
+    lineSaving: (item) => Number(item.offer_amount) || null,
+  },
+  "../dashboard/service/service-order": { serviceFormat: () => ({ money: (amount, currency) => `${amount} ${currency}` }) },
+};
 const ProductValuation = await loadCartComponent("../../../storefront/product/section/valuation/SProductSectionValuation.vue", "data-v-cart-valuation-test");
 const CartItemDetails = await loadCartComponent("./BOrderCartItemDetails.vue", "data-v-cart-item-test");
 const Cart = await loadCartComponent("./BOrderCart.vue", "data-v-cart-role-test");
@@ -445,6 +465,8 @@ function mount(overrides = {}, data = {}, route = { params: {}, matched: [] }, t
     IMAGE_SIZE_SMALL: 64,
     getShopImagePath: (path) => path,
     isBoolean: (value) => typeof value === "boolean",
+    $n: (value) => String(value),
+    getCurrentLanguage: () => ({ full_locale: "en-US" }),
   });
   const target = document.createElement("div");
   document.body.append(target);
@@ -652,89 +674,85 @@ test("ordinary shop carts retain their existing row behavior and selection initi
   mounted.app.unmount();
 });
 
-test("processing rows keep variations, plan details and valuation in the product disclosure", async () => {
+/** The last attributes the table gave a row part, by item. */
+const given = (name) => new Map(calls.filter((call) => call.name === name).map(({ attrs }) => [attrs.item.id, attrs]));
+
+test("processing rows open one by one or all at once, and stay open when the order loads again", async () => {
   const { app, target, instance } = mount({ isRolePanel: false });
+  const panels = () => Array.from(target.querySelectorAll(".b-order-cart-table-modern__opened .BOrderCartItemPanel"), (panel) => panel.textContent);
   try {
-    const [productRow, customRow] = target.querySelectorAll("tbody > tr");
-    const [productDetails, customDetails] = [productRow, customRow].map((row) => {
-      const disclosures = row.querySelectorAll("details");
-      assert.equal(disclosures.length, 1, "One native disclosure per compact product row");
-      return disclosures[0];
-    });
-    const productSummary = productDetails.querySelector("summary");
-    const customSummary = customDetails.querySelector("summary");
-    assert.equal(productDetails.open, false);
-    assert.equal(customDetails.open, false);
     assert.equal(instance.modern_headers.some(({ key }) => key === "variant"), false);
-    assert.match(productSummary.textContent, /Complete product title/);
-    assert.match(customSummary.textContent, /Personalized product/);
-    const codes = (summary) => Array.from(summary.querySelectorAll(".b-order-cart-table-modern__item-codes bdi"),
-      (code) => code.textContent);
-    assert.deepEqual(codes(productSummary), ["VARIANT-SKU", "VARIANT-MPN"]);
-    assert.deepEqual(codes(customSummary), ["CUSTOM-SKU", "CUSTOM-MPN"]);
-    assert.equal(productSummary.querySelector(".b-order-cart-table-modern__valuation-badge"), null);
-    const customized = customSummary.querySelector("button.b-order-cart-table-modern__valuation-badge");
-    assert.ok(customized, "The customized product exposes a keyboard-focusable preview");
-    assert.match(customized.textContent, /basket_item_customized/);
-    assert.notEqual(display(customized), "none");
-    assert.equal(customized.querySelector(".b-order-cart-table-modern__customization-dot").getAttribute("aria-hidden"), "true");
-    const customTooltip = document.getElementById(customized.getAttribute("aria-describedby"));
-    assert.equal(customTooltip.getAttribute("role"), "tooltip");
-    assert.deepEqual(Array.from(customTooltip.querySelectorAll("dt, dd"), (entry) => entry.textContent.trim()), [
-      "Engraving", "Engrave this exact text", "Gift wrap", "global.actions.no",
-    ]);
-    const variant = productRow.querySelector("button.b-order-cart-table-modern__variant-trigger");
-    assert.equal(variant.closest("details"), null);
-    assert.match(variant.getAttribute("aria-label"), /Complete product title/);
-    assert.equal(variant.getAttribute("aria-controls"), productDetails.id);
-    assert.match(variant.textContent, /Fixture Blue.*Fixture style/);
-    const tooltip = productRow.querySelector(".b-order-cart-table-modern__variant-help");
-    assert.match(tooltip.textContent, /global.variants.color.*Fixture Blue/);
-    assert.match(tooltip.textContent, /global.variants.style.*Fixture style/);
-    assert.ok(calls.some(({ name, attrs }) => name === "v-tooltip" &&
-      attrs["open-on-focus"] === "" && attrs["open-delay"] === 120));
-    assert.equal(customRow.querySelector("button.b-order-cart-table-modern__variant-trigger"), null);
-    await click(variant);
-    assert.equal(productDetails.open, true);
-    assert.equal(customDetails.open, false);
-    await click(variant);
-    assert.equal(productDetails.open, false);
-    for (const [details, summary, value] of [
-      [productDetails, productSummary, "Care plan"],
-      [productDetails, productSummary, "Shipping Tax"],
-      [customDetails, customSummary, "Engrave this exact text"],
-    ]) {
-      assert.ok(Array.from(details.children).some((child) => child !== summary && child.textContent.includes(value)));
-      const collapsed = summary.cloneNode(true);
-      collapsed.querySelectorAll('[role="tooltip"]').forEach((tooltip) => tooltip.remove());
-      assert.ok(!collapsed.textContent.includes(value));
-    }
+    assert.deepEqual(panels(), []);
     const selected = Array.from(instance.getCheckedItems(), ({ id }) => id);
-    customized.click();
+    given("BOrderCartItemHeading").get(32).onToggle();
     await Vue.nextTick();
-    assert.equal(customDetails.open, false, "Activating the tooltip leaves the native disclosure closed");
-    await click(customSummary);
-    assert.equal(customDetails.open, true);
-    assert.equal(productDetails.open, false);
-    assert.deepEqual(Array.from(instance.getCheckedItems(), ({ id }) => id), selected);
-    const preferences = Array.from(customDetails.querySelectorAll("button")).find((button) =>
-      button.textContent.includes("process_center.modern.basket_valuation_preferences"),
-    );
-    assert.equal(target.querySelector('[role="dialog"]'), null);
-    await click(preferences);
-    const dialog = target.querySelector('[role="dialog"]');
-    assert.match(dialog.textContent, /Engraving.*Engrave this exact text/s);
-    assert.equal(instance.valuation_activator, preferences);
-    await click(dialog.querySelector(".b-order-cart-valuation__close"));
-    assert.equal(target.querySelector('[role="dialog"]'), null);
-    await click(customSummary);
-    assert.equal(customDetails.open, false);
+    assert.deepEqual(panels(), ["Personalized product"]);
+    assert.equal(target.querySelector(".b-order-cart-table-modern__opened > td").getAttribute("colspan"), "4", "The details use the whole table width");
+    assert.equal(target.querySelectorAll(".b-order-cart-table-modern__row--open").length, 1);
+    assert.deepEqual([31, 32].map((id) => given("BOrderCartItemHeading").get(id).open), [false, true]);
+
+    const all = target.querySelector(".b-order-cart-table-modern__all");
+    assert.equal(all.textContent.trim(), "process_center.modern.basket_expand_all");
+    await click(all);
+    assert.deepEqual(panels(), ["Complete product title", "Personalized product"]);
+    assert.equal(all.textContent.trim(), "process_center.modern.basket_collapse_all");
+    instance.items.splice(0, 2, ...instance.items.map((item) => ({ ...item })));
+    await Vue.nextTick();
+    assert.equal(panels().length, 2);
+    await click(all);
+    assert.deepEqual(panels(), []);
+    assert.deepEqual(Array.from(instance.getCheckedItems(), ({ id }) => id), selected, "Opening rows never changes the availability choice");
   } finally {
     app.unmount();
   }
 });
 
-test("row identity falls back per identifier and customization previews show recorded choices", async () => {
+test("quantity, total and availability follow the adjustment, the reader and the choice", async () => {
+  const [product, custom] = fixtures;
+  const items = [
+    { ...product, currency: "USD", price: 10, offer_amount: 4 },
+    { ...custom, count: 1.5, preferences: { dim_unit: "cm" }, check: true, price: null },
+  ];
+  const text = (row, key) => cell(row, key).querySelector(".v-data-table__td-value").textContent.trim();
+  const { app, target, instance } = mount({ isRolePanel: false, items });
+  try {
+    const [first, second] = target.querySelectorAll("tr.v-data-table__tr--mobile");
+    assert.match(text(first, "count"), /1\.5 kg/);
+    assert.match(text(first, "count"), /basket_of_ordered 2/);
+    assert.match(text(second, "count"), /basket_in_area/);
+    assert.doesNotMatch(text(second, "count"), /basket_of_ordered/);
+    assert.ok(calls.some(({ name, attrs }) => name === "u-price" && attrs.amount === 16));
+    assert.match(text(first, "price"), /basket_off/);
+    assert.equal(text(second, "price"), "—", "A missing price is never shown as zero");
+
+    await Vue.nextTick();
+    assert.equal(given("BOrderCartItemHeading").get(31).excluded, false);
+    const checkbox = first.querySelector('input[type="checkbox"]');
+    assert.match(checkbox.getAttribute("aria-label"), /deselect_item: Complete product title/);
+    checkbox.click();
+    await Vue.nextTick();
+    assert.equal(given("BOrderCartItemHeading").get(31).excluded, true);
+    assert.ok(first.querySelector(".b-order-cart-table-modern__number--excluded"));
+    assert.deepEqual(Array.from(instance.getCheckedItems(), ({ id }) => id), [32]);
+    await click(first.querySelector(".b-order-cart-table-modern__adjust"));
+    assert.equal(instance.count_adjustment_dialog, true);
+  } finally {
+    app.unmount();
+  }
+
+  const basket = { id: 21, type: "PHYSICAL", status: "Payed", delivery_state: "SentOrder" };
+  const sent = mount({ isRolePanel: false, items: [items[0], { ...items[1], check: false }], basket, checkable: false });
+  try {
+    const states = Array.from(sent.target.querySelectorAll(".b-order-cart-table-modern__recorded"), (state) => state.textContent.trim());
+    assert.deepEqual(states, ["process_center.modern.basket_item_included", "process_center.modern.basket_item_excluded"]);
+    assert.equal(sent.target.querySelector('input[type="checkbox"], .b-order-cart-table-modern__adjust'), null, "A sent order is read only");
+    assert.deepEqual([31, 32].map((id) => given("BOrderCartItemHeading").get(id).excluded), [false, true]);
+  } finally {
+    sent.app.unmount();
+  }
+});
+
+test("row identity falls back per identifier and the details get the recorded form choices", async () => {
   const [product, custom] = fixtures;
   const file = "https://example.test/fixture-upload.pdf";
   const imagePath = (digit) => `shops/1/valuations/1/options/${digit.repeat(64)}.webp`;
@@ -774,58 +792,25 @@ test("row identity falls back per identifier and customization previews show rec
   ];
   const { app, target, instance } = mount({ isRolePanel: false, items });
   try {
-    const [normal, recorded, stale, historical, affirmative] = target.querySelectorAll("summary.b-order-cart-table-modern__item-heading");
-    assert.deepEqual(Array.from(normal.querySelectorAll(".b-order-cart-table-modern__item-codes bdi"),
-      (code) => code.textContent), ["VARIANT-SKU", "PRODUCT-MPN"]);
-    const badge = recorded.querySelector(".b-order-cart-table-modern__valuation-badge");
-    const tooltip = document.getElementById(badge.getAttribute("aria-describedby"));
-    assert.ok(tooltip, "The badge describes this item's recorded choices");
-    assert.deepEqual(Array.from(tooltip.querySelectorAll("dt"), (label) => label.textContent.trim()), [
-      "Gift wrap", "Extra copies", "Finishes", "Artwork",
-    ]);
-    const [wrap, copies, finishes, artwork] = Array.from(tooltip.querySelectorAll("dd"), (value) => value.textContent.trim());
-    assert.equal(wrap, "Plain packaging");
-    assert.equal(copies, "0");
-    assert.match(finishes, /Matte.*Satin/);
-    assert.doesNotMatch(finishes, /Gloss/);
-    assert.equal(artwork, "process_center.modern.basket_customization_file");
-    assert.doesNotMatch(tooltip.textContent, /fixture-upload\.pdf/);
-    const choiceImages = Array.from(tooltip.querySelectorAll("img"));
-    assert.deepEqual(choiceImages.map((image) => image.getAttribute("src")), [wrapImage, matteImage].map((path) => `/cdn-storage-public/${path}`));
-    assert.deepEqual(choiceImages.map((image) => image.parentElement.textContent.trim()), ["Plain packaging", "Matte"]);
-    assert.equal(display(choiceImages[0].parentElement), "inline-flex");
-    const expanded = recorded.closest("details");
-    const detailsImages = Array.from(expanded.querySelectorAll(".b-order-cart-item-details__thumbnail"));
-    assert.deepEqual(detailsImages.map((image) => image.getAttribute("src")), choiceImages.map((image) => image.getAttribute("src")));
-    const [wrapThumbnail, matteThumbnail] = detailsImages;
-    for (const thumbnail of detailsImages) {
-      const trigger = thumbnail.closest("button");
-      const preview = document.getElementById(trigger.getAttribute("aria-describedby"));
-      assert.equal(preview.getAttribute("role"), "tooltip");
-      assert.equal(preview.querySelector("img").getAttribute("src"), thumbnail.getAttribute("src"));
-    }
-    assert.match(wrapThumbnail.closest("button").getAttribute("aria-label"), /Gift wrap.*Plain packaging/);
-    assert.match(matteThumbnail.closest("button").getAttribute("aria-label"), /Finishes.*Matte/);
-    assert.ok(calls.some(({ name, attrs }) => name === "v-tooltip" &&
-      attrs["open-on-hover"] === "" && attrs["open-on-focus"] === "" && attrs["open-on-click"] === "" &&
-      attrs["open-delay"] === 150));
-    wrapThumbnail.dispatchEvent(new document.defaultView.Event("error"));
-    await Vue.nextTick();
-    assert.equal(expanded.querySelectorAll(".b-order-cart-item-details__thumbnail").length, 1);
-    assert.match(expanded.textContent, /Plain packaging/);
-    assert.equal(stale.querySelector(".b-order-cart-table-modern__valuation-badge"), null);
-    assert.equal(stale.querySelector('[role="tooltip"]'), null);
-    assert.equal(stale.closest("details").querySelector(".b-order-cart-item-details__thumbnail"), null);
-    assert.equal(stale.closest("details").querySelector(".b-order-cart-item-details__check"), null);
-    const historicalThumbnail = historical.closest("details").querySelector(".b-order-cart-item-details__thumbnail");
-    assert.equal(historicalThumbnail.getAttribute("src"), `/cdn-storage-public/${wrapImage}`);
-    assert.match(historicalThumbnail.closest("button").getAttribute("aria-label"), /Plain packaging/);
-    const historicalBadge = historical.querySelector(".b-order-cart-table-modern__valuation-badge");
-    const historicalTooltip = document.getElementById(historicalBadge.getAttribute("aria-describedby"));
-    assert.equal(historicalTooltip.querySelector("img").getAttribute("src"), historicalThumbnail.getAttribute("src"));
-    assert.match(historicalTooltip.textContent, /Plain packaging/);
-    assert.equal(historical.closest("details").querySelector(".b-order-cart-item-details__check")?.textContent.trim(), "close");
-    assert.equal(affirmative.closest("details").querySelector(".b-order-cart-item-details__check")?.textContent.trim(), "check");
+    const rows = given("BOrderCartItemHeading");
+    assert.deepEqual([rows.get(31).sku, rows.get(31).mpn], ["VARIANT-SKU", "PRODUCT-MPN"]);
+    assert.deepEqual([31, 32, 33, 34, 35].map((id) => rows.get(id).valuation), [0, 4, 1, 1, 1], "Only answered questions are counted");
+    await click(target.querySelector(".b-order-cart-table-modern__all"));
+    const details = given("BOrderCartItemPanel");
+    const answers_of = (id) => Object.fromEntries(details.get(id).valuation.map(({ title, choices }) => [title, choices.map(({ label, image }) => [label, image])]));
+    const cdn = (path) => `/cdn-storage-public/${path}`;
+    const plain = (value) => JSON.parse(JSON.stringify(value));
+    const none = { Engraving: [], "Gift wrap": [], "Extra copies": [], Finishes: [], Artwork: [], "Empty choices": [] };
+    const recorded = plain(answers_of(32));
+    assert.deepEqual(Object.keys(recorded), Object.keys(none), "Every question of the form is listed, answered or not");
+    assert.deepEqual(recorded["Gift wrap"], [["Plain packaging", cdn(wrapImage)]]);
+    assert.deepEqual(recorded["Extra copies"].map(([label]) => label), ["0"]);
+    assert.deepEqual(recorded.Finishes.map(([label, image]) => [label, image || null]), [["Matte", cdn(matteImage)], ["Satin", null]], "Only pictures from the form's own storage are shown");
+    assert.deepEqual(recorded.Artwork.map(([label]) => label), ["process_center.modern.basket_customization_file"]);
+    assert.deepEqual(plain(answers_of(33)).removedField.map(([label]) => label), ["stale value"]);
+    assert.deepEqual(plain(answers_of(34))["Gift wrap"], [["Plain packaging", cdn(wrapImage)]], "Older orders stored a switch as text");
+    assert.deepEqual(plain(answers_of(35))["Gift wrap"].map(([label]) => label), ["global.actions.yes"]);
+    assert.equal(details.get(31).valuation.length, 0);
 
     instance.showCustomizeDetail(instance.items[1]);
     await Vue.nextTick();
@@ -894,7 +879,8 @@ test("vendor availability retains zero selections, native metadata and the exact
   assert.equal(mounted.instance.modernVendorPanel, true);
   assert.ok(mounted.target.querySelector('.b-order-cart-table-modern--vendor'));
   assert.match(mounted.target.textContent, /Complete product title/);
-  assert.match(mounted.target.textContent, /VARIANT-SKU/);
+  assert.equal(given("BOrderCartItemHeading").get(31).sku, "VARIANT-SKU");
+  assert.equal(given("BOrderCartItemHeading").get(31).pricing, false, "Vendors do not get the customer's prices");
   assert.ok(calls.some(({ name, attrs }) => name === 'u-price' && attrs.amount === fixtures[0].vendor_price && attrs.currency === 'BTC'));
   await Vue.nextTick();
   const selected = mounted.target.querySelector('input[type="checkbox"]:checked');

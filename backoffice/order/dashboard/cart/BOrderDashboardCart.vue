@@ -14,7 +14,7 @@
 
 <template>
   <div
-    :class="modern ? ['sd-modern-widget b-order-cart-modern', { 'b-order-cart-modern--vendor': modernVendorPanel, 'b-order-cart-modern--pos': isPOS }] : { '-activated': in_this_step, 'widget shadow my-3 mx-1 mx-md-3': true }"
+    :class="modern ? ['sd-modern-widget b-order-cart-modern', { 'b-order-cart-modern--vendor': modernVendorPanel }] : { '-activated': in_this_step, 'widget shadow my-3 mx-1 mx-md-3': true }"
     class="text-start"
   >
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Header ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
@@ -729,10 +729,6 @@ export default {
   &__actions > .v-btn--disabled :deep(.v-btn__overlay) { opacity: 0; }
   .lottery-prize { color: inherit; background: var(--sd-modern-inset); }
   @media (max-width: 600px) { &.sd-modern-widget { padding: 17px 13px; } &__summary { gap: 8px; } }
-  @media (max-width: 600px) {
-    &--pos :deep(.b-order-cart-table-modern.sd-modern-data-table .v-data-table__tr--mobile > td:has(.b-order-cart-table-modern__product)) { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 6px; }
-    &--pos :deep(.b-order-cart-table-modern.sd-modern-data-table .v-data-table__tr--mobile > td:has(.b-order-cart-table-modern__product) > .v-data-table__td-value) { width: 100%; }
-  }
 }
 
 .lottery-prize {

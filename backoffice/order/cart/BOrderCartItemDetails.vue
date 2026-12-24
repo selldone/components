@@ -99,7 +99,7 @@
   </template>
   <div
     v-if="pricing && (item.vendor_price || item.offer_amount || item.tax)"
-    :class="inline ? 'b-order-cart-item-details__pricing' : 'b-order-cart-table-modern__price-annotations'"
+    class="b-order-cart-table-modern__price-annotations"
   >
     <!-- --- Vendor Price --- -->
 
@@ -156,7 +156,7 @@
     </div>
   </div>
   <component
-    :is="modern && !inline ? 'details' : 'div'"
+    :is="modern ? 'details' : 'div'"
     v-if="
       valuation &&
       item.preferences?.valuation &&
@@ -167,14 +167,13 @@
       modern ? 'b-order-cart-table-modern__valuation' : 'small border-top'
     "
   >
-    <summary v-if="modern && !inline">
+    <summary v-if="modern">
       <v-icon size="16">tune</v-icon>
       {{ $t("process_center.modern.basket_valuation_details") }}
       <v-icon class="b-order-cart-table-modern__disclosure-icon" size="14"
         >expand_more</v-icon
       >
     </summary>
-    <h4 v-else-if="inline" class="b-order-cart-item-details__heading">{{ $t('process_center.modern.basket_valuation_details') }}</h4>
     <u-text-value-dashed
       v-for="({ field, choices }, j) in valuationRows"
       :key="j"
@@ -274,7 +273,6 @@ export default {
     item: { type: Object, required: true },
     product: Object,
     modern: Boolean,
-    inline: Boolean,
     orderOptions: Boolean,
     pricing: Boolean,
     valuation: Boolean,
@@ -376,15 +374,6 @@ export default {
   display: contents;
 }
 
-.b-order-cart-item-details__pricing {
-  margin-block-start: 6px;
-  text-align: start;
-}
-.b-order-cart-item-details__heading {
-  margin: 0 0 4px;
-  font-size: inherit;
-  font-weight: 500;
-}
 .b-order-cart-item-details__choices,
 .b-order-cart-item-details__choice {
   display: inline-flex;
