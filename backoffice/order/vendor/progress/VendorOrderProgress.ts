@@ -20,7 +20,8 @@
 /**
  * One way of fulfilling an order.
  * `states`: delivery states in order; the state an order is in names the last stage it finished.
- * `stages`: glyph of {@see BOrderProcessingIcon} and the order timestamp recorded when the stage finished.
+ * `stages`: glyph of {@see BOrderProcessingIcon}, the order timestamp recorded when the stage finished,
+ * and `todo` when an unfinished stage says something else than the same stage of other orders.
  * `next`: per finished-stage count, the copy key and the card that holds the action.
  */
 const SHIPPED = {
@@ -60,19 +61,59 @@ const SERVICE = {
   ],
 };
 
-/** `pending`: reservations of a service order that the shop has not approved yet; the service cannot start before that. */
+/** The shop keeps the codes: the vendor checks them, and only the shop marks the order as delivered. */
+const VIRTUAL = {
+  states: ["CheckQueue", "OrderConfirm", "PreparingOrder", "ToCustomer"],
+  stages: [
+    { key: "review", icon: "basket", at: "reserved_at" },
+    { key: "confirmation", icon: "selected", at: "confirmed_at" },
+    { key: "preparation", todo: "codes", icon: "key", at: null },
+    { key: "delivered", todo: "shop_delivers", icon: "check", at: "delivery_at" },
+  ],
+  next: [
+    { key: "virtual_review", target: "items" },
+    { key: "virtual_review", target: "items" },
+    { key: "virtual_confirmed", target: "preparation" },
+    { key: "virtual_ready", target: null },
+    { key: "delivered", target: null },
+  ],
+};
+
+/** The customer downloads from the payment on, so the payment is a stage and the vendor only confirms the files. */
+const FILE = {
+  states: [],
+  stages: [
+    { key: "review", icon: "basket", at: "reserved_at" },
+    { key: "payment", icon: "payment", at: "payment_at" },
+    { key: "confirmation", todo: "files", icon: "selected", at: "confirmed_at" },
+  ],
+  next: [
+    { key: "file_review", target: "items" },
+    { key: "file_review", target: "items" },
+    { key: "file_review", target: "items" },
+    { key: "file_confirmed", target: null },
+  ],
+};
+
+/**
+ * `pending`: what the shop still has to do, as a count. A service cannot start before its reservations are approved;
+ * a virtual order can be prepared while codes are missing, but the customer does not have them all.
+ */
 export function vendorOrderProgress(order, pending = 0) {
-  const service = order?.type === "SERVICE";
-  const { states, stages: steps, next: actions } = service ? SERVICE : SHIPPED;
-  const reached = states.indexOf(order?.delivery_state) + 1;
+  const flow = { SERVICE, VIRTUAL, FILE }[order?.type] ?? SHIPPED;
+  const { states, stages: steps, next: actions } = flow;
+  const confirmed = SHIPPED.states.indexOf(order?.delivery_state) > 0;
+  const paid = order?.status === "Payed" || !!order?.payment_at;
+  const reached = flow === FILE ? (!paid ? 1 : confirmed ? 3 : 2) : states.indexOf(order?.delivery_state) + 1;
   const canceled = order?.status === "Canceled";
   const rejected = !canceled && !!order?.reject;
-  // A service starts after its payment; goods may also be paid on delivery.
-  const waiting = !canceled && !(service ? ["Payed"] : ["Payed", "COD"]).includes(order?.status);
+  // Only goods may be paid on delivery; everything else starts after its payment.
+  const waiting = !canceled && !(flow === SHIPPED ? ["Payed", "COD"] : ["Payed"]).includes(order?.status);
   const stopped = canceled || rejected;
 
   const stages = steps.map((stage, index) => ({
     key: stage.key,
+    todo: stage.todo ?? stage.key,
     icon: stage.icon,
     state: index < reached ? "done" : index === reached ? "now" : "todo",
     // The line after a stage takes the state of the stage it leads to.
@@ -86,9 +127,13 @@ export function vendorOrderProgress(order, pending = 0) {
       ? { key: "rejected", target: null }
       : waiting
         ? { key: "waiting", target: null }
-        : service && reached === 2 && pending
+        : flow === SERVICE && reached === 2 && pending
           ? { key: "service_approval", target: "schedule" }
-          : actions[reached];
+          : flow === VIRTUAL && reached === 3 && pending
+            ? { key: "virtual_missing", target: "items" }
+            : actions[reached];
 
-  return { reached, canceled, rejected, waiting, stopped, done: reached === steps.length && !stopped, stages, next };
+  // The vendor has nothing left to do, even when the shop still has to mark the order as delivered.
+  const done = !stopped && (reached === steps.length || next.key === "virtual_ready");
+  return { reached, confirmed, canceled, rejected, waiting, stopped, done, stages, next };
 }

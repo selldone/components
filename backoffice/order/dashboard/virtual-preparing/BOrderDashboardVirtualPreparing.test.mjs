@@ -62,6 +62,7 @@ const productTypes = evaluate(
     throw new Error(`Unexpected enum import: ${name}`);
   },
 );
+const codeHelpers = evaluate(readFileSync(new URL("../../cart/item/basket-item.ts", import.meta.url), "utf8"), () => ({}));
 const DateConverter = {
   convertToLocalTime: (value) => new Date(value),
   GetLocalTimeString: (value) => `local:${value}`,
@@ -123,6 +124,9 @@ async function load(file) {
     if (name === "@selldone/components-vue/mixin/date/DateMixin.ts")
       return { default: dateMixin };
     if (name.includes("DateConverter")) return { DateConverter };
+    if (name.endsWith("/vendor_member.model.ts"))
+      return { VendorMemberTypes: { VendorMemberRegionCode: { ORDERS: "ORDERS" } } };
+    if (name.endsWith("/basket-item.ts")) return codeHelpers;
     if (name.includes("UCountDown.vue")) return { default: countdown };
     if (name.endsWith("/BOrderProcessingIcon.vue")) return { default: icon };
     if (name.endsWith("/BOrderStepStatus.vue")) return { default: stepStatus };
@@ -157,7 +161,9 @@ const fixture = {
     },
   ],
 };
-function context(component, basket, modern = true) {
+const shopRoute = { params: { shop_id: "fixture-shop", basket_id: "fixture-basket" }, matched: [{ meta: {} }] };
+const vendorRoute = { params: { vendor_id: 9, basket_id: "fixture-basket" }, matched: [{ meta: { vendor: true } }] };
+function context(component, basket, modern = true, values = {}) {
   const emitted = [];
   const target = {
     basket,
@@ -165,6 +171,8 @@ function context(component, basket, modern = true) {
     ...component.data?.(),
     writeShopAccess: (region) => region === "ORDERS",
     $emit: (...args) => emitted.push(args),
+    $route: shopRoute,
+    ...values,
   };
   for (const [key, getter] of Object.entries(component.computed || {}))
     Object.defineProperty(target, key, { get: () => getter.call(target) });
@@ -223,8 +231,22 @@ assert.deepEqual(plain(metadata[0]), {
   product_id: 47,
   title: "Fixture <digital> product",
   count: 2,
+  codes: null,
   records: [{ id: 5 }, { id: 6 }],
 });
+// 🟢 Vendor Panel 🟢 The vendor's own ORDERS access decides, never the shop's.
+const vendorRecord = { id: 9 };
+for (const [vendor, allowed] of [[vendorRecord, true], [vendorRecord, false], [undefined, true]]) {
+  const { target, emitted } = context(preparation, fixture, true, {
+    vendor, $route: vendorRoute, writeShopAccess: undefined,
+    writeVendorAccess: (record, region) => allowed && record === vendorRecord && region === "ORDERS",
+  });
+  const can = !!vendor && allowed;
+  assert.equal(target.can_prepare, can);
+  assert.equal(target.stepStatus, can ? "active" : null);
+  target.preparingOrder();
+  assert.equal(emitted.length, can ? 1 : 0);
+}
 assert.deepEqual(plain(context(preparation, {}).target.preparation_items), []);
 
 const passthrough = {
@@ -249,14 +271,15 @@ const button = {
     );
   },
 };
-const route = { shop_id: "fixture-shop", basket_id: "fixture-basket" };
-async function render(component, basket, modern = true, slot) {
+async function render(component, basket, modern = true, slot, vendor) {
   const app = Vue.createSSRApp({
-    render: () => Vue.h(component, { basket, modern }, slot),
+    render: () => Vue.h(component, { basket, modern, shop: { id: 1, title: "Fixture shop" }, ...(vendor && { vendor }) }, slot),
   });
-  app.config.globalProperties.$route = { params: route };
+  app.config.globalProperties.$route = vendor ? vendorRoute : shopRoute;
+  app.config.globalProperties.$n = String;
+  app.config.globalProperties.writeVendorAccess = () => true;
   app.config.globalProperties.$t = (key, values) =>
-    values ? `${key} ${values.units}/${values.records}` : key;
+    values ? `${key} ${Object.values(values).join("/")}` : key;
   app.config.globalProperties.$tm = () => [];
   app.config.globalProperties.writeShopAccess = (region) => region === "ORDERS";
   app.mixin({
@@ -302,6 +325,19 @@ assert.match(html, /fixture-shop/);
 assert.match(html, /fixture-basket/);
 assert.match(html, /data-variant="flat"/);
 assert.match(html, /data-size="x-large"/);
+const outputs = [{ name: "code", title: "Code" }];
+const vendorHtml = await render(preparation, {
+  ...fixture,
+  items: [{ ...fixture.items[0], check: true, product: { ...fixture.items[0].product, outputs },
+    virtual_items: [{ id: 5, status: "Payed", data: { code: "PRIVATE_OUTPUT" } }, { id: 6, status: "Payed", data: null }] }],
+}, true, undefined, vendorRecord);
+assert.match(vendorHtml, /VendorProcessCenterVirtualOrderPage_InputsOutputs/);
+assert.match(vendorHtml, /vendor_fulfillment.codes_subtitle Fixture shop/);
+assert.match(vendorHtml, /basket_codes_ready 1\/2/);
+assert.match(vendorHtml, /sd-modern-status__dot--warning/);
+assert.match(vendorHtml, /vendor_fulfillment.codes_guidance/);
+assert.match(vendorHtml, /VIT-5/);
+assert.doesNotMatch(vendorHtml, /PRIVATE_OUTPUT|BPageOrderVirtualInput|virtual_preparation_(subtitle|guidance)|virtual_record_summary/);
 const completed = await render(preparation, {
   ...fixture,
   delivery_state: "PreparingOrder",

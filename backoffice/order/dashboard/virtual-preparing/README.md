@@ -2,8 +2,13 @@
 
 The approved Refined view reuses the shared Modern Order Processing structure,
 header, status, help and action primitives. The `modern` prop defaults to `false`,
-so existing callers and vendor preparation retain their original widget and event
-contract.
+so existing callers retain their original widget and event contract.
+
+The vendor's own order page uses the same card with `vendor`. It is read only
+without the vendor's ORDERS write access, shows how many codes of each item are
+ready, and opens the vendor's Form, where codes can be read but only the shop adds
+them. The page leaves out the automatic completion below, because the shop
+completes a vendor order.
 
 Digital preparation lists real basket products, purchased units and the allocated
 `virtual_items` record IDs. More than three IDs use an inline disclosure. Output

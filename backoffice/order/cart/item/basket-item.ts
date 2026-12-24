@@ -138,6 +138,17 @@ export function deliveryCodes(item: Item, product: Product, basket: Item): { fie
   return { fields, rows };
 }
 
+/** Codes the customer should receive for these items; an item the vendor cannot provide needs none. */
+export function codeCount(items: Item[], basket: Item): { ready: number; total: number; missing: number } {
+  const confirmed = !!basket.delivery_state && basket.delivery_state !== "CheckQueue";
+  const rows = items
+    .filter((item) => item.check || !confirmed)
+    .flatMap((item) => deliveryCodes(item, item.product, basket)?.rows ?? [])
+    .filter((row) => row.status !== "Canceled");
+  const ready = rows.filter((row) => row.status).length;
+  return { ready, total: rows.length, missing: rows.length - ready };
+}
+
 /** Codes are gift money or keys: only the last four characters of a long one stay readable. */
 export const maskCode = (value: string) => (value.length > 7 ? "•••• " + value.slice(-4) : "••••");
 

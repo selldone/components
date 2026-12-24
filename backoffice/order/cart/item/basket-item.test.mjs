@@ -174,6 +174,17 @@ test("every ordered unit of a virtual product has a code row", () => {
   assert.deepEqual(["ABCD-1234", "1234"].map(helpers.maskCode), ["•••• 1234", "••••"]);
 });
 
+test("the codes of an order count each due unit once", () => {
+  const outputs = { outputs: [{ name: "code" }] };
+  const line = (values = {}) => ({ check: true, count: 2, product: outputs, virtual_items: [{ id: 1, status: "Payed", data: { code: "A" } }, { id: 2, status: "Canceled", data: { code: "OLD" } }], ...values });
+  const count = (items, values = {}) => helpers.codeCount(items, basket({ delivery_state: "OrderConfirm", ...values }));
+  assert.deepEqual(count([line(), line({ count: 1 })]), { ready: 2, total: 3, missing: 1 });
+  assert.deepEqual(count([line(), line({ check: false })]), { ready: 1, total: 2, missing: 1 }, "An item that is not provided needs no code");
+  assert.equal(count([line({ check: false })], { delivery_state: "CheckQueue" }).total, 2, "Nothing is excluded before the confirmation");
+  assert.deepEqual(count([{ check: true, count: 2, product: {} }]), { ready: 0, total: 0, missing: 0 });
+  assert.equal(count([line({ virtual_items: [] })], { status: "Reserved" }).total, 0, "Codes are due after the order is placed");
+});
+
 test("the customer form keeps answers to removed questions and leaves out notes", () => {
   const inputs = [{ name: "text", title: "Engraving" }, { name: "help", type: "note" }, { name: "logo", title: "Logo", type: "file" }];
   const files = [{ id: 1, key: "logo", filename: "a.pdf", size: 2048 }, { id: 2, key: "old-file", filename: "b.pdf" }];
@@ -297,6 +308,10 @@ test("volume prices, sizes, plans and codes show their own rows", async () => {
   assert.doesNotMatch(codes.text(), /ABCD/, "Codes stay masked until someone asks");
   assert.match(codes.text(), /•••• 1234 Sold Not added yet Missing/);
   assert.equal(JSON.parse([...codes.host.querySelectorAll("a")].find((link) => read(link) === "Add missing code").dataset.route).name, "BPageOrderVirtualInput");
+  // 🟢 Vendor Panel 🟢 Only the shop adds a code, so a vendor's link does not promise it.
+  const vendor = mount("BOrderCartItemPanel.vue", panel({ ...digital, view: "vendor", item: item({ count: 1, vendor_price: 21, virtual_items: [] }) }));
+  assert.doesNotMatch(vendor.text(), /Add missing code/);
+  assert.equal(JSON.parse([...vendor.host.querySelectorAll("a")].find((link) => read(link) === "Open Form").dataset.route).name, "VendorProcessCenterVirtualOrderPage_InputsOutputs");
   codes.button("Show codes").click();
   await flush();
   assert.match(codes.text(), /ABCD-1234/);

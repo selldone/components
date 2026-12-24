@@ -24,7 +24,7 @@
         <span class="b-order-vendor-progress__stage-text">
           <span class="b-order-vendor-progress__stage-label">{{ $t('vendor_fulfillment.progress.stage_' + stage.key) }}</span>
           <time v-if="stage.at" :datetime="stage.at" :title="getLocalTimeString(stage.at)" class="b-order-vendor-progress__stage-caption">{{ getLocalTimeString(stage.at, true) }}</time>
-          <span v-else-if="stage.state !== 'done'" class="b-order-vendor-progress__stage-caption">{{ $t(stage.state === 'now' && progress.stopped ? 'vendor_fulfillment.progress.stopped_here' : stage.state === 'now' && progress.next.key === 'service_approval' ? 'vendor_fulfillment.progress.waits_shop' : 'vendor_fulfillment.progress.todo_' + stage.key) }}</span>
+          <span v-else-if="stage.state !== 'done'" class="b-order-vendor-progress__stage-caption">{{ $t(stage.state === 'now' && progress.stopped ? 'vendor_fulfillment.progress.stopped_here' : stage.state === 'now' && progress.next.key === 'service_approval' ? 'vendor_fulfillment.progress.waits_shop' : 'vendor_fulfillment.progress.todo_' + stage.todo) }}</span>
         </span>
       </li>
     </ol>
@@ -33,8 +33,8 @@
     <div class="b-order-vendor-progress__next">
       <span class="b-order-vendor-progress__next-icon" :class="{ 'b-order-vendor-progress__next-icon--done': progress.done, 'b-order-vendor-progress__next-icon--stopped': progress.stopped }" aria-hidden="true"><b-order-processing-icon :name="nextIcon" :size="20" :class="{ 'b-order-vendor-progress__turn': nextIcon === 'play' }" /></span>
       <div class="b-order-vendor-progress__next-body">
-        <span class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.eyebrow_' + (progress.stopped ? 'stopped' : progress.done ? 'done' : progress.waiting || ['sent', 'service_approval'].includes(progress.next.key) ? 'now' : 'next')) }}</span>
-        <strong>{{ $t('vendor_fulfillment.progress.next_' + nextCopy + '_title') }}</strong>
+        <span class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.eyebrow_' + (progress.stopped ? 'stopped' : progress.done ? 'done' : progress.waiting || ['sent', 'service_approval', 'virtual_missing'].includes(progress.next.key) ? 'now' : 'next')) }}</span>
+        <strong>{{ nextTitle }}</strong>
         <span v-if="progress.rejected" class="b-order-vendor-progress__next-text">
           {{ $t('vendor_fulfillment.progress.next_rejected_body', { reason: rejectReason }) }}
           <span v-if="timeLeft" class="b-order-vendor-progress__countdown">{{ $t('vendor_fulfillment.progress.rejected_time_left') }} <bdi dir="ltr">{{ timeLeft }}</bdi></span>
@@ -63,7 +63,7 @@
         <dd>{{ service ? $t('order_service.services', { count: formatNumber(items.length) }, items.length) : $t('vendor_fulfillment.progress.products_count', items.length) }} · {{ $t('vendor_fulfillment.progress.units_count', { n: formatNumber(units) }, Math.ceil(units)) }}</dd>
         <dd class="b-order-vendor-progress__fact-sub">{{ itemsNote }}</dd>
       </div>
-      <div v-if="!service">
+      <div v-if="shipped">
         <dt class="b-order-vendor-progress__eyebrow">{{ $t('global.commons.package') }}</dt>
         <dd><bdi dir="ltr">{{ packed ? packageSummary : $t('vendor_fulfillment.progress.package_items_weight', { weight: itemsWeight }) }}</bdi></dd>
         <dd class="b-order-vendor-progress__fact-sub">{{ [packed ? null : $t('vendor_fulfillment.progress.package_not_packed'), shippingMethod].filter(Boolean).join(' · ') }}</dd>
@@ -72,6 +72,11 @@
         <dt class="b-order-vendor-progress__eyebrow">{{ $t('vendor_fulfillment.progress.fact_schedule') }}</dt>
         <dd><bdi>{{ scheduleDates || $t('order_service.schedule.state.ask') }}</bdi></dd>
         <dd v-if="scheduleDates" class="b-order-vendor-progress__fact-sub">{{ scheduleNote }}</dd>
+      </div>
+      <div v-else-if="digital">
+        <dt class="b-order-vendor-progress__eyebrow">{{ digital.title }}</dt>
+        <dd>{{ digital.value }}</dd>
+        <dd v-if="digital.note" class="b-order-vendor-progress__fact-sub">{{ digital.note }}</dd>
       </div>
       <div v-if="shipToName || shipToRegion">
         <dt class="b-order-vendor-progress__eyebrow">{{ $t(service ? 'process_center.modern.service_location_title' : 'vendor_fulfillment.progress.fact_ship_to') }}</dt>
@@ -91,6 +96,7 @@ import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import UPrice from "@selldone/components-vue/ui/price/UPrice.vue";
 import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
 import BVendorOrderIcon from "../../../process-center/list/icon/BVendorOrderIcon.vue";
+import { codeCount } from "../../cart/item/basket-item.ts";
 import { localMoment, serviceFormat, serviceSchedule } from "../../dashboard/service/service-order.ts";
 import { vendorOrderProgress } from "./VendorOrderProgress.ts";
 
@@ -134,30 +140,42 @@ export default {
       return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map((part) => String(part).padStart(2, "0")).join(":");
     },
     progress() {
-      return vendorOrderProgress(this.basket, this.pending.length);
+      return vendorOrderProgress(this.basket, this.pending.length || this.codes.missing);
     },
     service() {
       return this.basket.type === "SERVICE";
     },
-    /** Collective marketplaces receive vendor packages at their own warehouse; a service has no package. */
+    /** Services, codes and files have no package and no address to send it to. */
+    shipped() {
+      return !["SERVICE", "VIRTUAL", "FILE"].includes(this.basket.type);
+    },
+    /** Collective marketplaces receive vendor packages at their own warehouse. */
     collective() {
-      return !this.service && this.shop.marketplace?.mode !== "Direct";
+      return this.shipped && this.shop.marketplace?.mode !== "Direct";
     },
     nextIcon() {
       if (this.progress.stopped) return "ban";
       if (this.progress.waiting || this.progress.next.key === "service_approval") return "pending";
+      if (this.progress.next.key === "virtual_missing") return "alert";
       return this.progress.done ? "check" : this.progress.stages[this.progress.reached].icon;
     },
     nextCopy() {
       const key = this.progress.next.key;
       return this.collective && ["ready", "sent"].includes(key) ? key + "_collective" : key;
     },
+    /** Copy about codes has a form for none, one and many of them. */
+    nextTitle() {
+      const { total, missing } = this.codes;
+      return this.$t("vendor_fulfillment.progress.next_" + this.nextCopy + "_title", { n: this.formatNumber(missing) }, this.nextCopy === "virtual_missing" ? missing : total);
+    },
     nextBody() {
       const p = "vendor_fulfillment.progress.";
       const [n, total] = [this.pending.length, this.schedule.length];
       if (this.nextCopy === "service_approval" && total > 1)
         return this.$t(p + "next_service_approval_many_body", { shop: this.shop.title, n: this.formatNumber(n), total: this.formatNumber(total) }, n);
-      const body = this.$t(p + "next_" + this.nextCopy + "_body", { shop: this.shop.title });
+      const { ready, total: due, missing } = this.codes;
+      const copy = this.nextCopy === "virtual_confirmed" && missing ? "virtual_confirmed_missing" : this.nextCopy;
+      const body = this.$t(p + "next_" + copy + "_body", { shop: this.shop.title, ready: this.formatNumber(ready), total: this.formatNumber(due), n: this.formatNumber(missing) }, missing || due);
       const at = this.nextCopy === "service_delivered" && this.basket.delivery_at;
       if (!at) return body;
       return this.$t("order_service.progress.sub_finished", { date: this.format.moment(localMoment(new Date(at), Intl.DateTimeFormat().resolvedOptions().timeZone)) }) + " " + body;
@@ -186,11 +204,36 @@ export default {
     itemsNote() {
       const p = "vendor_fulfillment.progress.";
       if (this.progress.stopped) return this.$t(p + "items_stopped");
-      if (this.progress.reached < 2) return this.$t(p + "items_waiting");
+      if (!this.progress.confirmed) return this.$t(p + "items_waiting");
       const unavailable = this.items.filter((item) => !item.check).length;
       if (unavailable) return this.$t(p + "items_unavailable", unavailable);
       const adjusted = this.items.filter((item) => item.count_adjustment).length;
       return adjusted ? this.$t(p + "items_adjusted", adjusted) : this.$t(p + "items_all");
+    },
+
+    // ―――――――――――――――― 🔑 What the customer receives (virtual, file) ――――――――――――――――
+    codes() {
+      return codeCount(this.items, this.basket);
+    },
+    digital() {
+      const { type, payment_at } = this.basket;
+      const { waiting, canceled } = this.progress;
+      if (canceled || !["VIRTUAL", "FILE"].includes(type)) return null;
+      const t = (key, values = {}, count = 1) => this.$t("vendor_fulfillment.progress." + key, values, count);
+      if (type === "FILE") {
+        const title = t("fact_downloads");
+        if (waiting) return { title, value: t("downloads_closed"), note: t("downloads_after_payment") };
+        return { title, value: t("downloads_open"), note: payment_at && t("downloads_since", { date: this.getLocalTimeString(payment_at, true) }) };
+      }
+      const title = this.$t("process_center.modern.basket_codes");
+      const { ready, total, missing } = this.codes;
+      if (waiting) return this.items.some((item) => item.product?.outputs?.length) ? { title, value: t("codes_not_reserved"), note: t("codes_after_payment") } : null;
+      if (!total) return null;
+      return {
+        title,
+        value: t("codes_ready", { ready: this.formatNumber(ready), total: this.formatNumber(total) }),
+        note: missing ? t("codes_missing", { n: this.formatNumber(missing) }, missing) : t("codes_shown"),
+      };
     },
 
     // ―――――――――――――――― 📅 Schedule (service) ――――――――――――――――
@@ -245,13 +288,13 @@ export default {
     // ―――――――――――――――― 🚚 Ship to, or where the service takes place ――――――――――――――――
     shipToName() {
       const receiver = this.basket.receiver_info;
-      // A shop can sell services without asking for an address.
-      if (this.service && !receiver) return null;
+      // A shop can sell services without asking for an address, and codes and files are sent nowhere.
+      if (!this.shipped && !(this.service && receiver)) return null;
       if (this.collective) return receiver ? this.$t("vendor_fulfillment.progress.ship_to_warehouse", { shop: this.shop.title }) : null;
       return receiver?.name || this.basket.buyer?.name || null;
     },
     shipToRegion() {
-      const receiver = this.basket.receiver_info || {};
+      const receiver = ((this.shipped || this.service) && this.basket.receiver_info) || {};
       return [receiver.city, receiver.state, receiver.country && this.getCountryName(receiver.country)].filter(Boolean).join(", ");
     },
   },

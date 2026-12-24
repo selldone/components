@@ -21,7 +21,7 @@
       <header class="sd-modern-header b-order-input__header">
         <div>
           <h1 class="sd-modern-title-text"><b-order-processing-icon name="note" />{{ $t('process_center.forms.title') }}</h1>
-          <p class="sd-modern-subtitle">{{ $t('process_center.forms.subtitle') }}</p>
+          <p class="sd-modern-subtitle">{{ $t(IS_VENDOR_PANEL ? 'vendor_fulfillment.codes_form_subtitle' : 'process_center.forms.subtitle') }}</p>
         </div>
         <span class="sd-modern-status sd-modern-status--plain">
           <span class="sd-modern-status__dot no-inv" :style="{ backgroundColor: getStatusColor(basket.status) }" />{{ getStatusString(basket.status) }}
@@ -48,8 +48,8 @@
               <span>{{ $t('order_input.quantity') }} <bdi>{{ item.count }}</bdi></span>
             </div>
           </div>
-          <v-btn :to="{ name: 'BPageProductDashboard', params: { product_id: item.product.id } }" target="_blank" rel="noopener noreferrer" class="sd-modern-button sd-modern-button--inline b-order-input__product-admin" color="primary" variant="text">
-            {{ $t('commons.product_admin') }}<v-icon size="16" class="ms-2" aria-hidden="true">north_east</v-icon>
+          <v-btn :to="productLink(item.product.id)" target="_blank" rel="noopener noreferrer" class="sd-modern-button sd-modern-button--inline b-order-input__product-admin" color="primary" variant="text">
+            {{ product_caption }}<v-icon size="16" class="ms-2 flip-rtl" aria-hidden="true">north_east</v-icon>
             <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t('process_center.forms.product_admin_help') }}</v-tooltip>
           </v-btn>
         </header>
@@ -67,7 +67,7 @@
             </div>
             <span class="b-order-input__readonly"><v-icon size="14" aria-hidden="true">lock_outline</v-icon>{{ $t('order_input.read_only') }}</span>
           </header>
-          <basket-item-user-message-form v-if="item.product.inputs?.length || item.product.message" :basket="basket" :product="item.product" :variant-id="item.variant_id" :basket-item-id="item.id" is-admin color="transparent" modern force-show readonly />
+          <basket-item-user-message-form v-if="item.product.inputs?.length || item.product.message" :basket="basket" :product="item.product" :variant-id="item.variant_id" :basket-item-id="item.id" :is-admin="!IS_VENDOR_PANEL" color="transparent" modern force-show readonly />
           <div v-else class="sd-modern-notice b-order-input__no-answers" role="status"><v-icon size="17" aria-hidden="true">assignment</v-icon>{{ $t('process_center.forms.customer_empty') }}</div>
           <div v-for="field in unavailableFileFields(item)" :key="field.name" class="sd-modern-notice b-order-input__attachment" role="status">
             <v-icon size="18" aria-hidden="true">attach_file</v-icon><div class="sd-modern-notice__content"><div>{{ field.title || field.name }}</div><p>{{ $t('order_input.files_unavailable') }}</p></div>
@@ -81,23 +81,23 @@
                 <v-btn icon variant="text" class="sd-modern-icon-button sd-modern-info-button" :aria-label="$t('process_center.forms.output_title')">
                   <v-icon size="16" aria-hidden="true">info_outline</v-icon>
                   <v-tooltip activator="parent" location="top" :open-on-focus="true" :open-on-click="true" content-class="sd-modern-tooltip text-start">
-                    <div>{{ $t('process_center.forms.output_help') }}</div>
-                    <template v-if="item.virtual_items?.some(record => record.status === 'Payed')">
+                    <div>{{ $t(IS_VENDOR_PANEL ? 'vendor_fulfillment.codes_guidance' : 'process_center.forms.output_help') }}</div>
+                    <template v-if="!IS_VENDOR_PANEL && item.virtual_items?.some(record => record.status === 'Payed')">
                       <p v-for="tip in $tm('virtual_process_center.outputs_widget.tips')" :key="tip" class="mt-2 mb-0">{{ tip }}</p>
                     </template>
                   </v-tooltip>
                 </v-btn>
               </h3>
-              <p class="sd-modern-subtitle">{{ $t('process_center.forms.output_subtitle') }}</p>
+              <p class="sd-modern-subtitle">{{ $t(IS_VENDOR_PANEL ? 'vendor_fulfillment.codes_output_subtitle' : 'process_center.forms.output_subtitle') }}</p>
             </div>
-            <v-btn :to="{ name: 'BPageProductEdit', params: { product_id: item.product.id }, hash: '#outputs' }" target="_blank" rel="noopener noreferrer" class="sd-modern-button sd-modern-button--inline" variant="text" color="primary">
+            <v-btn v-if="!IS_VENDOR_PANEL" :to="{ name: 'BPageProductEdit', params: { product_id: item.product.id }, hash: '#outputs' }" target="_blank" rel="noopener noreferrer" class="sd-modern-button sd-modern-button--inline" variant="text" color="primary">
               {{ $t('add_virtual_item.edit_outputs') }}<v-icon size="16" class="ms-2" aria-hidden="true">north_east</v-icon>
               <v-tooltip activator="parent" location="top" :open-on-focus="true" content-class="sd-modern-tooltip text-start">{{ $t('process_center.forms.output_settings_help') }}</v-tooltip>
             </v-btn>
           </header>
           <slot v-if="item.virtual_items?.length" :item="item" name="append-item"></slot>
           <p v-else class="sd-modern-subtitle" role="status">{{ $t('process_center.forms.output_empty') }}</p>
-          <div class="sd-modern-notice b-order-input__output-help"><v-icon size="17" aria-hidden="true">info_outline</v-icon>{{ $t('process_center.forms.save_help') }}</div>
+          <div class="sd-modern-notice b-order-input__output-help"><v-icon size="17" aria-hidden="true">info_outline</v-icon>{{ IS_VENDOR_PANEL ? $t('vendor_fulfillment.codes_kept_by_shop', { shop: shop.title }, codeCount([item], basket).missing) : $t('process_center.forms.save_help') }}</div>
         </section>
       </section>
     </div>
@@ -181,12 +181,12 @@
             </dl>
             <v-btn
               v-if="productAdminId(item)"
-              :to="{ name: 'BPageProductDashboard', params: { product_id: productAdminId(item) } }"
+              :to="productLink(productAdminId(item))"
               class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
               variant="text"
               color="primary"
             >
-              {{ $t("commons.product_admin") }}
+              {{ product_caption }}
               <v-icon size="16" class="ms-2" aria-hidden="true">chevron_right</v-icon>
             </v-btn>
           </div>
@@ -204,12 +204,9 @@
     </div>
     <div v-for="item in items" :key="item.id" class="widget-box -large mb-5">
       <u-widget-header
-        :add-caption="$t('commons.product_admin')"
+        :add-caption="product_caption"
         :title="item.product.title"
-        :to="{
-          name: 'BPageProductDashboard',
-          params: { product_id: item.product.id },
-        }"
+        :to="productLink(item.product.id)"
         add-icon="open_in_new"
         add-text
       >
@@ -273,7 +270,7 @@
         class="mt-3"
         color="transparent"
         force-show
-        is-admin
+        :is-admin="!IS_VENDOR_PANEL"
         readonly
       ></basket-item-user-message-form>
 
@@ -298,6 +295,7 @@ import BasketItemUserMessageForm from "../../../storefront/order/product-input/B
 import UTextValueBox from "../../../ui/text/value-box/UTextValueBox.vue";
 import VariantItemViewMicro from "../../../storefront/product/variant/VariantItemViewMicro.vue";
 import OrderMixin from "@selldone/components-vue/mixin/order/OrderMixin.ts";
+import { codeCount } from "../cart/item/basket-item.ts";
 
 export default {
   name: "BOrderInput",
@@ -331,8 +329,19 @@ export default {
     return {};
   },
   computed: {
+    /** The vendor reads the answers and codes; the shop keeps the codes, their settings and the staff download. */
+    IS_VENDOR_PANEL() {
+      /*🟢 Vendor Panel 🟢*/
+      return !!(
+        this.$route.params.vendor_id &&
+        this.$route.matched.some((record) => record.meta.vendor)
+      );
+    },
+    product_caption() {
+      return this.$t(this.IS_VENDOR_PANEL ? "process_center.modern.basket_product_vendor" : "commons.product_admin");
+    },
     isModernVirtual() {
-      return this.modern && this.virtualOutputs && this.basket?.type === "VIRTUAL" && !this.isFulfillment && !this.IS_VENDOR_PANEL;
+      return this.modern && this.virtualOutputs && this.basket?.type === "VIRTUAL" && !this.isFulfillment;
     },
     items() {
       return (this.basket?.items || []).filter(
@@ -346,6 +355,11 @@ export default {
   watch: {},
   created() {},
   methods: {
+    codeCount,
+    productLink(product_id) {
+      // Vendor URLs have no shop, so the staff product page cannot be linked there.
+      return { name: this.IS_VENDOR_PANEL ? "Vendor_ProductDashboard" : "BPageProductDashboard", params: { product_id } };
+    },
     productAdminId(item) {
       // Supplier navigation must not use the reseller product ID.
       return this.isFulfillment ? item.product.parent?.id : item.product.id;

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import { build } from "esbuild";
 import { parse, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
 import ts from "typescript";
 import * as Vue from "vue";
@@ -268,6 +270,7 @@ const itemParts = {
 };
 const ProductValuation = await loadCartComponent("../../../storefront/product/section/valuation/SProductSectionValuation.vue", "data-v-cart-valuation-test");
 const CartItemDetails = await loadCartComponent("./BOrderCartItemDetails.vue", "data-v-cart-item-test");
+itemParts["./item/BOrderCartItemVendor.vue"] = { default: await loadCartComponent("./item/BOrderCartItemVendor.vue", "data-v-cart-vendor-test") };
 const Cart = await loadCartComponent("./BOrderCart.vue", "data-v-cart-role-test");
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>");
 const document = dom.window.document;
@@ -388,7 +391,7 @@ const fixtures = [
     },
   },
 ];
-function mount(overrides = {}, data = {}, route = { params: {}, matched: [] }, translate) {
+function mount(overrides = {}, data = {}, route = { params: {}, matched: [] }, translate, prepare) {
   calls.length = 0;
   context.fixtureJson = JSON.stringify(fixtures);
   const items = vm.runInContext("JSON.parse(fixtureJson)", context);
@@ -459,6 +462,7 @@ function mount(overrides = {}, data = {}, route = { params: {}, matched: [] }, t
     }),
   });
   app.component("router-link", leaf("RouterLink"));
+  prepare?.(app);
   Object.assign(app.config.globalProperties, {
     $t: translate || ((key, values = {}) => key + (values.count ? ` ${values.count}` : "")),
     $route: route,
@@ -752,6 +756,75 @@ test("quantity, total and availability follow the adjustment, the reader and the
   }
 });
 
+test("a marketplace order lists its items under their vendor, and only for the shop", async () => {
+  // Grouping, sorting and pages belong to the installed table, so this test mounts that one.
+  const bundle = await build({
+    stdin: { contents: 'export { createVuetify } from "vuetify"; export { VDataTable } from "vuetify/components/VDataTable";', resolveDir: process.cwd() },
+    bundle: true, write: false, format: "cjs", platform: "node", loader: { ".css": "empty" }, external: ["vue"], logLevel: "silent",
+  });
+  const native = { exports: {} };
+  vm.runInNewContext(bundle.outputFiles[0].text, { module: native, exports: native.exports, require: createRequire(import.meta.url), console, process, setTimeout, clearTimeout });
+  const { createVuetify, VDataTable } = native.exports;
+
+  const item = (id, vendor_id, price) => ({ ...fixtures[0], id, vendor_id, price, count: 1, count_adjustment: 0, offer_amount: 0, currency: "USD", product: { ...fixtures[0].product, id, title: `Item ${id}` } });
+  const items = [item(1, 11, 30), item(2, 9, 20), item(3, null, 50), item(4, 11, 10), item(5, 12, 5)];
+  const vendor_orders = [{ id: 71, vendor_id: 9, vendor: { name: "Lex", icon: "lex.webp" } }, { id: 72, vendor_id: 11, vendor: { name: "Maximaro" } }];
+  const basket = { id: 21, type: "PHYSICAL", status: "Payed", delivery_state: "CheckQueue" };
+  const open = (overrides, route) => mount({ isRolePanel: false, items, shop: { id: 3, title: "Trade Sphere", model: BusinessModel.MARKETPLACE.code }, ...overrides }, {}, route, undefined, (app) => {
+    app.use(createVuetify({ ssr: { clientWidth: 1200 } }));
+    app._context.components["v-data-table"] = VDataTable;
+  });
+  const lines = ({ target }) => Array.from(target.querySelectorAll("tbody > tr"), (row) =>
+    row.classList.contains("b-order-cart-item-vendor") ? `# ${row.querySelector("strong").textContent}`
+      : row.classList.contains("b-order-cart-table-modern__opened") ? `> ${row.textContent.trim()}` : row.querySelector(".BOrderCartItemHeading").textContent);
+  const grouped = ["# Trade Sphere", "Item 3", "# Lex", "Item 2", "# Maximaro", "Item 1", "Item 4", "# VND-12", "Item 5"];
+
+  const market = open({ basket: { ...basket, vendor_orders } });
+  try {
+    await Vue.nextTick();
+    assert.deepEqual(lines(market), grouped, "The shop's own items come first, then every vendor with its items");
+    assert.equal(market.target.querySelectorAll(".b-order-cart-item-vendor img").length, 1, "A vendor without a logo gets its first letter");
+    assert.equal(market.instance.getCheckedItems().length, 5);
+
+    given("BOrderCartItemHeading").get(1).onToggle();
+    await Vue.nextTick();
+    assert.deepEqual(lines(market).slice(5, 8), ["Item 1", "> Item 1", "Item 4"]);
+    const width = market.target.querySelectorAll("thead th").length;
+    for (const row of market.target.querySelectorAll("tbody > tr")) {
+      assert.equal(Array.from(row.children).reduce((sum, { colSpan }) => sum + colSpan, 0), width, "Every row fills the table");
+    }
+
+    const total = Array.from(market.target.querySelectorAll("thead th")).find((head) => head.textContent.includes("basket_line_total"));
+    await click(total);
+    assert.deepEqual(lines(market).slice(4), ["# Maximaro", "Item 4", "Item 1", "> Item 1", "# VND-12", "Item 5"], "Sorting stays inside a vendor");
+
+    market.instance.itemsPerPage = 3;
+    await Vue.nextTick();
+    market.instance.page = 2;
+    await Vue.nextTick();
+    assert.deepEqual(lines(market), ["# Maximaro", "Item 1", "> Item 1", "# VND-12", "Item 5"], "A vendor is named again on the next page");
+  } finally {
+    market.app.unmount();
+  }
+
+  const plain = ["Item 1", "Item 2", "Item 3", "Item 4", "Item 5"];
+  for (const [reader, overrides, route] of [
+    ["ordinary shop", { basket }],
+    ["marketplace order without vendors", { basket: { ...basket, vendor_orders: [] } }],
+    ["vendor panel", { basket: { ...basket, vendor_orders } }, { params: { vendor_id: 9 }, matched: [{ meta: { vendor: true } }] }],
+    ["supplier", { basket: { ...basket, vendor_orders }, type: OrderTypeCode.Fulfillment, items: items.map((entry) => ({ ...entry, product: { parent: entry.product } })) }],
+  ]) {
+    const mounted = open(overrides, route);
+    try {
+      await Vue.nextTick();
+      assert.deepEqual(lines(mounted), plain, reader);
+      assert.equal(mounted.target.querySelector(".b-order-cart-role__cell--data-table-group"), null, reader);
+    } finally {
+      mounted.app.unmount();
+    }
+  }
+});
+
 test("row identity falls back per identifier and the details get the recorded form choices", async () => {
   const [product, custom] = fixtures;
   const file = "https://example.test/fixture-upload.pdf";
@@ -891,6 +964,18 @@ test("vendor availability retains zero selections, native metadata and the exact
   assert.equal(mounted.target.querySelector('input[type="checkbox"]:checked'), null);
   assert.equal(mounted.instance.items[0].vendor_price, fixtures[0].vendor_price);
   mounted.app.unmount();
+});
+
+test("vendor virtual and file orders show the vendor amount only and have no quantity to adjust", async () => {
+  for (const type of ['VIRTUAL', 'FILE']) {
+    const mounted = mount({ isRolePanel: false, basket: { id: 21, type, status: 'Payed', delivery_state: 'CheckQueue' } }, {}, vendorRoute);
+    assert.equal(mounted.instance.modernVendorPanel, true);
+    assert.equal(mounted.instance.can_set_count_adjustment, false);
+    const amounts = calls.filter(({ name }) => name === 'u-price').map(({ attrs }) => attrs.amount);
+    assert.ok(amounts.includes(fixtures[0].vendor_price));
+    assert.ok(!amounts.includes(fixtures[0].price), `${type}: the customer's price stays out`);
+    mounted.app.unmount();
+  }
 });
 
 test("vendor signed quantity sheet preserves original/final quantities and its bounded VAPI payload", async () => {

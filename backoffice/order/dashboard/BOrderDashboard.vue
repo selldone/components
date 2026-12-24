@@ -668,7 +668,7 @@ export default {
       return this.modern && this.isHyper && this.type === "HYP" && !this.IS_VENDOR_PANEL && !this.isFulfillment;
     },
     modernVendorPanel() {
-      return this.modern && this.IS_VENDOR_PANEL && [ProductType.PHYSICAL.code, ProductType.SERVICE.code].includes(this.type);
+      return this.modern && this.IS_VENDOR_PANEL && [ProductType.PHYSICAL.code, ProductType.SERVICE.code, ProductType.VIRTUAL.code, ProductType.FILE.code].includes(this.type);
     },
     vendorReadOnly() {
       return this.modernVendorPanel && (!this.vendor ||

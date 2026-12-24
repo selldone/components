@@ -58,7 +58,7 @@
           <b-order-cart-item-answers :rows="answers" :downloadable="!vendor" @download="download" />
         </b-order-cart-item-block>
 
-        <b-order-cart-item-delivery v-if="codes?.rows.length" :codes="codes" :to="codes_page" />
+        <b-order-cart-item-delivery v-if="codes?.rows.length" :codes="codes" :to="codes_page" :readonly="vendor" />
 
         <b-order-cart-item-block v-if="plan.length" icon="repeat" :title="$t('process_center.modern.basket_plan')">
           <b-order-cart-item-facts :rows="plan" />

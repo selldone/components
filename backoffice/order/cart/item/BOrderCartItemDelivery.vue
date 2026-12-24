@@ -6,7 +6,7 @@
           {{ $t(shown ? "process_center.modern.basket_codes_hide" : "process_center.modern.basket_codes_show") }}
         </button>
         <router-link v-if="ready.length < codes.rows.length" :to="to">
-          {{ $t("process_center.modern.basket_codes_add") }}<b-order-processing-icon name="arrow" :size="14" class="b-order-cart-item-delivery__arrow" />
+          {{ $t(readonly ? "process_center.modern.virtual_open_form" : "process_center.modern.basket_codes_add") }}<b-order-processing-icon name="arrow" :size="14" class="b-order-cart-item-delivery__arrow" />
         </router-link>
       </span>
     </template>
@@ -53,6 +53,8 @@ export default {
     codes: { type: Object as PropType<NonNullable<ReturnType<typeof deliveryCodes>>>, required: true },
     /** The page where missing codes are added. */
     to: { type: Object, required: true },
+    /** The reader can open that page, but only the shop adds a code there. */
+    readonly: Boolean,
   },
   data: () => ({ shown: false }),
   computed: {

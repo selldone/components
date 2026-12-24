@@ -34,7 +34,7 @@ vm.runInNewContext(ts.transpileModule(
 ).outputText, { exports: icon, require: () => Vue });
 
 const passthrough = { setup: (_, { slots }) => () => Vue.h("div", slots.default?.()) };
-async function render(basket, props = {}, appendItem) {
+async function render(basket, props = {}, appendItem, vendor = false) {
   const forms = [], links = [], codeCalls = [], variants = [];
   const target = { ...component, components: {}, render: compiled.render };
   const app = Vue.createSSRApp({
@@ -43,9 +43,9 @@ async function render(basket, props = {}, appendItem) {
   });
   app.component("b-order-processing-icon", icon.default);
   app.component("u-widget-header", {
-    props: ["title", "to"], setup(props) {
+    props: ["title", "to", "addCaption"], setup(props) {
       if (props.to) links.push(props.to);
-      return () => Vue.h("h2", props.title);
+      return () => [Vue.h("h2", props.title), props.addCaption];
     },
   });
   for (const name of ["v-list-subheader", "v-list-item", "v-avatar", "v-icon", "v-row", "v-tooltip", "u-text-value-box"])
@@ -65,6 +65,9 @@ async function render(basket, props = {}, appendItem) {
   });
   app.directive("copy", {});
   Object.assign(app.config.globalProperties, {
+    $route: vendor
+      ? { params: { vendor_id: 9, vendor_order_id: 40 }, matched: [{ meta: { vendor: true } }, { meta: {} }] }
+      : { params: { shop_id: 7, basket_id: 11 }, matched: [{ meta: {} }] },
     $t: (key) => key,
     getShopImagePath: (path, size) => `/test-images/${size}/${path}`,
     getBasketOrderCode(order) { codeCalls.push(order); return `${props.isFulfillment ? "DS" : "SM"}-${order.id}`; },
@@ -101,6 +104,23 @@ test("available reseller inputs and native output items retain their exact ident
     assert.equal(form.forceShow, true);
     assert.equal(form.modern, false);
   });
+});
+
+test("the vendor panel links the vendor's own product and leaves the staff file download out", async () => {
+  const basket = { id: 40, items: [
+    { id: 3, product_id: 31, variant_id: 9, count: 2, product: { id: 31, title: "Input product", inputs: [{ name: "engraving" }] } },
+  ] };
+  for (const type of ["PHYSICAL", "SERVICE", "SUBSCRIPTION"]) for (const vendor of [false, true]) {
+    const { html, forms, links } = await render({ ...basket, type }, {}, undefined, vendor);
+    // A vendor route has no shop_id, so the staff product page cannot be resolved there.
+    assert.deepEqual(JSON.parse(JSON.stringify(links)), [
+      { name: vendor ? "Vendor_ProductDashboard" : "BPageProductDashboard", params: { product_id: 31 } },
+    ]);
+    assert.equal(html.includes("process_center.modern.basket_product_vendor"), vendor);
+    assert.equal(html.includes("commons.product_admin"), !vendor);
+    assert.equal(forms[0].readonly, true);
+    assert.equal(forms[0].isAdmin, !vendor);
+  }
 });
 
 test("missing file projection is explained without claiming no files were submitted", async () => {

@@ -76,6 +76,45 @@ assert.equal(vendorOrderProgress(order("OrderConfirm"), 1).next.key, "confirmed"
 assert.equal(vendorOrderProgress(service("OrderConfirm", { status: "COD" })).next.key, "waiting");
 assert.equal(vendorOrderProgress(service("OrderConfirm", { reject: "OutOfStock" }), 1).next.key, "rejected");
 
+// ━━━ 🔑 A virtual order: the vendor's part ends with the preparation, and only the shop marks it as delivered.
+const virtual = (delivery_state, values = {}) => order(delivery_state, { type: "VIRTUAL", ...values });
+for (const [state, missing, reached, current, next, target, done] of [
+  [undefined, 2, 0, "review", "virtual_review", "items", false],
+  ["CheckQueue", 2, 1, "confirmation", "virtual_review", "items", false],
+  ["OrderConfirm", 2, 2, "preparation", "virtual_confirmed", "preparation", false],
+  ["OrderConfirm", 0, 2, "preparation", "virtual_confirmed", "preparation", false],
+  ["PreparingOrder", 2, 3, "delivered", "virtual_missing", "items", false],
+  ["PreparingOrder", 0, 3, "delivered", "virtual_ready", null, true],
+  ["ToCustomer", 0, 4, null, "delivered", null, true],
+]) {
+  const progress = vendorOrderProgress(virtual(state), missing);
+  assert.deepEqual([progress.reached, now(progress), progress.done], [reached, current, done], `virtual ${state}, ${missing} missing`);
+  assert.deepEqual(progress.next, { key: next, target }, `virtual ${state}, ${missing} missing: next step`);
+}
+assert.deepEqual(vendorOrderProgress(virtual("CheckQueue")).stages.map((stage) => stage.todo), ["review", "confirmation", "codes", "shop_delivers"]);
+assert.equal(vendorOrderProgress(virtual("CheckQueue", { status: "COD" })).next.key, "waiting", "codes are never paid on delivery");
+assert.equal(vendorOrderProgress(virtual("PreparingOrder", { reject: "OutOfStock" })).done, false);
+
+// ━━━ ⬇️ A file order: the payment opens the downloads, and the vendor only confirms the files.
+const file = (delivery_state, values = {}) => order(delivery_state, { type: "FILE", ...values });
+for (const [state, values, reached, current, next, done] of [
+  ["CheckQueue", { status: "Reserved" }, 1, "payment", "waiting", false],
+  ["CheckQueue", {}, 2, "confirmation", "file_review", false],
+  [undefined, {}, 2, "confirmation", "file_review", false],
+  ["OrderConfirm", {}, 3, null, "file_confirmed", true],
+  ["ToCustomer", {}, 3, null, "file_confirmed", true],
+  ["OrderConfirm", { status: "Canceled", payment_at: "p" }, 3, null, "canceled", false],
+  ["CheckQueue", { status: "Canceled", payment_at: "p" }, 2, "confirmation", "canceled", false],
+  ["CheckQueue", { status: "Canceled" }, 1, "payment", "canceled", false],
+  ["CheckQueue", { reject: "OutOfStock" }, 2, "confirmation", "rejected", false],
+]) {
+  const progress = vendorOrderProgress(file(state, values));
+  const label = `file ${state} ${JSON.stringify(values)}`;
+  assert.deepEqual([progress.reached, now(progress), progress.next.key, progress.done], [reached, current, next, done], label);
+  assert.equal(progress.stages.length, 3);
+}
+assert.deepEqual(vendorOrderProgress(file("OrderConfirm", { reserved_at: "a", payment_at: "p", confirmed_at: "b" })).stages.map((stage) => stage.at), ["a", "p", "b"]);
+
 // ━━━ The card compiles.
 const source = read("./BOrderVendorProgress.vue");
 const { descriptor, errors } = parse(source, { filename: "BOrderVendorProgress.vue" });
@@ -95,14 +134,19 @@ function dictionary(locale) {
   );
   return exports.default;
 }
-const stageKeys = ["review", "confirmation", "preparation", "delivery", "delivered", "start", "finish"];
-const nextKeys = ["service_review", "service_approval", "service_ready", "service_active", "service_delivered", "review", "confirmed", "ready", "ready_collective", "sent", "sent_collective", "delivered", "waiting", "canceled", "rejected"];
+const stageKeys = ["review", "confirmation", "preparation", "delivery", "delivered", "start", "finish", "payment"];
+const todoKeys = [...stageKeys.slice(1), "codes", "shop_delivers", "files"];
+const nextKeys = ["virtual_review", "virtual_confirmed", "virtual_ready", "virtual_missing", "file_review", "file_confirmed", "service_review", "service_approval", "service_ready", "service_active", "service_delivered", "review", "confirmed", "ready", "ready_collective", "sent", "sent_collective", "delivered", "waiting", "canceled", "rejected"];
 const keys = new Set([
   // A name ending in "_" is a prefix completed at run time; its endings are listed below.
   ...[...source.matchAll(/vendor_fulfillment\.progress\.([a-z_]+)'/g)].map((match) => match[1]).filter((key) => !key.endsWith("_")),
   ...[...source.matchAll(/p \+ "([a-z_]+)"/g)].map((match) => match[1]).filter((key) => !key.endsWith("_")),
   ...stageKeys.map((key) => "stage_" + key),
-  ...stageKeys.slice(1).map((key) => "todo_" + key),
+  ...todoKeys.map((key) => "todo_" + key),
+  // The virtual and file facts read their copy through a local helper.
+  ...["ready", "missing", "shown", "not_reserved", "after_payment"].map((key) => "codes_" + key),
+  "fact_downloads", ...["open", "since", "closed", "after_payment"].map((key) => "downloads_" + key),
+  "next_virtual_confirmed_missing_body",
   ...["next", "now", "done", "stopped"].map((key) => "eyebrow_" + key),
   ...nextKeys.flatMap((key) => [`next_${key}_title`, `next_${key}_body`]),
   ...["items", "preparation", "delivery", "schedule", "progress"].map((key) => "go_" + key),
@@ -120,6 +164,18 @@ for (const locale of ["en", "fa"]) {
     assert.equal(vendor.progress[key].split("|").length, 2, `${locale}: ${key} has two plural forms`);
   for (const key of ["products_count", "units_count", "items_adjusted", "items_unavailable", "schedule_pending", "schedule_ask", "schedule_confirmed", "next_service_approval_many_body"])
     assert.match(vendor.progress[key], /\{n\}/, `${locale}: ${key} keeps its count`);
+  // Copy about codes: one form for none, one and many codes, or one for one and many missing ones.
+  for (const [key, forms] of [["next_virtual_confirmed_title", 3], ["next_virtual_confirmed_body", 3], ["next_virtual_ready_body", 3],
+    ["next_virtual_confirmed_missing_body", 2], ["next_virtual_missing_title", 2], ["next_virtual_missing_body", 2], ["codes_missing", 2]])
+    assert.equal(vendor.progress[key].split("|").length, forms, `${locale}: ${key} has ${forms} plural forms`);
+  for (const key of ["next_virtual_confirmed_missing_body", "next_virtual_missing_title", "codes_missing"])
+    assert.ok(vendor.progress[key].split("|").every((form) => form.includes("{n}")), `${locale}: ${key} keeps its count`);
+  for (const key of ["next_virtual_ready_body", "next_virtual_missing_body"])
+    assert.ok(vendor.progress[key].split("|").every((form) => form.includes("{shop}")), `${locale}: ${key} names the shop`);
+  for (const key of ["next_virtual_confirmed_missing_body", "next_virtual_missing_body", "codes_ready"]) assert.match(vendor.progress[key], /\{ready\}.*\{total\}/, `${locale}: ${key}`);
+  assert.match(vendor.progress.downloads_since, /\{date\}/);
+  assert.equal(vendor.codes_kept_by_shop.split("|").length, 3);
+  for (const key of ["codes_subtitle", "codes_guidance", "codes_form_subtitle", "codes_output_subtitle"]) assert.ok(vendor[key]?.trim(), `${locale}: vendor_fulfillment.${key}`);
   assert.match(vendor.progress.next_rejected_body, /\{reason\}/);
   assert.match(vendor.progress.ship_to_warehouse, /\{shop\}/);
   for (const key of ["schedule_pending", "schedule_ask", "next_service_approval_many_body"]) assert.match(vendor.progress[key], /\{total\}/, `${locale}: ${key}`);
@@ -139,7 +195,7 @@ for (const locale of ["en", "fa"]) {
 
 // ━━━ Every glyph a stage or the next step can draw exists (a missing name draws nothing).
 const iconSource = read("../../icon/BOrderProcessingIcon.vue");
-for (const glyph of ["basket", "selected", "preparation", "truck", "play", "flag", "check", "ban", "pending", "chevron"])
+for (const glyph of ["key", "payment", "alert", "download", "basket", "selected", "preparation", "truck", "play", "flag", "check", "ban", "pending", "chevron"])
   assert.match(iconSource, new RegExp(`\\n  "?${glyph}"?: "M`), `BOrderProcessingIcon has "${glyph}"`);
 
 console.log(`BOrderVendorProgress: stage logic, SFC compile and ${keys.size} keys in en and fa passed.`);

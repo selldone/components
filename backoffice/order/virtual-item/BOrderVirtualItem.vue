@@ -19,8 +19,11 @@
         <b-order-processing-icon name="virtual" :size="16" class="text-medium-emphasis" />
         <bdi>VIT-{{ virtualItem.id }}</bdi>
       </h4>
+      <span v-if="readonly && has_progress && !recorded_count" class="sd-modern-status sd-modern-status--plain b-order-virtual-item-modern__missing">
+        <span class="sd-modern-status__dot sd-modern-status__dot--warning" aria-hidden="true" />{{ $t('process_center.modern.basket_codes_missing') }}
+      </span>
       <v-progress-linear
-        v-if="has_progress"
+        v-else-if="has_progress"
         :model-value="fill_percent"
         :aria-label="$t('process_center.forms.progress_help')"
         :aria-valuetext="$t('process_center.forms.record_progress', { recorded: recorded_count, total: output_fields.length })"
@@ -29,7 +32,7 @@
         height="3"
         rounded
       />
-      <span class="b-order-virtual-item-modern__count">{{ $t('process_center.forms.record_progress', { recorded: recorded_count, total: output_fields.length }) }}</span>
+      <span v-if="!readonly || recorded_count" class="b-order-virtual-item-modern__count">{{ $t('process_center.forms.record_progress', { recorded: recorded_count, total: output_fields.length }) }}</span>
     </header>
 
     <!-- Output values remain independent records; editing does not advance the order. -->
@@ -88,7 +91,7 @@
               </template>
             </template>
             <bdi v-else-if="hasRecordedValue(new_virtual_product_data[item.name])" class="b-order-virtual-item-modern__value">{{ new_virtual_product_data[item.name] }}</bdi>
-            <span v-else class="b-order-virtual-item-modern__hint">{{ $t('process_center.forms.empty_value') }}</span>
+            <span v-else class="b-order-virtual-item-modern__hint">{{ $t(readonly ? 'process_center.modern.basket_codes_empty' : 'process_center.forms.empty_value') }}</span>
           </td>
           <td class="b-order-virtual-item-modern__copy-cell">
             <v-btn
@@ -108,7 +111,7 @@
     </v-table>
     <p v-else class="sd-modern-empty-state b-order-virtual-item-modern__empty">{{ $t('process_center.forms.empty_fields') }}</p>
 
-    <footer v-if="output_fields.length" class="b-order-virtual-item-modern__footer">
+    <footer v-if="output_fields.length && !readonly" class="b-order-virtual-item-modern__footer">
       <span class="b-order-virtual-item-modern__hint">{{ $t('process_center.forms.record_hint') }}</span>
       <div class="b-order-virtual-item-modern__actions">
         <v-btn class="sd-modern-button" variant="outlined" :disabled="busy" :aria-expanded="edit_mode" @click="edit_mode = !edit_mode">
@@ -299,6 +302,8 @@ export default {
   emits: ["edit"],
   props: {
     modern: { type: Boolean, default: false },
+    /** Shows and copies the values without editing them. */
+    readonly: { type: Boolean, default: false },
     shop: {
       require: true,
       type: Object,
@@ -456,6 +461,11 @@ export default {
     font-size: 12px;
     font-weight: 500;
     line-height: 18px;
+  }
+
+  &__missing {
+    margin-inline-start: auto;
+    font-size: 12px;
   }
 
   &__progress {

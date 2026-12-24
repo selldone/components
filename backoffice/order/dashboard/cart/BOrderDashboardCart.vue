@@ -68,6 +68,15 @@
       <span v-html="$t('process_center.basket_list.message')"></span>
     </v-list-subheader>
 
+    <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Vendor panel: files are open ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
+    <div v-if="vendorFilesOpen" class="sd-modern-notice sd-modern-notice--compact b-order-cart-modern__vendor-files">
+      <b-order-processing-icon name="download" :size="18" class="sd-modern-notice__icon" />
+      <div class="sd-modern-notice__content">
+        <div>{{ $t("process_center.modern.file_access_ready") }}</div>
+        <p>{{ $t("process_center.modern.file_access_ready_message") }}</p>
+      </div>
+    </div>
+
     <!-- ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ Compact cart items ▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆ -->
 
     <component
@@ -489,6 +498,9 @@ export default {
     basketSubtitle() {
       if (this.isModernHyper) return 'process_center.modern.hyper_basket_subtitle';
       if (this.isPOS) return 'process_center.modern.pos_basket_subtitle';
+      // Codes and files have no quantity to adjust, so the vendor only chooses what to provide.
+      if (this.modernVendorPanel && [ProductType.VIRTUAL.code, ProductType.FILE.code].includes(this.basket.type))
+        return this.checked || this.cartReadonly ? 'process_center.modern.basket_recorded_subtitle' : 'process_center.modern.basket_subtitle';
       if (this.isFile) return 'process_center.modern.file_basket_subtitle';
       if (this.inlineItems && this.cartReadonly) return 'process_center.modern.basket_recorded_subtitle';
       if (this.isModernFulfillment) return 'process_center.modern.fulfillment_basket_subtitle';
@@ -539,8 +551,12 @@ export default {
     isFile() {
       return this.basket.type === ProductType.FILE.code && !this.isFulfillment;
     },
+    /** A vendor order does not record downloads, so its card only says that the files are open. */
+    vendorFilesOpen() {
+      return this.modernVendorPanel && this.isFile && this.basket.status === Basket.Status.Payed.code && !this.basket.reject;
+    },
     file_access_state() {
-      if (!this.isFile || this.basket.status !== Basket.Status.Payed.code || this.basket.reject) return null;
+      if (!this.isFile || this.modernVendorPanel || this.basket.status !== Basket.Status.Payed.code || this.basket.reject) return null;
       return [this.PhysicalOrderStates.PreparingOrder.code, this.PhysicalOrderStates.ToCustomer.code]
         .includes(this.basket.delivery_state) ? this.basket.delivery_state : null;
     },
@@ -755,6 +771,10 @@ export default {
 }*/
 .b-order-cart-modern--vendor {
   .b-order-cart-modern__vendor-heading-icon { margin-inline-end: 10px; color: var(--sd-modern-muted); }
+  .b-order-cart-modern__vendor-files { align-items: flex-start; gap: 10px; margin-block-end: 14px; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 19px; }
+  .b-order-cart-modern__vendor-files > .b-order-processing-icon { align-self: flex-start; color: rgb(var(--v-theme-success)); }
+  .b-order-cart-modern__vendor-files .sd-modern-notice__content > div { font-weight: 500; }
+  .b-order-cart-modern__vendor-files p { margin: 0; color: var(--sd-modern-muted); }
   @media (max-width: 700px) {
     &.sd-modern-widget { padding: 18px 16px; }
   }

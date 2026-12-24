@@ -16,12 +16,13 @@
   <section
     v-if="modern"
     class="sd-modern-widget b-order-virtual-preparation-modern text-start"
+    :class="{ 'b-order-virtual-preparation-modern--vendor': IS_VENDOR_PANEL }"
   >
     <u-widget-header
       class="sd-modern-form-header b-order-virtual-preparation-modern__header"
       :title="$t('process_center.modern.virtual_preparation')"
     >
-      <template #icon><b-order-processing-icon name="virtual" class="--icon" /></template>
+      <template #icon><b-order-processing-icon name="virtual" :size="IS_VENDOR_PANEL ? 20 : 22" class="--icon" /></template>
       <template #append-title><b-order-step-status :status="stepStatus" /></template>
       <template #append-actions>
         <span
@@ -49,9 +50,12 @@
     </u-widget-header>
     <p class="sd-modern-subtitle b-order-virtual-preparation-modern__subtitle">
       <span>{{
-        $t("process_center.modern.virtual_preparation_subtitle")
+        IS_VENDOR_PANEL
+          ? $t("vendor_fulfillment.codes_subtitle", { shop: shop.title })
+          : $t("process_center.modern.virtual_preparation_subtitle")
       }}</span>
       <v-tooltip
+        v-if="!IS_VENDOR_PANEL"
         location="top"
         content-class="sd-modern-tooltip text-start"
         open-on-focus
@@ -92,7 +96,17 @@
           />
           <div>
             <span>{{ item.title }}</span>
-            <small>{{
+            <small v-if="IS_VENDOR_PANEL" class="b-order-virtual-preparation-modern__units">
+              {{ $t("vendor_fulfillment.progress.units_count", { n: $n(item.count) }, item.count) }}
+              <span v-if="item.codes.total" class="sd-modern-status sd-modern-status--plain">
+                <span
+                  class="sd-modern-status__dot"
+                  :class="item.codes.missing ? 'sd-modern-status__dot--warning' : 'sd-modern-status__dot--success'"
+                  aria-hidden="true"
+                />{{ $t("process_center.modern.basket_codes_ready", { ready: $n(item.codes.ready), total: $n(item.codes.total) }, item.codes.total) }}
+              </span>
+            </small>
+            <small v-else>{{
               $t("process_center.modern.virtual_record_summary", {
                 units: item.count,
                 records: item.records.length,
@@ -122,13 +136,18 @@
           }}</span>
         </div>
         <v-btn
-          :to="{ name: 'BPageOrderVirtualInput', params: $route.params }"
+          :to="{
+            name: IS_VENDOR_PANEL /*🟢 Vendor Panel 🟢*/
+              ? 'VendorProcessCenterVirtualOrderPage_InputsOutputs'
+              : 'BPageOrderVirtualInput',
+            params: $route.params,
+          }"
           class="sd-modern-button sd-modern-button--inline"
           variant="text"
           color="primary"
         >
           {{ $t("process_center.modern.virtual_open_form")
-          }}<v-icon end size="16" aria-hidden="true">arrow_forward</v-icon>
+          }}<v-icon end size="16" class="flip-rtl" aria-hidden="true">arrow_forward</v-icon>
         </v-btn>
       </div>
       <p
@@ -150,7 +169,15 @@
       </div>
     </div>
     <div class="b-order-virtual-preparation-modern__actions">
-      <p>{{ $t("process_center.modern.virtual_preparation_guidance") }}</p>
+      <p>
+        {{
+          $t(
+            IS_VENDOR_PANEL
+              ? "vendor_fulfillment.codes_guidance"
+              : "process_center.modern.virtual_preparation_guidance",
+          )
+        }}
+      </p>
       <v-btn
         class="sd-modern-button"
         :class="{ 'sd-modern-button--x-large': prominent_action }"
@@ -217,6 +244,8 @@ import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon
 import BOrderStepStatus from "../../icon/BOrderStepStatus.vue";
 import { Basket } from "@selldone/core-js";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
+import { VendorMemberTypes } from "@selldone/core-js/models/shop/vendor/vendor_member.model.ts";
+import { codeCount } from "../../cart/item/basket-item.ts";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 
 export default {
@@ -234,6 +263,10 @@ export default {
       require: true,
       type: Object,
     },
+    vendor: {
+      /*🟢 Vendor Panel 🟢*/ require: false,
+      type: Object,
+    },
   },
 
   data: function () {
@@ -248,13 +281,26 @@ export default {
   watch: {},
 
   computed: {
+    IS_VENDOR_PANEL() {
+      /*🟢 Vendor Panel 🟢*/
+      return !!(
+        this.$route.params.vendor_id &&
+        this.$route.matched.some((record) => record.meta.vendor)
+      );
+    },
+    vendorReadOnly() {
+      return this.IS_VENDOR_PANEL && (!this.vendor ||
+        typeof this.writeVendorAccess !== "function" ||
+        !this.writeVendorAccess(this.vendor, VendorMemberTypes.VendorMemberRegionCode.ORDERS));
+    },
     preparation_items() {
       return (this.basket.items || []).map((item) => ({
         id: item.id,
         product_id: item.product_id,
         title: item.product?.title || item.product_id,
         count: item.count,
-        // Overview reads identities only; output values remain in the existing Form.
+        // Only the vendor's card counts the codes; their values stay in the Form.
+        codes: this.IS_VENDOR_PANEL ? codeCount([item], this.basket) : null,
         records: (item.virtual_items || [])
           .filter((record) => record?.id != null)
           .map((record) => ({ id: record.id })),
@@ -269,6 +315,7 @@ export default {
     can_prepare() {
       return (
         !this.busy &&
+        !this.vendorReadOnly &&
         !this.basket.reject &&
         this.basket.status === Basket.Status.Payed.code &&
         this.isActive
@@ -287,7 +334,7 @@ export default {
     stepStatus() {
       if (this.basket.reject || this.basket.status !== Basket.Status.Payed.code) return null;
       if (this.checked) return "complete";
-      return this.prominent_action && this.writeShopAccess?.("ORDERS") ? "active" : null;
+      return this.prominent_action && (this.IS_VENDOR_PANEL || this.writeShopAccess?.("ORDERS")) ? "active" : null;
     },
     in_this_step() {
       return (
@@ -467,6 +514,39 @@ export default {
   &__actions > .v-btn--disabled :deep(.v-btn__overlay) {
     opacity: 0;
   }
+  &--vendor &__header :deep(.b-order-processing-icon) {
+    margin-inline-end: 10px;
+    color: var(--sd-modern-muted);
+  }
+  &__identity &__units {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px 12px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  &__units > .sd-modern-status {
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 12px;
+    line-height: 18px;
+  }
+  @media (min-width: 601px) {
+    // Three record chips stay on one line.
+    &--vendor &__record-ids {
+      flex-basis: 270px;
+    }
+  }
+  &--vendor &__item:last-child {
+    border-block-end: 0;
+  }
+  &--vendor &__record-ids bdi {
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: var(--sd-modern-inset);
+    color: rgb(var(--v-theme-on-surface));
+    font-size: 12px;
+    line-height: 18px;
+  }
   @media (max-width: 600px) {
     &.sd-modern-widget {
       padding: 17px 13px;
@@ -482,9 +562,7 @@ export default {
       flex: 1 1 100px;
     }
     &__record-ids summary {
-      min-height: 44px;
-      display: flex;
-      align-items: center;
+      padding-block: 14px;
     }
   }
 }

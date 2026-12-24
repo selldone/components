@@ -20,6 +20,9 @@
     :headers="modern ? modern_headers : headers"
     :items="items"
     :items-per-page="itemsPerPage"
+    :group-by="vendor_groups"
+    open-all
+    page-by="item"
     :row-props="rowProps"
     :cell-props="isProcessingBasket || (modern && (isRolePanel || modernVendorPanel)) ? roleCellProps : undefined"
     :show-select="isProcessingBasket ? processingAvailabilityEditable : !isModernHyper && (checkable || isModernFulfillment)"
@@ -61,6 +64,13 @@
           {{ $t(all_open ? "process_center.modern.basket_collapse_all" : "process_center.modern.basket_expand_all") }}
         </button>
       </div>
+    </template>
+    <!-- Marketplace: a small heading per vendor. The table gives a group without a value no heading, so the shop's own items come first and get theirs here. -->
+    <template v-if="vendor_groups.length" #body.prepend="{ items: rows, columns }">
+      <b-order-cart-item-vendor v-if="rows.length && !rows[0].vendor_id" :shop="shop" :basket="basket" :colspan="columns.length" />
+    </template>
+    <template v-if="vendor_groups.length" #group-header="{ item: group, columns }">
+      <b-order-cart-item-vendor :shop="shop" :basket="basket" :vendor-id="group.value" :colspan="columns.length" />
     </template>
     <template v-if="isProcessingBasket" #item.product.title="{ item }">
       <b-order-cart-item-heading
@@ -123,7 +133,8 @@
     </template>
     <template v-if="isProcessingBasket" #expanded-row="{ columns, item }">
       <tr class="b-order-cart-table-modern__opened">
-        <td :colspan="columns.length">
+        <td v-if="vendor_groups.length" class="b-order-cart-role__cell--data-table-group" aria-hidden="true"></td>
+        <td :colspan="columns.length - vendor_groups.length">
           <b-order-cart-item-panel
             :item="item"
             :product="getProduct(item)"
@@ -1113,6 +1124,7 @@ import { serviceFormat } from "../dashboard/service/service-order";
 import { customSize, lineSaving } from "./item/basket-item";
 import BOrderCartItemHeading from "./item/BOrderCartItemHeading.vue";
 import BOrderCartItemPanel from "./item/BOrderCartItemPanel.vue";
+import BOrderCartItemVendor from "./item/BOrderCartItemVendor.vue";
 import { BasketHelper } from "@selldone/core-js/helper/shop/BasketHelper";
 import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelper";
 import BOrderCartItemDetails from "./BOrderCartItemDetails.vue";
@@ -1141,6 +1153,7 @@ export default {
     BOrderProcessingIcon,
     BOrderCartItemHeading,
     BOrderCartItemPanel,
+    BOrderCartItemVendor,
     UTextDecimal,
     SImageUploader,
     UNumberInput,
@@ -1274,6 +1287,11 @@ export default {
     item_view(): "shop" | "vendor" | "supplier" {
       return this.IS_VENDOR_PANEL ? "vendor" : this.isFulfillment ? "supplier" : "shop";
     },
+    /** In a marketplace order the shop sees which vendor is responsible for each item. */
+    vendor_groups() {
+      const grouped = this.isProcessingBasket && this.item_view === "shop" && this.basket.vendor_orders?.length;
+      return grouped ? [{ key: "vendor_id", order: "asc" as const }] : [];
+    },
     all_open(): boolean {
       return this.items.length > 0 && this.items.every((item) => this.open_items.has(item.id));
     },
@@ -1325,12 +1343,24 @@ export default {
           sortable: boolean;
           width?: number;
           value?: (item: BasketItem) => unknown;
+          headerProps?: { class: string };
         }[] = [{
           title: this.$t("global.basket_list.table.product_name"),
           key: "product.title",
           align: "start",
           sortable: !this.isModernFulfillment,
         }];
+        if (this.vendor_groups.length) {
+          // The column between a vendor and its items holds the branch lines.
+          columns.unshift({
+            title: "",
+            key: "data-table-group",
+            align: "start",
+            sortable: false,
+            width: 40,
+            headerProps: { class: "b-order-cart-role__cell--data-table-group" },
+          });
+        }
         columns.push({
           title: this.$t("process_center.modern.basket_quantity"),
           key: "count",
@@ -2150,6 +2180,8 @@ export default {
 .b-order-cart-table-modern--processing.sd-modern-data-table.v-data-table {
   --sd-modern-table-font-size: 13px;
   --sd-modern-table-compact-font-size: 13px;
+  --branch-x: 16.5px;
+  --branch-color: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 21%, rgb(var(--v-theme-surface)));
 
   :deep(.v-table__wrapper > table > thead > tr > th) {
     padding-inline: 0 14px !important;
@@ -2192,6 +2224,48 @@ export default {
   }
   :deep(.v-table__wrapper > table > tbody > tr:has(+ .b-order-cart-table-modern__row--open) > td) {
     border-block-end-color: transparent;
+  }
+
+  // ━━━━━━━━━━━━━━━━ Marketplace: the items are branches of their vendor ━━━━━━━━━━━━━━━━
+  :deep(.v-table__wrapper > table > tbody > .b-order-cart-item-vendor > td) {
+    height: auto;
+    padding: 12px 0 6px !important;
+    border: 0;
+  }
+  :deep(.v-table__wrapper > table > tbody > tr:has(+ .b-order-cart-item-vendor) > td) {
+    border-block-end-color: transparent;
+  }
+  :deep(.v-table__wrapper > table > tbody > tr > .b-order-cart-role__cell--data-table-group) {
+    position: relative;
+    width: 40px;
+    padding: 0 !important;
+    border: 0 !important;
+    background: none;
+  }
+  :deep(.v-table__wrapper > table > :is(thead, tbody) > tr > .b-order-cart-role__cell--data-table-group + :is(th, .b-order-cart-role__cell--product-title)) {
+    padding-inline-start: 6px !important;
+  }
+  :deep(.b-order-cart-table-modern__row--open > .b-order-cart-role__cell--data-table-group + td) {
+    border-start-start-radius: 14px;
+  }
+  :deep(tbody .b-order-cart-role__cell--data-table-group)::before,
+  :deep(.v-data-table__tr > .b-order-cart-role__cell--data-table-group)::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: var(--branch-x);
+    inset-block: 0;
+    border-inline-start: 1.5px solid var(--branch-color);
+    pointer-events: none;
+  }
+  :deep(.v-data-table__tr > .b-order-cart-role__cell--data-table-group)::after {
+    inset-inline-end: 2px;
+    inset-block-end: 50%;
+    border-block-end: 1.5px solid var(--branch-color);
+    border-end-start-radius: 10px;
+  }
+  // The line stops at the vendor's last item.
+  :deep(tr:is(:last-child, :has(+ .b-order-cart-item-vendor), :has(+ .b-order-cart-table-modern__opened:last-child), :has(+ .b-order-cart-table-modern__opened + .b-order-cart-item-vendor)) > .b-order-cart-role__cell--data-table-group)::before {
+    display: none;
   }
 
   .b-order-cart-table-modern__header {
@@ -2351,6 +2425,31 @@ export default {
     :deep(.v-data-table__tr--mobile .v-data-table__td-value) {
       width: 100%;
       text-align: start;
+    }
+    // The branch lines stay beside the rows, also when a row is an opened card.
+    :deep(.v-data-table__tr--mobile:has(> .b-order-cart-role__cell--data-table-group)) {
+      position: relative;
+      margin-inline-start: 30px;
+    }
+    :deep(.v-table__wrapper > table > tbody > .v-data-table__tr--mobile > .b-order-cart-role__cell--data-table-group) {
+      position: absolute;
+      inset-block: 0 -1px;
+      inset-inline-start: -30px;
+      width: 30px !important;
+    }
+    // Level with the picture, which stays at the top of a tall row.
+    :deep(.v-data-table__tr--mobile > .b-order-cart-role__cell--data-table-group)::after {
+      inset-block-end: calc(100% - 34px);
+    }
+    :deep(.b-order-cart-table-modern__opened:has(> .b-order-cart-role__cell--data-table-group)) {
+      display: flex;
+    }
+    :deep(.b-order-cart-table-modern__opened > .b-order-cart-role__cell--data-table-group) {
+      flex: 0 0 30px;
+    }
+    :deep(.b-order-cart-table-modern__opened > .b-order-cart-role__cell--data-table-group + td) {
+      flex: 1;
+      min-width: 0;
     }
     .b-order-cart-table-modern__caption {
       display: inline;
