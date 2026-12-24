@@ -67,10 +67,12 @@
       <small>{{ $t("global.address_info.address") }}: </small
       >{{ receiverInfo.address }}
     </p>
-    <p v-if="receiverInfo.no" class="mb-1">
-      <small>{{ $t("global.address_info.building_number") }}: </small
-      >{{ receiverInfo.no }}
-      <span class="mx-2"
+    <p v-if="receiverInfo.no || receiverInfo.unit" class="mb-1">
+      <span v-if="receiverInfo.no" class="me-2"
+        ><small>{{ $t("global.address_info.building_number") }}: </small
+        >{{ receiverInfo.no }}</span
+      >
+      <span v-if="receiverInfo.unit"
         ><small>{{ $t("global.address_info.building_unit") }}: </small
         >{{ receiverInfo.unit }}</span
       >

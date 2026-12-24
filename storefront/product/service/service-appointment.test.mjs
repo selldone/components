@@ -25,7 +25,7 @@ function evaluate(source, dependencies = {}, globals = {}) {
   return exports;
 }
 const helpers = evaluate(readFileSync(new URL("./service-appointment.ts", import.meta.url), "utf8"));
-const { getServiceTimezone, getServiceClock, getAppointmentDate, getAppointmentHours, formatAppointmentRequest } = helpers;
+const { getServiceTimezone, getServiceClock, getAppointmentDate, getAppointmentHours, isAppointmentPast, formatAppointmentRequest } = helpers;
 const rental = evaluate(readFileSync(new URL("./service-rental.ts", import.meta.url), "utf8"), {
   "@selldone/core-js/helper/price/PriceHelper": { PriceHelper: { getBuyRateValue: () => null } },
 });
@@ -326,6 +326,10 @@ test("timezone clock, weekday selection and midnight preserve the native service
   assert.equal(getAppointmentDate("2026-11-31"), null);
   assert.equal(formatAppointmentRequest({ date: "2026-11-03", hour: 24 }, "en-US"), "Nov 3, 2026, 00:00");
   assert.equal(formatAppointmentRequest({ date: "2026-11-03", hour: 0 }, "en-US"), null);
+  // 12:30 in Dubai: hour 24 is the midnight that opened the day, and an unfinished choice is never "past".
+  for (const [date, hour, past] of [["2026-11-01", 23, true], ["2026-11-02", 24, true], ["2026-11-02", 12, true], ["2026-11-02", 13, false], ["2026-11-03", 24, false], ["2026-11-01", null, false]])
+    assert.equal(isAppointmentPast({ date, hour }, "Asia/Dubai", NOW), past, `${date} ${hour}`);
+  assert.equal(isAppointmentPast(null, "Asia/Dubai", NOW), false);
   const dst = { timezone: "Europe/Berlin", days: { Sunday: [1, 2, 3] } };
   assert.deepEqual(plain(getAppointmentHours(dst, "2027-03-28", NOW)), [1, 3]);
   assert.deepEqual(plain(getAppointmentHours(dst, "2027-10-31", NOW)), [1, 3]);
@@ -596,6 +600,9 @@ test("actual customer template renders compact dated choices, Persian labels and
   assert.match(html, /The merchant confirms your appointment/);
   assert.doesNotMatch(html, /data-weekly/);
   assert.match(await render({ ...outputs, timezone: undefined }), /data-weekly/);
+  const line = (hour) => ({ id: 1, items: [{ id: 2, product_id: 7, count: 1, preferences: { appointment: { date: "2026-11-02", hour, timezone: "Asia/Dubai" } } }] });
+  assert.match(await render(outputs, "en-US", true, line(9)), /Nov 2, 2026, 09:00 · Asia\/Dubai.*Not Available/s, "A passed time is marked in the cart");
+  assert.doesNotMatch(await render(outputs, "en-US", true, line(13)), /Not Available/);
   const persian = await render(outputs, "fa-IR");
   assert.match(persian, /۱۴۰۵/);
   assert.match(persian, /تأیید نوبت با فروشنده است/);

@@ -26,7 +26,7 @@
       <u-currency-icon :currency="currency" gradient></u-currency-icon>
 
       <div class="body-title px-3">
-        {{ $t("global.payment_form.title") }}
+        {{ $t(mode ? "global.actions.online_payment" : "global.payment_form.title") }}
         <b v-if="currency"
           >| {{ currency.code }}
           <flag :iso="currency.flag" :squared="false" />
@@ -761,6 +761,8 @@
           }
         "
       ></u-payment-stripe>
+      <!-- The card form needs the Stripe script first. -->
+      <u-loading-progress v-else-if="!busy"></u-loading-progress>
     </v-card-text>
 
     <!-- ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Razorpay ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ -->

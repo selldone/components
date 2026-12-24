@@ -14,6 +14,7 @@
 
 <template xmlns:v-slot="http://www.w3.org/1999/XSL/Transform">
   <div
+    v-if="location?.lng && location?.lat"
     :style="{ '--size': size, '--aspect-ratio': aspectRatio }"
     class="u--map-image"
   >
@@ -23,7 +24,6 @@
       target="_blank"
     >
       <img
-        v-if="location?.lng && location?.lat"
         :src="MapHelper.GetMapImage(location.lng, location.lat, 18)"
         class="hover-scale"
       />

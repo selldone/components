@@ -125,6 +125,21 @@ test("valid saved coordinates keep street zoom, including zero coordinates", () 
   f.unmount();
 });
 
+test("a chosen address suggestion fills the street line, not the full address text", () => {
+  const exports = {};
+  vm.runInNewContext(outputText, { exports, require: () => ({}) });
+  const { onSelectAddress } = exports.default.methods;
+  const select = (item) => {
+    const view = { centerUpdated() {}, $emit() {} };
+    onSelectAddress.call(view, { geometry: { type: "Point", coordinates: [1, 2] }, city: "Sampletown", ...item });
+    return view;
+  };
+  const address = "12 High Street, Sampletown, 60601, United States";
+  assert.equal(select({ address, street: "12 High Street" }).address, "12 High Street");
+  assert.equal(select({ address, street: "12 High Street" }).city, "Sampletown");
+  assert.equal(select({ address: "Sampletown, United States", street: null }).address, "Sampletown, United States");
+});
+
 test("closing the dialog before its delay or using manual-address mode creates no map", () => {
   const closing = fixture();
   closing.unmount();

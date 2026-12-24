@@ -108,7 +108,8 @@
         <p v-if="!appointmentHours.length" class="s-product-service-form__help" role="status">{{ $t('global.service.availability.request_no_times') }}</p>
         <p v-if="!hourlyCapacity" class="s-product-service-form__help">{{ $t('global.service.availability.request_help') }}</p>
         <div v-if="appointmentRequestLabel" class="s-product-service-form__request">
-          <span :class="{ 'd-sr-only': cartView && appointmentHours.includes(preferences.appointment?.hour) && isAppointmentHourSelected(preferences.appointment.hour) }">{{ $t('global.service.availability.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi></span>
+          <span :class="{ 'd-sr-only': cartView && appointmentHours.includes(preferences.appointment?.hour) && isAppointmentHourSelected(preferences.appointment.hour) }">{{ $t('global.service.availability.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi>
+            <strong v-if="appointmentPast" class="text-error" role="status"> · {{ $t('global.commons.not_available') }}</strong></span>
           <v-btn variant="text" :disabled="busy" @click="clearAppointmentRequest">{{ $t('global.service.availability.request_clear') }}</v-btn>
         </div>
       </div>
@@ -314,7 +315,7 @@ import UDateRangePicker from "../../../../ui/date/range-picker/UDateRangePicker.
 import UServiceDateAvailability from "../../../../ui/date/service-availability/UServiceDateAvailability.vue";
 import { serviceDateKey } from "../../../../ui/date/service-availability/service-calendar";
 import {
-  formatAppointmentRequest, getAppointmentDate, getAppointmentHours,
+  formatAppointmentRequest, getAppointmentDate, getAppointmentHours, isAppointmentPast,
   getServiceClock, getServiceTimezone,
 } from "../service-appointment";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
@@ -474,6 +475,9 @@ export default {
     },
     appointmentRequestTimezone() {
       return getServiceTimezone(this.preferences.appointment) || this.appointmentTimezone;
+    },
+    appointmentPast() {
+      return isAppointmentPast(this.preferences.appointment, this.appointmentRequestTimezone, this.appointmentNow);
     },
     show() {
       return (

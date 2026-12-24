@@ -187,11 +187,16 @@
           <p v-else-if="is_pickup || !parcel_address.name">
             {{ $t("global.commons.not_available") }}
           </p>
-          <p v-if="parcel_address.no">
-            <small>{{ $t("order_page.delivery.building_no") }}: </small
-            >{{ parcel_address.no }}
+          <p v-if="parcel_address.no || parcel_address.unit">
+            <template v-if="parcel_address.no">
+              <small>{{ $t("order_page.delivery.building_no") }}: </small
+              >{{ parcel_address.no }}
+            </template>
+            <template v-if="parcel_address.no && parcel_address.unit">
+              ·
+            </template>
             <template v-if="parcel_address.unit">
-              · <small>{{ $t("order_page.delivery.unit_no") }}: </small
+              <small>{{ $t("order_page.delivery.unit_no") }}: </small
               >{{ parcel_address.unit }}
             </template>
           </p>

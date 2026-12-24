@@ -36,7 +36,11 @@
                 {{ $t("order_page.payment.total_price") }}
               </td>
               <td class="text-left">
+                <template v-if="awaiting_quote">{{
+                  $t("global.commons.waiting_review")
+                }}</template>
                 <u-price
+                  v-else
                   :amount="
                     order.price +
                     wallet_paid +
@@ -361,7 +365,11 @@
 
     <div class="s-order-part s-order-pay__sum">
       <strong>{{ $t("order_page.payment.total") }}</strong>
+      <span v-if="awaiting_quote">{{
+        $t("global.commons.waiting_review")
+      }}</span>
       <u-price
+        v-else
         :amount="final_price"
         :currency="order.currency"
         class="s-order-pay__total"
@@ -810,6 +818,15 @@ export default {
           this.total_cross_sells_discount);
 
       return PriceHelper.FixPrecisionForCurrency(out, this.order.currency);
+    },
+
+    /** A service request has no price until the seller sends the bill. */
+    awaiting_quote() {
+      return (
+        this.order.type === ProductType.SERVICE.code &&
+        this.order.status === Basket.Status.Reserved.code &&
+        !this.order.price
+      );
     },
 
     /** What the order comes to: its price plus the tax that is not already inside it. */

@@ -107,10 +107,12 @@
           <small>{{ $t("order_page.delivery.address") }} : </small
           >{{ receiver_info.address }}
         </p>
-        <p v-if="receiver_info.no" class="mb-1">
-          <small>{{ $t("order_page.delivery.building_no") }} : </small
-          >{{ receiver_info.no }}
-          <span class="mx-2"
+        <p v-if="receiver_info.no || receiver_info.unit" class="mb-1">
+          <span v-if="receiver_info.no" class="me-2"
+            ><small>{{ $t("order_page.delivery.building_no") }} : </small
+            >{{ receiver_info.no }}</span
+          >
+          <span v-if="receiver_info.unit"
             ><small>{{ $t("order_page.delivery.unit_no") }} : </small
             >{{ receiver_info.unit }}</span
           >

@@ -1129,7 +1129,7 @@ export default {
           lng: item.geometry.coordinates[0],
         };
 
-        this.address = item.address;
+        this.address = item.street || item.address; // The full text repeats the city, postal code and country fields.
         this.centerUpdated(location_geo);
         this.last_selected_position = Object.assign({}, location_geo);
         this.$emit("address", this.address);

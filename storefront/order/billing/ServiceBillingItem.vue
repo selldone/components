@@ -138,6 +138,13 @@
             class="me-2"
             title="Pricing of this item by seller."
           ></u-price>
+          <!-- A fixed price is known before the seller confirms the order. -->
+          <u-price
+            v-else-if="product.pricing === 'FIX' && item.price"
+            :amount="item.price * item.count - (item.offer_amount || 0)"
+            :currency="item.currency"
+            class="me-2"
+          ></u-price>
           <v-chip
             v-else
             class="me-2"
@@ -145,7 +152,7 @@
             variant="elevated"
             size="small"
             prepend-icon="hourglass_top"
-            >Not pricing yet!
+            >{{ $t("global.commons.waiting_review") }}
           </v-chip>
 
           <div

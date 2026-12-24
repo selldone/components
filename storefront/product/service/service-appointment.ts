@@ -72,6 +72,15 @@ export function getAppointmentHours(outputs, date, now = Date.now()) {
   return [...new Set(hours.filter(isAvailable))].sort((a, b) => a % 24 - b % 24);
 }
 
+/** Whether the requested local time is over; the server refuses such a request at checkout. */
+export function isAppointmentPast(appointment, timezone, now = Date.now()) {
+  const date = getAppointmentDate(appointment?.date);
+  if (!timezone || !date || !Number.isInteger(appointment.hour)) return false;
+  const clock = getServiceClock(timezone, now);
+  // Native hour 24 is midnight at the start of the selected date.
+  return date < clock.date || (date === clock.date && appointment.hour % 24 <= clock.hour);
+}
+
 export function formatAppointmentRequest(appointment, locale) {
   const date = getAppointmentDate(appointment?.date);
   const hour = appointment?.hour;
