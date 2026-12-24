@@ -74,8 +74,8 @@ async function render(basket, props = {}, appendItem, vendor = false) {
 }
 
 test("orders with no available product schema render an explicit empty state", async () => {
-  for (const basket of [null, {}, { items: [] }, { items: [{ id: 1, product: null }, { id: 2, product: {} }] }]) {
-    const { html, forms } = await render(basket);
+  for (const items of [undefined, [], [{ id: 1, product: null }, { id: 2, product: {} }]]) {
+    const { html, forms } = await render({ id: 11, type: "PHYSICAL", items });
     assert.match(html, /role="status"/);
     assert.match(html, /order_input.empty_title/);
     assert.match(html, /order_input.empty_message/);
@@ -83,24 +83,21 @@ test("orders with no available product schema render an explicit empty state", a
   }
 });
 
-test("available reseller inputs and native output items retain their exact identity and read-only form", async () => {
+test("items with inputs retain their exact identity in a read-only form, and items with outputs only say that nothing was asked", async () => {
   const items = [
     { id: 3, product_id: 31, variant_id: 9, count: 2, product: { id: 31, title: "Input product", inputs: [{ name: "engraving" }], parent: { id: 900 } } },
     { id: 4, count: 1, product: { id: 32, title: "Output product", outputs: [{ name: "license" }] } },
   ];
-  const basket = { id: 11, items: [{ id: 1, product: null }, ...items] };
+  const basket = { id: 11, type: "PHYSICAL", items: [{ id: 1, product: null }, ...items] };
   const { html, forms } = await render(basket);
   assert.doesNotMatch(html, /order_input.empty_title/);
-  assert.equal(forms.length, 2);
-  forms.forEach((form, index) => {
-    assert.equal(form.basket, basket);
-    assert.equal(form.product, items[index].product);
-    assert.equal(form.variantId, items[index].variant_id);
-    assert.equal(form.readonly, true);
-    assert.equal(form.isAdmin, true);
-    assert.equal(form.forceShow, true);
-    assert.equal(form.modern, true);
-  });
+  assert.match(html, /Output product[\s\S]*process_center.forms.customer_empty/);
+  assert.equal(forms.length, 1);
+  const [form] = forms;
+  assert.equal(form.basket, basket);
+  assert.equal(form.product, items[0].product);
+  assert.equal(form.variantId, items[0].variant_id);
+  for (const key of ["readonly", "isAdmin", "forceShow", "modern"]) assert.equal(form[key], true, key);
 });
 
 test("the vendor panel links the vendor's own product and leaves the staff file download out", async () => {
@@ -123,11 +120,11 @@ test("the vendor panel links the vendor's own product and leaves the staff file 
 test("missing file projection is explained without claiming no files were submitted", async () => {
   const product = { id: 31, title: "Custom product", inputs: [{ name: "artwork", title: "Artwork", type: "file" }] };
   const item = { id: 3, product_id: 31, count: 1, product };
-  const missing = await render({ id: 11, items: [item] });
+  const missing = await render({ id: 11, type: "PHYSICAL", items: [item] });
   assert.match(missing.html, /Artwork/);
   assert.match(missing.html, /order_input.files_unavailable/);
   for (const files of [[], [{ id: 2, key: "artwork" }]]) {
-    const projected = await render({ id: 11, items: [{ ...item, files }] });
+    const projected = await render({ id: 11, type: "PHYSICAL", items: [{ ...item, files }] });
     assert.doesNotMatch(projected.html, /order_input.files_unavailable/);
   }
 });
