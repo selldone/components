@@ -14,7 +14,7 @@ assert.deepEqual(errors, []);
 const exports = {};
 vm.runInNewContext(ts.transpileModule(descriptor.script.content, {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
-}).outputText, { exports, require: () => ({ default: {} }) });
+}).outputText, { exports, require: () => ({ default: {}, codeCount: () => ({ missing: 0 }) }) });
 const component = exports.default;
 const template = compileTemplate({
   source: descriptor.template.content, filename: filename.pathname, id: "order-input-test",
@@ -42,13 +42,7 @@ async function render(basket, props = {}, appendItem, vendor = false) {
       appendItem ? { "append-item": appendItem } : {}),
   });
   app.component("b-order-processing-icon", icon.default);
-  app.component("u-widget-header", {
-    props: ["title", "to", "addCaption"], setup(props) {
-      if (props.to) links.push(props.to);
-      return () => [Vue.h("h2", props.title), props.addCaption];
-    },
-  });
-  for (const name of ["v-list-subheader", "v-list-item", "v-avatar", "v-icon", "v-row", "v-tooltip", "u-text-value-box"])
+  for (const name of ["v-icon", "v-tooltip"])
     app.component(name, passthrough);
   app.component("variant-item-view-micro", {
     props: ["productVariant"], setup(props) { variants.push(props.productVariant); return () => null; },
@@ -70,6 +64,9 @@ async function render(basket, props = {}, appendItem, vendor = false) {
       : { params: { shop_id: 7, basket_id: 11 }, matched: [{ meta: {} }] },
     $t: (key) => key,
     getShopImagePath: (path, size) => `/test-images/${size}/${path}`,
+    $tm: () => [],
+    getStatusColor: () => "green",
+    getStatusString: (status) => `status:${status}`,
     getBasketOrderCode(order) { codeCalls.push(order); return `${props.isFulfillment ? "DS" : "SM"}-${order.id}`; },
   });
   const html = await renderToString(app);
@@ -102,7 +99,7 @@ test("available reseller inputs and native output items retain their exact ident
     assert.equal(form.readonly, true);
     assert.equal(form.isAdmin, true);
     assert.equal(form.forceShow, true);
-    assert.equal(form.modern, false);
+    assert.equal(form.modern, true);
   });
 });
 
@@ -135,7 +132,7 @@ test("missing file projection is explained without claiming no files were submit
   }
 });
 
-test("modern supplier forms preserve reseller answers while linking only to the supplier product", async () => {
+test("supplier forms preserve reseller answers while linking only to the supplier product", async () => {
   const item = {
     id: 3, product_id: 31, variant_id: 9, count: 3, variant: { id: 9, color: "red" },
     message: { engraving: "Milo", gift: false },
@@ -147,7 +144,7 @@ test("modern supplier forms preserve reseller answers while linking only to the 
   const basket = { id: 11, type: "FUL", items: [item] };
   const snapshot = structuredClone(basket);
   const appended = [];
-  const view = await render(basket, { modern: true, isFulfillment: true }, ({ item }) => {
+  const view = await render(basket, { isFulfillment: true }, ({ item }) => {
     appended.push(item);
     return Vue.h("div", { "data-output": item.id }, "Existing item output");
   });
@@ -180,34 +177,47 @@ test("modern supplier forms preserve reseller answers while linking only to the 
   assert.deepEqual(basket, snapshot);
 });
 
-test("modern supplier forms omit unsupported product links and explain missing attachments", async () => {
+test("supplier forms omit unsupported product links and explain missing attachments", async () => {
   const item = {
     id: 3, product_id: 31, count: 1,
     product: { id: 31, title: "Custom product", inputs: [{ name: "artwork", title: "Artwork", type: "file" }] },
   };
-  const view = await render({ id: 11, items: [item] }, { modern: true, isFulfillment: true });
+  const view = await render({ id: 11, items: [item] }, { isFulfillment: true });
   assert.equal(view.links.length, 0);
   assert.match(view.document.querySelector('[role="status"]').textContent, /Artwork.*order_input.files_unavailable/);
   for (const files of [[], [{ id: 2, key: "artwork" }]]) {
-    const projected = await render({ id: 11, items: [{ ...item, files }] }, { modern: true, isFulfillment: true });
+    const projected = await render({ id: 11, items: [{ ...item, files }] }, { isFulfillment: true });
     assert.doesNotMatch(projected.html, /order_input.files_unavailable/);
   }
 });
 
-test("modern retail forms share the composition without losing native file access or output slots", async () => {
-  const item = { id: 4, product_id: 32, count: 1, files: [], product: { id: 32, title: "Virtual output", outputs: [{ name: "license" }] } };
-  const view = await render({ id: 12, items: [item] }, { modern: true }, ({ item }) => Vue.h("div", { "data-output": item.id }, "License output"));
-  assert.match(view.document.querySelector(".b-order-input__breadcrumb").textContent, /order_input.order_label.*SM-12/);
-  assert.equal(view.forms[0].isAdmin, true);
-  assert.equal(view.forms[0].modern, true);
-  assert.equal(view.forms[0].readonly, true);
-  assert.equal(view.links[0].params.product_id, 32);
-  assert.equal(view.document.querySelector('[data-output="4"]').textContent, "License output");
+test("every order form has the layout of the virtual form, and only virtual orders have codes", async () => {
+  const item = { id: 4, product_id: 32, variant_id: 9, count: 3, files: [], virtual_items: [{ id: 51 }],
+    product: { id: 32, title: "Custom product", sku: "SKU-32", inputs: [{ name: "engraving" }] } };
+  for (const type of ["PHYSICAL", "SERVICE", "SUBSCRIPTION", "VIRTUAL"]) for (const vendor of [false, true]) {
+    const virtual = type === "VIRTUAL";
+    const view = await render({ id: 12, type, status: "Payed", items: [item] }, { virtualOutputs: virtual },
+      ({ item }) => Vue.h("div", { "data-output": item.id }, "License output"), vendor);
+    assert.equal(view.document.querySelector("h1").textContent, "process_center.forms.title");
+    assert.ok(view.document.querySelector(".b-order-input__breadcrumb").textContent.startsWith(`global.product_types.${type.toLowerCase()}`));
+    assert.match(view.document.querySelector(".b-order-input__header").textContent, /status:Payed/);
+    if (!virtual) assert.match(view.document.querySelector(".b-order-input__header").textContent, /order_input.subtitle/);
+    assert.match(view.document.querySelector(".b-order-input__metadata").textContent, /SKU-32.*order_input.quantity 3/);
+    assert.equal(view.forms.length, 1);
+    assert.equal(view.forms[0].variantId, 9);
+    assert.equal(view.forms[0].modern, true);
+    assert.equal(view.forms[0].readonly, true);
+    assert.equal(view.forms[0].isAdmin, !vendor, "Only the shop's staff download customer files");
+    assert.equal(view.links[0].name, vendor ? "Vendor_ProductDashboard" : "BPageProductDashboard");
+    assert.equal(view.links[0].params.product_id, 32);
+    assert.equal(Boolean(view.document.querySelector(".b-order-input__outputs")), virtual);
+    assert.equal(Boolean(view.document.querySelector('[data-output="4"]')), virtual);
+  }
 });
 
-test("modern empty orders retain a named page and an explicit empty state", async () => {
+test("empty supplier orders retain a named page and an explicit empty state", async () => {
   for (const basket of [null, { id: 11, items: [] }, { id: 11, items: [{ id: 1, product: null }] }]) {
-    const view = await render(basket, { modern: true, isFulfillment: true });
+    const view = await render(basket, { isFulfillment: true });
     assert.equal(view.document.querySelector("h1").textContent, "order_input.title");
     assert.match(view.document.querySelector('[role="status"]').textContent, /order_input.empty_title.*order_input.empty_message/);
     assert.equal(view.forms.length, 0);

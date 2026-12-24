@@ -13,15 +13,15 @@
   -->
 
 <template>
-  <div v-if="isModernVirtual" class="b-order-input b-order-input--modern b-order-input--virtual text-start">
+  <div v-if="!isFulfillment" class="b-order-input b-order-input--modern b-order-input--order text-start">
     <div class="sd-modern-content b-order-input__content">
       <div class="sd-modern-eyebrow b-order-input__breadcrumb">
-        <span>{{ $t('global.product_types.virtual') }}</span><span aria-hidden="true">/</span><bdi>{{ getBasketOrderCode(basket) }}</bdi>
+        <span>{{ $t(`global.product_types.${basket.type.toLowerCase()}`) }}</span><span aria-hidden="true">/</span><bdi>{{ getBasketOrderCode(basket) }}</bdi>
       </div>
       <header class="sd-modern-header b-order-input__header">
         <div>
           <h1 class="sd-modern-title-text"><b-order-processing-icon name="note" />{{ $t('process_center.forms.title') }}</h1>
-          <p class="sd-modern-subtitle">{{ $t(IS_VENDOR_PANEL ? 'vendor_fulfillment.codes_form_subtitle' : 'process_center.forms.subtitle') }}</p>
+          <p class="sd-modern-subtitle">{{ $t(!isModernVirtual ? 'order_input.subtitle' : IS_VENDOR_PANEL ? 'vendor_fulfillment.codes_form_subtitle' : 'process_center.forms.subtitle') }}</p>
         </div>
         <span class="sd-modern-status sd-modern-status--plain">
           <span class="sd-modern-status__dot no-inv" :style="{ backgroundColor: getStatusColor(basket.status) }" />{{ getStatusString(basket.status) }}
@@ -74,7 +74,7 @@
           </div>
         </section>
 
-        <section class="b-order-input__section b-order-input__outputs">
+        <section v-if="isModernVirtual" class="b-order-input__section b-order-input__outputs">
           <header class="b-order-input__section-header">
             <div>
               <h3><v-icon size="18" aria-hidden="true">output</v-icon>{{ $t('process_center.forms.output_title') }}
@@ -102,10 +102,10 @@
       </section>
     </div>
   </div>
-  <div v-else-if="modern" class="b-order-input b-order-input--modern text-start">
+  <div v-else class="b-order-input b-order-input--modern text-start">
     <div class="sd-modern-content b-order-input__content">
       <div class="sd-modern-eyebrow b-order-input__breadcrumb">
-        <span>{{ $t(isFulfillment ? "global.commons.fulfillments" : "order_input.order_label") }}</span>
+        <span>{{ $t("global.commons.fulfillments") }}</span>
         <span aria-hidden="true">/</span>
         <bdi>{{ basket ? getBasketOrderCode(basket) : "—" }}</bdi>
       </div>
@@ -150,7 +150,6 @@
             :product="item.product"
             :variant-id="item.variant_id"
             :basket-item-id="item.id"
-            :is-admin="!isFulfillment"
             color="transparent"
             modern
             force-show
@@ -180,8 +179,8 @@
               <div v-if="item.product.mpn"><dt>MPN</dt><dd><button v-copy type="button" class="b-order-input__copy" :aria-label="$t('global.actions.copy') + ': ' + item.product.mpn"><bdi>{{ item.product.mpn }}</bdi></button></dd></div>
             </dl>
             <v-btn
-              v-if="productAdminId(item)"
-              :to="productLink(productAdminId(item))"
+              v-if="item.product.parent"
+              :to="productLink(item.product.parent.id)"
               class="sd-modern-button sd-modern-button--compact sd-modern-button--inline"
               variant="text"
               color="primary"
@@ -194,105 +193,11 @@
       </section>
     </div>
   </div>
-  <div v-else class="py-10">
-    <div v-if="!items.length" class="widget-box -large" role="status">
-      <u-widget-header
-        icon="description"
-        :title="$t('order_input.empty_title')"
-      />
-      <p class="text-muted mb-0">{{ $t("order_input.empty_message") }}</p>
-    </div>
-    <div v-for="item in items" :key="item.id" class="widget-box -large mb-5">
-      <u-widget-header
-        :add-caption="product_caption"
-        :title="item.product.title"
-        :to="productLink(item.product.id)"
-        add-icon="open_in_new"
-        add-text
-      >
-        <template #icon><b-order-processing-icon name="note" class="me-1" /></template>
-      </u-widget-header>
-
-      <v-list-subheader>
-        {{ $t("order_input.message") }}
-      </v-list-subheader>
-      <!-- Product Info -->
-      <v-list-item>
-        <template v-slot:prepend>
-          <v-avatar :size="48" rounded>
-            <img
-              v-if="item.product.icon"
-              :src="getShopImagePath(item.product.icon, 128)"
-            />
-            <v-icon v-else>widgets</v-icon>
-          </v-avatar>
-        </template>
-        <div class="small">
-          <div class="ma-1">
-            {{ item.product.title_en }}
-            <variant-item-view-micro
-              v-if="item.variant"
-              :product-variant="item.variant"
-              class="mx-2 inline-block p-0"
-            />
-          </div>
-          <v-row align="center" justify="start" no-gutters>
-            <u-text-value-box
-              v-if="item.product.sku"
-              class="ma-1 min-width-150"
-              label="SKU"
-              vb50
-            >
-              {{ item.product.sku }}
-            </u-text-value-box>
-
-            <u-text-value-box
-              v-if="item.product.mpn"
-              class="ma-1 min-width-150"
-              label="MPN"
-              vb50
-            >
-              {{ item.product.mpn }}
-            </u-text-value-box>
-
-            <u-text-value-box class="ma-1 min-width-150" label="Count" vb50>
-              <b>{{ item.count }}</b>
-            </u-text-value-box>
-          </v-row>
-        </div>
-      </v-list-item>
-
-      <basket-item-user-message-form
-        :basket="basket"
-        :product="item.product"
-        :variant-id="item.variant_id"
-        :basket-item-id="item.id"
-        class="mt-3"
-        color="transparent"
-        force-show
-        :is-admin="!IS_VENDOR_PANEL"
-        readonly
-      ></basket-item-user-message-form>
-
-      <div
-        v-for="field in unavailableFileFields(item)"
-        :key="field.name"
-        class="mt-3 text-start"
-        role="status"
-      >
-        <div>{{ field.title || field.name }}</div>
-        <p class="text-muted mb-0">{{ $t("order_input.files_unavailable") }}</p>
-      </div>
-
-      <slot :item="item" name="append-item"></slot>
-    </div>
-  </div>
 </template>
 
 <script lang="ts">
 import BOrderProcessingIcon from "@selldone/components-vue/backoffice/order/icon/BOrderProcessingIcon.vue";
 import BasketItemUserMessageForm from "../../../storefront/order/product-input/BasketItemUserMessageForm.vue";
-import UTextValueBox from "../../../ui/text/value-box/UTextValueBox.vue";
 import VariantItemViewMicro from "../../../storefront/product/variant/VariantItemViewMicro.vue";
 import OrderMixin from "@selldone/components-vue/mixin/order/OrderMixin.ts";
 import { codeCount } from "../cart/item/basket-item.ts";
@@ -303,15 +208,11 @@ export default {
   components: {
     BOrderProcessingIcon,
     VariantItemViewMicro,
-    UTextValueBox,
     BasketItemUserMessageForm,
   },
   props: {
     virtualOutputs: { type: Boolean, default: false },
-    modern: {
-      type: Boolean,
-      default: false,
-    },
+    /** A supplier's order has its own layout. */
     isFulfillment: {
       type: Boolean,
       default: false,
@@ -341,7 +242,7 @@ export default {
       return this.$t(this.IS_VENDOR_PANEL ? "process_center.modern.basket_product_vendor" : "commons.product_admin");
     },
     isModernVirtual() {
-      return this.modern && this.virtualOutputs && this.basket?.type === "VIRTUAL" && !this.isFulfillment;
+      return !this.isFulfillment && this.virtualOutputs && this.basket?.type === "VIRTUAL";
     },
     items() {
       return (this.basket?.items || []).filter(
@@ -359,10 +260,6 @@ export default {
     productLink(product_id) {
       // Vendor URLs have no shop, so the staff product page cannot be linked there.
       return { name: this.IS_VENDOR_PANEL ? "Vendor_ProductDashboard" : "BPageProductDashboard", params: { product_id } };
-    },
-    productAdminId(item) {
-      // Supplier navigation must not use the reseller product ID.
-      return this.isFulfillment ? item.product.parent?.id : item.product.id;
     },
     unavailableFileFields(item) {
       // Missing projection does not mean the customer submitted no files.
@@ -430,7 +327,7 @@ export default {
     .b-order-input__copy { min-height: 44px; }
   }
 }
-.b-order-input--virtual {
+.b-order-input--order {
   padding: 28px 24px 38px;
   font-size: 13px;
   line-height: 20px;

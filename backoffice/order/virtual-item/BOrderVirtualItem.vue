@@ -13,17 +13,14 @@
   -->
 
 <template>
-  <section v-if="modern" class="b-order-virtual-item-modern text-start" :aria-label="`VIT-${virtualItem.id}`">
+  <section class="b-order-virtual-item-modern text-start" :aria-label="`VIT-${virtualItem.id}`">
     <header class="b-order-virtual-item-modern__header">
       <h4 class="d-flex align-center ga-1">
         <b-order-processing-icon name="virtual" :size="16" class="text-medium-emphasis" />
         <bdi>VIT-{{ virtualItem.id }}</bdi>
       </h4>
-      <span v-if="readonly && has_progress && !recorded_count" class="sd-modern-status sd-modern-status--plain b-order-virtual-item-modern__missing">
-        <span class="sd-modern-status__dot sd-modern-status__dot--warning" aria-hidden="true" />{{ $t('process_center.modern.basket_codes_missing') }}
-      </span>
       <v-progress-linear
-        v-else-if="has_progress"
+        v-if="has_progress"
         :model-value="fill_percent"
         :aria-label="$t('process_center.forms.progress_help')"
         :aria-valuetext="$t('process_center.forms.record_progress', { recorded: recorded_count, total: output_fields.length })"
@@ -32,7 +29,10 @@
         height="3"
         rounded
       />
-      <span v-if="!readonly || recorded_count" class="b-order-virtual-item-modern__count">{{ $t('process_center.forms.record_progress', { recorded: recorded_count, total: output_fields.length }) }}</span>
+      <span class="b-order-virtual-item-modern__count">{{ $t('process_center.forms.record_progress', { recorded: recorded_count, total: output_fields.length }) }}</span>
+      <span v-if="readonly && has_progress && !recorded_count" class="sd-modern-status sd-modern-status--plain b-order-virtual-item-modern__missing">
+        <span class="sd-modern-status__dot sd-modern-status__dot--warning" aria-hidden="true" />{{ $t('process_center.modern.basket_codes_missing') }}
+      </span>
     </header>
 
     <!-- Output values remain independent records; editing does not advance the order. -->
@@ -125,168 +125,6 @@
       </div>
     </footer>
   </section>
-  <div v-else style="min-height: 150px">
-    <u-widget-header
-      :add-caption="$t('add_virtual_item.edit_outputs')"
-      :title="`VIT-${virtualItem.id}`"
-      :to="{
-        name: 'BPageProductEdit',
-        params: { product_id: product.id },
-        hash: '#outputs',
-      }"
-      add-icon="settings_suggest"
-      add-text
-    >
-      <template #icon><b-order-processing-icon name="virtual" class="me-1" /></template>
-    </u-widget-header>
-
-    <v-list-subheader
-      >This section is designated for displaying output information. When a
-      customer purchases 3 units of a product, the system automatically assigns
-      3 virtual records to the user. You can view and edit the values for those
-      records here.
-    </v-list-subheader>
-
-    <div class="d-flex text-muted">
-      <div class="me-3">
-        <v-icon class="me-1" color="#512DA8" size="small"> shield</v-icon>
-        {{ $t("virtual_process_center.outputs_widget.title") }}
-        <br />
-        <v-progress-linear
-          v-if="has_progress"
-          :model-value="fill_percent"
-          class="mt-2"
-          color="#512DA8"
-          rounded
-          striped
-          style="width: 166px"
-        ></v-progress-linear>
-      </div>
-    </div>
-
-    <div class="text-start">
-      <!-- show user input data to admin -->
-
-      <v-table class="bg-transparent">
-        <template v-slot:default>
-          <thead>
-            <tr>
-              <th class="text-start">
-                {{ $t("virtual_process_center.outputs_widget.table.title") }}
-              </th>
-              <th class="text-start">
-                {{ $t("virtual_process_center.outputs_widget.table.value") }}
-              </th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="item in product.outputs"
-              :key="item.name"
-              class="text-start"
-            >
-              <td class="w-50">
-                {{ item.title }}
-              </td>
-              <td class="w-50 min-width-200">
-                <b v-if="!edit_mode">
-                  {{ new_virtual_product_data[item.name] }}
-                </b>
-
-                <!-- Normal -->
-                <v-text-field
-                  v-if="edit_mode && (!item.type || item.type === 'text')"
-                  v-model="new_virtual_product_data[item.name]"
-                  :label="item.name"
-                  class="m-1 max-width-field"
-                  density="compact"
-                  flat
-                  hide-details
-                  single-line
-                  variant="solo-filled"
-                />
-
-                <!-- Select -->
-                <v-select
-                  v-else-if="edit_mode && item.type === 'select'"
-                  v-model="new_virtual_product_data[item.name]"
-                  :items="item.selects"
-                  :label="item.title"
-                  class="m-1 max-width-field"
-                  hide-details
-                  single-line
-                  variant="filled"
-                />
-                <!-- Boolean -->
-                <v-checkbox
-                  v-else-if="edit_mode && item.type === 'switch'"
-                  v-model="new_virtual_product_data[item.name]"
-                  :label="item.title"
-                  class="m-1 max-width-field"
-                  hide-details
-                />
-                <small v-else-if="edit_mode"
-                  >{{ item.type }} | Not supported yet</small
-                >
-              </td>
-
-              <td>
-                <v-btn
-                  icon
-                  variant="text"
-                  @click="copyToClipboard(new_virtual_product_data[item.name])"
-                >
-                  <v-icon size="small">fa:fas fa-copy</v-icon>
-                </v-btn>
-              </td>
-            </tr>
-          </tbody>
-        </template>
-      </v-table>
-
-      <div class="widget-buttons">
-        <v-slide-x-transition class="widget-buttons" group hide-on-leave>
-          <v-btn
-            key="1"
-            color="primary"
-            size="x-large"
-            variant="text"
-            @click="edit_mode = !edit_mode"
-          >
-            <v-icon class="me-1">{{ edit_mode ? "close" : "edit" }}</v-icon>
-            {{ edit_mode ? $t("global.actions.close") : "Edit values" }}
-          </v-btn>
-
-          <v-btn
-            v-if="edit_mode"
-            key="2"
-            :loading="busy"
-            color="primary"
-            size="x-large"
-            title="Save"
-            @click="editVirtualProduct()"
-          >
-            <v-icon start>save</v-icon>
-            {{ $t("global.actions.save") }}
-          </v-btn>
-        </v-slide-x-transition>
-      </div>
-
-      <!-- Step 2 : Verify Order -->
-
-      <div v-if="virtualItem.status === 'Payed'">
-        <ul class="tips mt-4">
-          <li
-            v-for="item in $tm('virtual_process_center.outputs_widget.tips')"
-            :key="item"
-          >
-            {{ item }}
-          </li>
-        </ul>
-      </div>
-    </div>
-  </div>
 </template>
 
 <script lang="ts">
@@ -301,7 +139,6 @@ export default {
   components: { BOrderProcessingIcon },
   emits: ["edit"],
   props: {
-    modern: { type: Boolean, default: false },
     /** Shows and copies the values without editing them. */
     readonly: { type: Boolean, default: false },
     shop: {
@@ -348,39 +185,21 @@ export default {
       return this.output_fields.filter((item) => this.hasRecordedValue(this.new_virtual_product_data[item.name])).length;
     },
     has_progress() {
-      if (this.modern) return this.output_fields.length > 0;
-      return this.product.outputs.length > 0;
+      return this.output_fields.length > 0;
     },
     fill_percent() {
-      if (this.modern) return this.output_fields.length ? this.recorded_count / this.output_fields.length * 100 : 0;
-      let out = 0;
-      const x = 100 / this.product.outputs.length;
-      this.product.outputs.forEach((item) => {
-        out +=
-          this.virtualItem.data &&
-          ![null, undefined, ""].includes(this.virtualItem.data[item.name])
-            ? x
-            : 0;
-      });
-
-      return out;
+      return this.output_fields.length ? this.recorded_count / this.output_fields.length * 100 : 0;
     },
   },
   watch: {
     virtualItem(next, previous) {
-      if (!this.modern) return;
       if (next.id !== previous?.id) this.edit_mode = false;
       else if (this.edit_mode || this.busy) return;
       this.syncRecordData();
     },
   },
   created() {
-    if (this.modern) {
-      this.syncRecordData();
-      return;
-    }
-    if (Array.isArray(this.virtualItem.data)) this.virtualItem.data = {};
-    this.new_virtual_product_data = this.virtualItem.data;
+    this.syncRecordData();
   },
 
   methods: {
@@ -393,7 +212,7 @@ export default {
         : {};
     },
     editVirtualProduct() {
-      if (this.modern && this.busy) return;
+      if (this.busy) return;
       const record_id = this.virtualItem.id;
       let t = this;
       this.busy = true;
@@ -417,9 +236,9 @@ export default {
               this.$t("add_virtual_item.notifications.edit_success"),
             );
             t.$emit("edit", data.virtual_item);
-            if (this.modern && this.virtualItem.id !== record_id) return;
+            if (this.virtualItem.id !== record_id) return;
             this.virtualItem.data = data.virtual_item.data;
-            if (this.modern) this.syncRecordData();
+            this.syncRecordData();
             this.edit_mode = false;
           }
         })
@@ -592,6 +411,11 @@ export default {
   }
 
   @media (max-width: 640px) {
+    // An empty bar says nothing the count and the status do not; without it they fit on one line.
+    &__progress:has(~ .b-order-virtual-item-modern__missing) {
+      display: none;
+    }
+
     &__table {
       :deep(.v-table__wrapper > table),
       :deep(tbody) {
