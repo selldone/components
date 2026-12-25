@@ -593,7 +593,7 @@ export default {
       if (!this.axiosUpload) {
         return {
           url: this.server,
-          process: { method: "POST", withCredentials: true, headers, ondata },
+          process: { method: "POST", withCredentials: true, headers, ondata, onerror: FilePondLoader.refusalMessage },
           revert: null,
         };
       }
@@ -615,7 +615,7 @@ export default {
           }).then(({ data }) => {
             if (!controller.signal.aborted) load(JSON.stringify(data));
           }).catch((uploadError) => {
-            if (!controller.signal.aborted) error(uploadError.message);
+            if (!controller.signal.aborted) error(FilePondLoader.refusalMessage(uploadError.response?.data) || uploadError.message);
           });
           return { abort: () => { controller.abort(); abort(); } };
         },

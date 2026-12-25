@@ -515,7 +515,7 @@ let instances = 0;
 
 export default {
   name: "BProductFileUploader",
-  emits: ["change", "remove-pending"],
+  emits: ["change", "refused", "remove-pending"],
   props: {
     authorize: { type: Function, required: true },
     confirm: { type: Function, required: true },
@@ -557,6 +557,9 @@ export default {
     },
     completedPageCount() {
       return Math.max(1, Math.ceil(this.completedCount / 3));
+    },
+    refused() {
+      return this.rejections.findLast((record) => record.errorKey === "capacity");
     },
     completedRange() {
       return {
@@ -603,6 +606,10 @@ export default {
     },
   },
   watch: {
+    /** The last file that was not queued because it doesn't fit, until its row is dismissed. */
+    refused(file, previous) {
+      if (file?.id !== previous?.id) this.$emit("refused", file ?? null);
+    },
     completedPageCount(count) {
       this.completedPage = Math.min(this.completedPage, count);
     },

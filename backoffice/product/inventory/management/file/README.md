@@ -9,7 +9,7 @@ mounted when switching sections, so the active upload queue and file controls
 retain their state. The creation wizard, Studio, vendor inventory and membership
 content retain their existing presentation.
 
-The Files first view shows a compact upload strip above the file list. Shop storage
+The Files first view shows a compact upload strip above the file list. The shop's digital files storage
 and this product's format breakdown sit in two separate widgets at the list's
 logical end on desktop and below it on narrow screens. Each row retains the canonical file icon, name, creation and
 last-download dates, download count, size, paid/sample access and native download
@@ -56,8 +56,12 @@ deleted inactive reservation cannot be retried through a stale descriptor.
 Deletion locks uploader actions until its response settles; only a successful
 same-scope response can release the lock and continue the requested retry.
 
-Storage usage is shop-wide. The license supplies upload/capacity limits; the
-existing product limit is 20 files and free samples may not exceed 50 MB.
+The first card of the rail, `BDigitalFilesStorageCard`, shows the shop's digital files storage: `digital_files`
+of the files response (`App\Storefront\File\Billing`). It is apart from the shop storage of the plan. The card
+says what is free, what an upload adds to the cost, and why uploads are stopped (unpaid bill, above the free
+amount, or at the shop's own limit). In these three states "Select files" is disabled. Vendors don't get these
+numbers or the card; the server checks every upload and its codes 21041 and 21042 have their own text in the queue.
+The license supplies the size of one upload; the existing product limit is 20 files and free samples may not exceed 50 MB.
 Subscription content continues to use `content.files` and `content_id`, without
 paid/sample controls or guest-checkout guidance. No storage/API contract changes
 are introduced by this presentation.

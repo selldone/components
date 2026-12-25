@@ -201,6 +201,31 @@ const rows = [
     "legacy no-argument callers retain their global translator",
   );
 }
+{
+  // One type with a text per event: App\Backoffice\Notification\NotificationRepository::OnDigitalFiles.
+  const kinds = [
+    "above_free", "files_deleted", "storage_alert", "storage_limit", "download_alert", "download_limit",
+    "free_downloads_low", "free_downloads_used", "free_downloads_paused", "bill_unpaid", "bill_deleted",
+  ];
+  const item = (kind) => ({
+    type: "DIGITAL_FILES",
+    count: 1,
+    data: { kind, shop: { id: 7, title: "Example shop" } },
+  });
+  for (const locale of ["en", "fa"]) {
+    const helper = new NotificationHelper({ $t: setLocale(locale) });
+    const texts = messages[locale].notification_repository_menu.types.digital_files;
+    assert.deepEqual(Object.keys(texts).sort(), [...kinds, "other"].sort());
+    for (const kind of kinds) assert.equal(helper.getTitle(item(kind)), texts[kind]);
+    assert.equal(helper.getTitle(item(undefined)), texts.other);
+    assert.ok(helper.getDescription(item("bill_unpaid")).includes("<b>Example shop</b>"));
+    assert.deepEqual(plain(helper.getTo(item("bill_unpaid"))), {
+      name: "BPageShopSettingDigitalFiles",
+      params: { shop_id: 7 },
+    });
+  }
+  setLocale("en");
+}
 function fixture({
   response = { data: { notifications: plain(rows) } },
   readResponse = { data: { read_at: "2026-11-11T08:00:00Z" } },

@@ -52,7 +52,7 @@ function load(dependencies = {}) {
     if (name === 'lodash-es') return { throttle };
     if (name.includes('DateMixin')) return helper('@selldone/components-vue/mixin/date/DateMixin.ts');
     if (name.includes('ShopOptionsHelper')) return helper('@selldone/core-js/helper/shop/ShopOptionsHelper.ts');
-    if (name.includes('ShopLicense')) return { Eligible: { GetFileUploadLimitMB: () => 2000, GetMaxCapacityMB: () => 300000 } };
+    if (name.includes('ShopLicense')) return { Eligible: { GetFileUploadLimitMB: () => 2000 } };
     if (name.includes('NotificationService')) return { default: dependencies.notifications };
     if (name.includes('FilePondLoader')) return { default: { loadFilePondComponent: () => stub('FilePond') } };
     if (name === '@selldone/core-js/utils') return { FileHelper: { GetFileExtensionImage: name => `/fixture/${name.split('.').at(-1)}.svg` } };
@@ -97,6 +97,12 @@ const records = () => [
   { id: 1, name: 'lesson-01.mp3', size: 3000, downloads: 12, sample: false, created_at: '2026-11-10 10:00:00', download_at: '2026-11-11 10:00:00' },
   { id: 2, name: 'workbook.pdf', size: 5000, downloads: 4, sample: true, created_at: '2026-11-10 11:00:00', download_at: null },
 ];
+const MB = 1024 * 1024;
+/** `digital_files` of the files response: Extended storage is off and 250 MB is free. */
+const digitalFiles = patch => ({
+  stored_bytes: 100 * MB, free_bytes: 250 * MB, free_download_bytes: 2560 * MB, limit_bytes: 250 * MB, extended: false, can_manage: true,
+  prices: { storage: 0.1, download: 0.25 }, deletes_at: null, uploads_blocked: false, unpaid: null, ...patch,
+});
 const plain = value => JSON.parse(JSON.stringify(value));
 const settle = async () => { await Vue.nextTick(); await setImmediate(); await Vue.nextTick(); };
 
@@ -104,8 +110,9 @@ test('native uploader retains multiple files, capacity bounds and the completion
   const f = fixture({ modern: false });
   assert.equal(f.component.props.modern.default, false);
   assert.equal(f.state.max_file_size_bytes, 2000 * 1024 * 1024);
-  assert.equal(f.state.max_total_files_bytes, 300000 * 1024 * 1024);
-  assert.equal(f.state.available_bytes, 300000 * 1024 * 1024 - 1024);
+  assert.equal(f.state.available_bytes, Number.MAX_SAFE_INTEGER, 'without the storage numbers only the server checks');
+  f.state.digital_files = digitalFiles();
+  assert.equal(f.state.available_bytes, 150 * MB);
   f.state.fetchFiles = () => f.requests.push({ method: 'refresh' });
   f.state.handleProcessFile(null, {});
   f.state.handleProcessFile(new Error('fixture failed'), {});
@@ -246,6 +253,36 @@ test('deletion requires the existing confirmation and preserves data on failed r
   f.requests[1].resolve({ capacity: 512 }); await settle();
   assert.deepEqual(f.state.files.map(row => row.id), [2]);
   assert.equal(f.state.shop.capacity, 512);
+  assert.equal(f.requests.length, 2);
+
+  f.state.digital_files = digitalFiles({ stored_bytes: 300 * MB });
+  f.state.deleteFile(f.state.files[0]); f.confirmations[2]();
+  f.requests[2].resolve({ capacity: 0 }); await settle();
+  assert.match(f.requests[3].url, /GET_PRODUCT_FILES\/3\/9$/);
+  f.requests[3].resolve({ files: [], digital_files: digitalFiles() }); await settle();
+  assert.equal(f.state.uploads_stopped, false, 'uploads start again when the deleted file made room');
+});
+
+test('uploads stop for an unpaid bill, above the free storage and at the limit of the shop', () => {
+  const f = fixture();
+  const stopped = patch => { f.state.digital_files = patch && digitalFiles(patch); return f.state.uploads_stopped; };
+  assert.equal(stopped(null), false);
+  assert.equal(stopped({}), false);
+  assert.equal(stopped({ uploads_blocked: true }), true);
+  assert.equal(stopped({ stored_bytes: 250 * MB }), true);
+  assert.equal(stopped({ extended: true, limit_bytes: null, stored_bytes: 9000 * MB }), false);
+  assert.equal(f.state.available_bytes, Number.MAX_SAFE_INTEGER);
+  assert.equal(stopped({ extended: true, limit_bytes: 1000 * MB, stored_bytes: 979 * MB }), false);
+  assert.equal(stopped({ extended: true, limit_bytes: 1000 * MB, stored_bytes: 980 * MB }), true);
+});
+
+for (const [code, reason] of [[21041, 'unpaid'], [21042, 'capacity']]) test(`the uploader explains the server's refusal ${code}`, async () => {
+  const f = fixture();
+  const pending = f.state.authorizeModernUpload({ name: 'new.pdf', size: 2048 }, new AbortController().signal);
+  f.requests[0].resolve({ error: true, code, error_msg: 'Private fixture detail' });
+  await assert.rejects(pending, error => error === reason);
+  await settle();
+  assert.deepEqual(f.notices, []);
 });
 
 test('deletion checks active uploads before opening and again when its confirmation is accepted', () => {
@@ -285,7 +322,6 @@ for (const vendor of [false, true]) test(`modern ${vendor ? 'vendor' : 'shop'} a
   assert.equal(await pending, descriptor);
   await settle();
   assert.equal(f.state.shop.capacity, 2048);
-  assert.equal(f.state.reserved_upload_bytes, 4096);
   assert.equal(f.state.content.files.at(-1), reserved);
   assert.equal(f.state.product.files.length, 2);
   assert.equal(f.state.busy_request, false);
@@ -308,14 +344,14 @@ test('concurrent reservations keep both files, request locks and the latest capa
   await settle();
   assert.equal(f.state.busy_request, false);
   assert.equal(f.state.shop.capacity, 4096);
-  assert.equal(f.state.reserved_upload_bytes, 2048);
   assert.deepEqual(f.state.files.map(file => file.id), [1, 2, 4, 3]);
   assert.equal(f.requests.length, 3);
   assert.match(f.requests[2].url, /GET_PRODUCT_FILES\/3\/9$/);
-  f.requests[2].resolve({ capacity: 3000, reserved_bytes: 1024, files: f.state.files });
+  const storage = digitalFiles();
+  f.requests[2].resolve({ capacity: 3000, reserved_bytes: 1024, files: f.state.files, digital_files: storage });
   await settle();
   assert.equal(f.state.shop.capacity, 3000);
-  assert.equal(f.state.reserved_upload_bytes, 1024);
+  assert.equal(f.state.digital_files, storage);
 });
 
 test('an earlier file read cannot replace an upload reservation or its byte totals', async () => {
@@ -326,18 +362,19 @@ test('an earlier file read cannot replace an upload reservation or its byte tota
   f.requests[1].resolve({ success: true, capacity: 2049, reserved_bytes: 1025, file_item: pending });
   await reservation;
 
-  f.requests[0].resolve({ files: records(), capacity: 1024, reserved_bytes: 0 });
+  f.requests[0].resolve({ files: records(), capacity: 1024, reserved_bytes: 0, digital_files: digitalFiles() });
   assert.equal(await initialRead, undefined);
   assert.equal(f.state.shop.capacity, 2049);
-  assert.equal(f.state.reserved_upload_bytes, 1025);
+  assert.equal(f.state.digital_files, null);
   assert.equal(f.state.files.at(-1), pending);
 
   const currentRead = f.state.fetchFilesNow({ quiet: true });
   const completed = { ...pending, uploading: false, size: 1025 };
-  f.requests[2].resolve({ files: [completed], capacity: 3074, reserved_bytes: 0 });
+  const storage = digitalFiles({ stored_bytes: 1025 });
+  f.requests[2].resolve({ files: [completed], capacity: 3074, reserved_bytes: 0, digital_files: storage });
   await currentRead;
   assert.equal(f.state.shop.capacity, 3074);
-  assert.equal(f.state.reserved_upload_bytes, 0);
+  assert.equal(f.state.digital_files, storage);
   assert.deepEqual(f.state.files, [completed]);
 });
 
@@ -736,16 +773,26 @@ test('nonempty rows render with their real DateMixin, a scoped custom uploader a
     'b-product-files__rail',
     'b-product-files__guest',
   ]);
-  assert.equal(panels[2].children.filter(node => node.type === 'section').length, 2);
+  assert.deepEqual(panels[2].children.filter(node => node.type !== 'comment').map(node => node.type), ['BDigitalFilesStorageCard', 'section']);
+  const card = panels[2].children.find(node => node.type === 'BDigitalFilesStorageCard');
+  assert.equal(card.props.storage, null);
+  assert.equal(card.props['file-count'], 2);
+  assert.equal(card.props['max-file-bytes'], 2000 * MB);
   assert.equal(f.all(node => node.type === 'FilePond').length, 0);
   assert.equal(uploader.props['max-file-bytes'], 2000 * 1024 * 1024);
-  assert.equal(uploader.props['available-bytes'], 300000 * 1024 * 1024 - f.state.shop.capacity);
+  assert.equal(uploader.props['available-bytes'], Number.MAX_SAFE_INTEGER);
   assert.equal(uploader.props['existing-files'], f.state.files);
   assert.equal(uploader.props.authorize, f.state.authorizeModernUpload);
   assert.equal(uploader.props.confirm, f.state.confirmModernUpload);
   assert.equal(uploader.props.recover, f.state.recoverModernUpload);
   assert.equal(uploader.props.onRemovePending, f.state.removePendingUpload);
   assert.equal(uploader.props.disabled, false);
+  f.state.digital_files = digitalFiles({ uploads_blocked: true });
+  uploader.props.onRefused({ name: 'large.zip', size: 300 * MB });
+  await settle();
+  assert.equal(uploader.props.disabled, true);
+  assert.equal(card.props.storage.uploads_blocked, true);
+  assert.equal(card.props.refused.name, 'large.zip');
   const downloads = f.all(node => node.props.href?.includes('DOWNLOAD_PRODUCT_FILE'));
   assert.equal(downloads.length, 2);
   assert.ok(downloads.every(node => node.props.target === '_blank'));
@@ -797,14 +844,14 @@ test('legacy uploader retains native FilePond configuration and staff-only trans
   assert.equal(pond.props['allow-image-preview'], true);
   assert.equal(pond.props['allow-multiple'], true);
   assert.equal(pond.props.maxFileSize, 2000 * 1024 * 1024);
-  assert.equal(pond.props.maxTotalFileSize, 300000 * 1024 * 1024 - 1024);
+  assert.equal(pond.props.maxTotalFileSize, Number.MAX_SAFE_INTEGER);
   assert.equal(pond.props['file-size-base'], 1024);
   assert.equal(pond.props['label-file-size-megabytes'], 'MiB');
   assert.equal(typeof pond.props.server.process, 'function');
   assert.equal(pond.props.onProcessfile, f.state.handleProcessFile);
   assert.equal(f.all(node => node.type === 'VExpansionPanels').length, 0, 'ordinary users cannot see staff transport controls');
-  f.state.shop.capacity = 300000 * 1024 * 1024 - 1025;
-  f.state.reserved_upload_bytes = 24;
+  assert.equal(f.all(node => node.type === 'BDigitalFilesStorageCard').length, 1);
+  f.state.digital_files = digitalFiles({ stored_bytes: 250 * MB - 1001 });
   await settle();
   assert.equal(f.all(node => node.type === 'FilePond')[0].props.maxFileSize, 1001);
   assert.equal(f.all(node => node.type === 'FilePond')[0].props.maxTotalFileSize, 1001);

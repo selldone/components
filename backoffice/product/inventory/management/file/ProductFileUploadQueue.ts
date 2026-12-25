@@ -14,6 +14,7 @@ export type ProductFileUploadStatus =
 export type ProductFileUploadError =
   | "too_large"
   | "capacity"
+  | "unpaid"
   | "file_limit"
   | "duplicate"
   | "authorize"
@@ -478,6 +479,8 @@ export function createProductFileUploadQueue(options: QueueOptions) {
       if (!current()) return;
       if (record.status === "cancelled") return;
       const known = [
+        "capacity",
+        "unpaid",
         "network",
         "transfer",
         "timeout",

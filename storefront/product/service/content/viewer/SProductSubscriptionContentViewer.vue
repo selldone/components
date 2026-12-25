@@ -129,7 +129,9 @@
 
       <s-shop-product-files-list
         :files="selected_content.files"
+        :paused="downloads_paused"
         purchased
+        @paused="(paused) => (downloads_paused = paused)"
       ></s-shop-product-files-list>
     </div>
   </v-container>
@@ -168,6 +170,8 @@ export default {
     totalItems: 0,
 
     selected_content: null,
+    /** Set while the store's file downloads are paused. */
+    downloads_paused: null,
     current_rate: 1,
 
     busy_rate: false,
@@ -195,8 +199,9 @@ export default {
     fetchContents(page, sortBy = "id", sortDesc = true) {
       this.busy_fetch = true;
 
-      const handleSuccessResponse = ({ contents, total }) => {
+      const handleSuccessResponse = ({ contents, total, downloads_paused }) => {
         this.totalItems = total;
+        this.downloads_paused = downloads_paused;
         this.contents = contents;
       };
 

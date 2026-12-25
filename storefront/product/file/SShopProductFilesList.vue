@@ -14,7 +14,37 @@
 
 <template>
   <!-- Files of a product: type, name, access and size, with one download action per file -->
-  <ul class="s--shop-product-files-list">
+  <div v-if="stopped">
+    <s-shop-file-notice :paused="stopped" brief />
+    <ul class="s--shop-product-files-list s--shop-product-files-list--paused">
+      <li
+        v-for="file in files"
+        :key="file.id"
+        class="s--shop-product-files-list__file"
+      >
+        <span class="s--shop-product-files-list__type">
+          <s-shop-file-icon
+            :name="isArchive(file) ? 'archive' : 'document'"
+            :size="17"
+          />
+        </span>
+        <strong :title="file.name">{{ file.name }}</strong>
+        <bdi dir="ltr">{{ size(file) }}</bdi>
+        <!-- A link that was made before the pause works until it expires -->
+        <v-btn
+          :aria-label="`${$t('global.actions.download')} ${file.name}`"
+          :disabled="!file.download_link"
+          icon
+          variant="text"
+          @click="download(file)"
+        >
+          <s-shop-file-icon :size="19" name="download" />
+        </v-btn>
+      </li>
+    </ul>
+  </div>
+
+  <ul v-else class="s--shop-product-files-list">
     <li
       v-for="file in files"
       :key="file.id"
@@ -76,11 +106,14 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 import { ShopOptionsHelper } from "@selldone/core-js/helper/shop/ShopOptionsHelper";
 import AuthMixin from "@selldone/components-vue/mixin/auth/AuthMixin.ts";
 import {FileHelper} from "@selldone/core-js/utils";
+import SShopFileIcon from "./SShopFileIcon.vue";
+import SShopFileNotice from "./SShopFileNotice.vue";
 
 
 export default {
   name: "SShopProductFilesList",
   mixins: [AuthMixin ],
+  components: { SShopFileIcon, SShopFileNotice },
 
   props: {
     files: {
@@ -94,12 +127,18 @@ export default {
     purchased: {
       type: Boolean,
     },
+    /** Set while the store's downloads are paused: `downloads_paused` of the order or of the membership. */
+    paused: Object,
   },
+  emits: ["paused"],
 
   computed: {
     FileHelper() {
       return FileHelper
-    }
+    },
+    stopped() {
+      return this.refused || this.paused;
+    },
   },
   watch: {},
 
@@ -107,6 +146,8 @@ export default {
     return {
       files_show: false,
       busy_get_file: null,
+      /** The pause that the server answered with to a download. */
+      refused: null,
 
       copied_items: [],
     };
@@ -130,6 +171,16 @@ export default {
       ]
         .filter(Boolean)
         .join(" · ");
+    },
+
+    /** Size of a file, such as "1.21 GB". */
+    size(file) {
+      return file.size == null
+        ? ""
+        : this.numeralFormat(file.size, "0.[00] ib").replace("iB", "B");
+    },
+    isArchive(file) {
+      return /\.(zip|rar|7z|tar|t?gz|bz2|xz)$/i.test(file.name || "");
     },
 
     getBuyerFileUrl(file) {
@@ -182,6 +233,9 @@ export default {
 
             // Add link to file:
             file.download_link = data.url;
+          } else if (data.code === 21043 /*Downloads are paused*/) {
+            this.refused = { resumes_at: data.resumes_at };
+            this.$emit("paused", this.refused);
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
           }
@@ -232,6 +286,49 @@ export default {
     height: 40px;
     border-radius: 10px;
     background-color: rgba(var(--v-theme-on-surface), 0.045);
+  }
+  // While downloads are paused: smaller tiles, the size at the end.
+  &--paused {
+    margin-block-start: 8px;
+
+    .s--shop-product-files-list__file {
+      min-height: 52px;
+      padding-block: 0;
+      opacity: 1;
+    }
+    .s--shop-product-files-list__type {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      color: rgba(var(--v-theme-on-surface), 0.62);
+    }
+    strong {
+      flex: 1 1 0;
+      min-width: 0;
+      overflow: hidden;
+      font-size: 14px;
+      line-height: 22px;
+      font-weight: 500;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    bdi {
+      font-size: 13px;
+      line-height: 20px;
+      color: rgba(var(--v-theme-on-surface), 0.62);
+      font-variant-numeric: tabular-nums;
+    }
+    .v-btn {
+      flex: none;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+
+      &--disabled {
+        opacity: 1;
+        color: rgba(var(--v-theme-on-surface), 0.3);
+      }
+    }
   }
   &__identity {
     display: grid;

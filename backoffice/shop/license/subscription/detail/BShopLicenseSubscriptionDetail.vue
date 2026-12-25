@@ -397,9 +397,9 @@
         </template>
 
         <!-- Storage -->
-        <div v-if="['COMPANY', 'ENTERPRISE'].includes(license_object.code)">
+        <div>
           <v-icon class="me-1" color="green">check</v-icon>
-          {{ $t("price_list.unlimited_storage") }}
+          {{ $t("price_list.digital_files.shop_storage") }}: {{ storageLimits[0].size }}
         </div>
 
         <!-- Discount codes -->
@@ -578,6 +578,7 @@ import {
   ShopLicense,
   ShopLicenseLimits,
 } from "@selldone/core-js/enums/shop/ShopLicense";
+import { GB, MB, sizeText } from "../../../../digital-files/digitalFilesText";
 import BShopLicensePartnerOverrided from "../../../../shop/license/partner/overrided/BShopLicensePartnerOverrided.vue";
 
 import USmartMenu from "../../../../../ui/smart/menu/USmartMenu.vue";
@@ -649,12 +650,12 @@ export default {
           label: "price_list.marketplace",
           value: this.$t("shop_license.workspace.included"),
         });
-      features.push({
-        label: "shop_license.workspace.storage_label",
-        value: this.$t("shop_license.workspace.storage_included", {
-          capacity: this.limits.capacity,
-        }),
-      });
+      features.push(
+        ...this.storageLimits.map(({ label, size }) => ({
+          label: `price_list.digital_files.${label}`,
+          value: size,
+        })),
+      );
       if (this.shop.license === "COMPANY")
         features.push({
           label: "price_list.priority_support",
@@ -666,6 +667,14 @@ export default {
           value: this.$t("shop_license.workspace.included"),
         });
       return features;
+    },
+    storageLimits() {
+      const size = (bytes) => sizeText(bytes, this.$i18n.locale, null);
+      return [
+        { label: "shop_storage", size: size((this.limits.capacity / 1000) * GB) },
+        { label: "free_storage", size: size(this.limits["file-disk"] * MB) },
+        { label: "free_downloads", size: size(this.limits["file-transfer"] * MB) },
+      ];
     },
     cancellationIdentity() {
       return `${this.shop.id}:${this.agency_client?.uuid || ""}`;

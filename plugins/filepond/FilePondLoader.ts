@@ -53,6 +53,16 @@ class FilePondLoader {
             return FilePond;
         });
     }
+
+    /** The server's reason for refusing a file. Without one, FilePond shows the HTTP status text. */
+    static refusalMessage(response: unknown): string | null {
+        try {
+            const data = typeof response === 'string' ? JSON.parse(response) : response;
+            return data?.error_msg || data?.message || null;
+        } catch {
+            return null;
+        }
+    }
 }
 
 export default FilePondLoader;

@@ -60,8 +60,9 @@
           :max-file-bytes="max_file_size_bytes"
           :available-bytes="available_bytes"
           :existing-files="files"
-          :disabled="file_busy || !!busy_delete"
+          :disabled="file_busy || !!busy_delete || uploads_stopped"
           @change="updateModernUploads"
+          @refused="refused_upload = $event"
           @remove-pending="removePendingUpload"
         />
         <u-widget-header
@@ -110,6 +111,7 @@
         <file-pond
           v-if="!modern"
           ref="pond"
+          :disabled="uploads_stopped"
           :allow-multiple="true"
           :allow-image-preview="true"
           :label-idle="upload_label"
@@ -170,63 +172,15 @@
       </section>
       <!-- ████████████████████ Usage ████████████████████ -->
 
-      <section v-if="!modern && !IS_VENDOR_PANEL" class="widget-box mb-5">
-        <u-widget-header
-          :title="$t('global.commons.usage')"
-          icon="data_usage"
-        ></u-widget-header>
-        <v-list-subheader></v-list-subheader>
-
-        <v-row align="center" no-gutters>
-          <v-col cols="12" sm="6">
-            <u-chart-radial-bar
-              :colors="[
-                usage_percent > 80
-                  ? '#D32F2F'
-                  : usage_percent > 60
-                    ? '#FFA000'
-                    : '#3F51B5',
-              ]"
-              :labels="[$t('global.commons.capacity')]"
-              :series="[usage_percent]"
-              :to-colors="[
-                usage_percent > 80
-                  ? '#FF5722'
-                  : usage_percent > 60
-                    ? '#FFEB3B'
-                    : '#1976D2',
-              ]"
-              height="168"
-            >
-            </u-chart-radial-bar>
-          </v-col>
-          <v-col class="text-subtitle-2 max-w-300" cols="12" sm="6">
-            <u-text-value-box
-              :label="$t('global.commons.capacity')"
-              :value="numeralFormat(max_total_files_bytes, '0 ib')"
-              icon="storage"
-            ></u-text-value-box>
-            <u-text-value-box
-              :label="$t('global.commons.usage')"
-              :value="numeralFormat(used_bytes, '0.[00] ib')"
-              icon="donut_small"
-            ></u-text-value-box>
-            <u-text-value-box
-              :label="$t('global.commons.file_max_size')"
-              :value="numeralFormat(max_file_size_bytes, '0 ib')"
-              icon="insert_page_break"
-            ></u-text-value-box>
-            <u-text-value-box
-              icon="snippet_folder"
-              :label="$t('product_file.file_count_limit')"
-            >
-              <template v-slot:value>
-                <b class="text-green">{{ files.length }}</b> / 20
-              </template>
-            </u-text-value-box>
-          </v-col>
-        </v-row>
-      </section>
+      <b-digital-files-storage-card v-if="!modern && !IS_VENDOR_PANEL"
+        class="mb-5"
+        :shop="shop"
+        :storage="digital_files"
+        :max-file-bytes="max_file_size_bytes"
+        :file-count="files.length"
+        :uploads="active_uploads"
+        :refused="refused_upload"
+      />
       <!-- ████████████████████ Files List ████████████████████ -->
 
       <section
@@ -893,73 +847,14 @@
         class="b-product-files__rail"
         :aria-label="$t('global.commons.usage')"
       >
-        <section class="sd-modern-widget b-product-files__storage">
-          <div class="b-product-files__section-title">
-            <v-icon size="19" aria-hidden="true">storage</v-icon>
-            <h2>{{ $t("product_file.modern.shop_storage") }}</h2>
-            <v-tooltip
-              :text="$t('product_file.modern.storage_help')"
-              location="top"
-              content-class="sd-modern-tooltip"
-              :open-on-click="true"
-            >
-              <template #activator="{ props }"
-                ><v-btn
-                  v-bind="props"
-                  class="sd-modern-icon-button sd-modern-info-button ms-auto"
-                  icon
-                  variant="text"
-                  :aria-label="$t('product_file.modern.storage_help')"
-                  ><v-icon size="16">info_outline</v-icon></v-btn
-                ></template
-              >
-            </v-tooltip>
-          </div>
-          <div class="b-product-files__usage">
-            <bdi dir="ltr">{{ used_storage.amount }} <span>{{ used_storage.unit }}</span></bdi>
-            <p>
-              {{
-                $t("product_file.modern.storage_of", {
-                  capacity: numeralFormat(
-                    max_total_files_bytes,
-                    "0 ib",
-                  ),
-                })
-              }}
-            </p>
-          </div>
-          <v-progress-linear
-            :model-value="usage_percent"
-            color="primary"
-            height="5"
-            rounded
-            :aria-label="$t('product_file.modern.shop_storage')"
-          />
-          <div class="b-product-files__limits">
-            <u-text-value-dashed
-              ><template #label>{{
-                $t("product_file.modern.max_file_size")
-              }}</template
-              ><span dir="ltr">{{
-                numeralFormat(max_file_size_bytes, "0.[0] ib")
-              }}</span></u-text-value-dashed
-            >
-            <u-text-value-dashed
-              ><template #label>{{
-                $t("product_file.modern.product_file_count")
-              }}</template
-              ><span dir="ltr"
-                >{{ files.length }} / 20</span
-              ></u-text-value-dashed
-            >
-            <u-text-value-dashed
-              ><template #label>{{
-                $t("product_file.modern.max_sample_size")
-              }}</template
-              ><span dir="ltr">50 MiB</span></u-text-value-dashed
-            >
-          </div>
-        </section>
+        <b-digital-files-storage-card
+          :shop="shop"
+          :storage="digital_files"
+          :max-file-bytes="max_file_size_bytes"
+          :file-count="files.length"
+          :uploads="active_uploads"
+          :refused="refused_upload"
+        />
         <section class="sd-modern-widget b-product-files__storage">
           <div class="b-product-files__section-title">
             <v-icon size="18" aria-hidden="true">bar_chart</v-icon>
@@ -1136,7 +1031,6 @@
 
 <script lang="ts">
 import { Eligible } from "@selldone/core-js/enums/shop/ShopLicense";
-import UChartRadialBar from "../../../../../ui/chart/radial/bar/UChartRadialBar.vue";
 import UTextValueBox from "../../../../../ui/text/value-box/UTextValueBox.vue";
 import UProgressRadial from "../../../../../ui/progress/radial/UProgressRadial.vue";
 
@@ -1148,7 +1042,7 @@ import FilePondLoader from "@selldone/components-vue/plugins/filepond/FilePondLo
 import { defineAsyncComponent } from "vue";
 import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
 import { FileHelper } from "@selldone/core-js/utils";
-import UTextValueDashed from "../../../../../ui/text/value-dashed/UTextValueDashed.vue";
+import BDigitalFilesStorageCard from "../../../../digital-files/BDigitalFilesStorageCard.vue";
 import BListEmptyState from "../../../../empty-state/BListEmptyState.vue";
 import BProductFileStorageChart from "./BProductFileStorageChart.vue";
 import BProductFileUploader from "./BProductFileUploader.vue";
@@ -1159,7 +1053,7 @@ export default {
   name: "BProductInventoryManagementFile",
   mixins: [DateMixin],
   components: {
-    UTextValueDashed,
+    BDigitalFilesStorageCard,
     BListEmptyState,
     BProductFileStorageChart,
     BProductFileUploader,
@@ -1170,7 +1064,6 @@ export default {
 
     UProgressRadial,
     UTextValueBox,
-    UChartRadialBar,
     draggable: defineAsyncComponent(() => import("@selldone/components-vue/ui/sortable/USortableList.ts")),
   },
   props: {
@@ -1212,7 +1105,9 @@ export default {
       busy_fetch: false,
       file_fetch_sequence: 0,
       file_mutation_sequence: 0,
-      reserved_upload_bytes: 0,
+      digital_files: null, // 💸 Storage of the shop's digital files. Vendors don't get it: the server checks their uploads.
+      active_uploads: [],
+      refused_upload: null,
       fetch_error: false,
       rename_dialog: false,
       rename_file: null,
@@ -1555,29 +1450,25 @@ export default {
     max_downloads() {
       return this.files.map((i) => i.downloads).findMax();
     },
-    used_bytes() {
-      return this.shop.capacity ?? 0;
-    },
-    used_storage() {
-      const [amount, unit] = this.numeralFormat(this.used_bytes, "0.[0] ib").split(" ");
-      return { amount, unit };
-    },
+    /** Free storage of the plan, or the shop's own limit with Extended storage. No limit: the server decides. */
     available_bytes() {
-      return Math.max(
-        0,
-        this.max_total_files_bytes - this.used_bytes - this.reserved_upload_bytes,
+      const limit = this.digital_files?.limit_bytes;
+      return limit == null
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(0, limit - this.digital_files.stored_bytes);
+    },
+    /** Same states as the storage card: unpaid bill, above the free storage, or at the shop's own limit. */
+    uploads_stopped() {
+      const storage = this.digital_files;
+      if (!storage) return false;
+      return (
+        storage.uploads_blocked ||
+        (storage.limit_bytes != null &&
+          storage.stored_bytes >= storage.limit_bytes * (storage.extended ? 0.98 : 1))
       );
     },
     max_file_size_bytes() {
       return Eligible.GetFileUploadLimitMB(this.shop) * 1024 * 1024;
-    },
-    max_total_files_bytes() {
-      return Eligible.GetMaxCapacityMB(this.shop) * 1024 * 1024;
-    },
-    usage_percent() {
-      return this.max_total_files_bytes
-        ? (100 * this.used_bytes) / this.max_total_files_bytes
-        : 0;
     },
 
     in_uploading() {
@@ -1591,7 +1482,7 @@ export default {
 
   watch: {
     shop(next, previous) {
-      if (next?.id !== previous?.id) this.reserved_upload_bytes = 0;
+      if (next?.id !== previous?.id) this.digital_files = null;
     },
     product() {
       this.setFileSort("");
@@ -1644,8 +1535,7 @@ export default {
     },
     updateShopStorage(response) {
       if (response.capacity != null) this.shop.capacity = response.capacity;
-      if (response.reserved_bytes != null)
-        this.reserved_upload_bytes = response.reserved_bytes;
+      if (response.digital_files) this.digital_files = response.digital_files;
     },
     async authorizeModernUpload(file, signal) {
       const descriptor = await this.getUploadUrl(file.name, file.size, {
@@ -1713,6 +1603,9 @@ export default {
           ["queued", "authorizing", "uploading", "confirming"].includes(
             record.status,
           ),
+      );
+      this.active_uploads = records.filter((record) =>
+        ["queued", "authorizing", "uploading", "confirming"].includes(record.status),
       );
       const ids = active.map((record) => record.fileId);
       this.uploading_array.forEach((id) => {
@@ -1863,9 +1756,11 @@ export default {
             } else {
               if (!quiet)
                 NotificationService.showErrorAlert(null, data.error_msg);
+              // The queue shows its own text for these two reasons (App\Helper\ErrorCodes 21041 and 21042).
               reject(
                 quiet
-                  ? new Error("Upload authorization failed")
+                  ? { 21041: "unpaid", 21042: "capacity" }[data.code] ||
+                      new Error("Upload authorization failed")
                   : data.error_msg,
               );
             }
@@ -2012,7 +1907,12 @@ export default {
             .finally(async () => {
               if (this.busy_delete !== file) return;
               this.busy_delete = null;
-              if (!deleted || typeof onDeleted !== "function") return;
+              if (!deleted) return;
+              if (typeof onDeleted !== "function") {
+                // Less storage is used now, which can end the stop of uploads.
+                if (this.digital_files) this.fetchFilesNow({ quiet: true });
+                return;
+              }
               // Retry observes the released lock after the uploader receives its enabled prop.
               await this.$nextTick();
               if (
@@ -2337,51 +2237,6 @@ export default {
   }
   &__storage.sd-modern-widget {
     padding: 16px;
-  }
-  &__usage {
-    margin-block: 8px 12px;
-  }
-  &__usage > bdi {
-    display: inline-block;
-    font-size: 27px;
-    line-height: 34px;
-    font-weight: 600;
-    letter-spacing: -0.65px;
-    font-variant-numeric: tabular-nums;
-  }
-  &__usage > bdi > span {
-    font-size: 15px;
-    font-weight: 500;
-    letter-spacing: 0;
-    color: var(--sd-modern-muted);
-  }
-  &__usage > p {
-    margin: 0;
-    font-size: 12px;
-    line-height: 20px;
-    color: var(--sd-modern-muted);
-  }
-  &__limits {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    margin-block-start: 10px;
-    font-size: 12px;
-    line-height: 20px;
-    color: var(--sd-modern-muted);
-  }
-  &__limits :deep(.s--value-dashed) {
-    align-items: baseline;
-    gap: 5px;
-  }
-  &__limits :deep(.dashed-flex-space) {
-    margin-inline: 0;
-  }
-  &__limits span[dir] {
-    flex-shrink: 0;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-    color: rgb(var(--v-theme-on-surface));
   }
   &__list-title.sd-modern-list-toolbar {
     justify-content: space-between;

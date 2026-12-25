@@ -26,6 +26,14 @@ const transpile = (source) => ts.transpileModule(source, {
   compilerOptions: { esModuleInterop: false, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const script = transpile(descriptor.script.content);
+const loader = {};
+vm.runInNewContext(transpile(readFileSync(new URL("../../plugins/filepond/FilePondLoader.ts", import.meta.url), "utf8")), {
+  exports: loader,
+  require: (name) => { assert.equal(name, "vue"); return Vue; },
+});
+const { refusalMessage } = loader.default;
+assert.equal(refusalMessage({ message: "Validation failed" }), "Validation failed");
+for (const response of ["<html>Bad gateway</html>", "", null, undefined, {}]) assert.equal(refusalMessage(response), null);
 const templateExports = {};
 vm.runInNewContext(transpile(template.code), {
   exports: templateExports,
@@ -57,7 +65,7 @@ function fixture(props = {}, post = undefined) {
         showErrorAlert: (...args) => notices.push(args),
         showLaravelError: (...args) => notices.push(args),
       } };
-      if (name.includes("FilePondLoader")) return { default: { loadFilePondComponent: () => ({}) } };
+      if (name.includes("FilePondLoader")) return { default: { loadFilePondComponent: () => ({}), refusalMessage } };
       assert.equal(name, "lodash-es");
       return { isString: (value) => typeof value === "string" };
     },
@@ -119,6 +127,10 @@ function fixture(props = {}, post = undefined) {
   assert.equal(posts[1].args[2].signal.aborted, true);
   assert.equal(aborted, 1);
   assert.deepEqual(errors, []);
+  upload();
+  posts[2].reject(Object.assign(new Error("Request failed with status code 413"), { response: { data: { error_msg: "No storage left" } } }));
+  await new Promise(setImmediate);
+  assert.deepEqual(errors, ["No storage left"]);
 }
 
 async function renderPond(f, props, data = {}) {
@@ -179,6 +191,7 @@ for (const deferUpload of [false, true]) {
   const server = f.state.server_credential;
   assert.equal(server.url, f.state.server);
   assert.equal(server.process.method, "POST");
+  assert.equal(server.process.onerror('{"error":true,"error_msg":"No storage left"}'), "No storage left");
   assert.equal(server.process.withCredentials, true);
   assert.equal(server.process.headers["X-CSRF-TOKEN"], "synthetic-csrf");
   assert.equal(server.process.headers.Authorization, "synthetic-auth");

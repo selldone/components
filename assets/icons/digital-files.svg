@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="df-back" x1="0" y1="4" x2="0" y2="48" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd00d"/><stop offset="1" stop-color="#ff9517"/></linearGradient>
+    <linearGradient id="df-front" x1="24" y1="14" x2="52" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4fa8ff"/><stop offset=".55" stop-color="#0061e0"/><stop offset="1" stop-color="#0046a8"/></linearGradient>
+    <linearGradient id="df-fold" x1="44" y1="14" x2="56" y2="28" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#cfe5ff"/><stop offset="1" stop-color="#8cc3ff"/></linearGradient>
+  </defs>
+  <path d="M13 4h22a5 5 0 0 1 5 5v35a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5V9a5 5 0 0 1 5-5Z" fill="url(#df-back)"/>
+  <path d="M25 14h18l14 14v27a5 5 0 0 1-5 5H25a5 5 0 0 1-5-5V19a5 5 0 0 1 5-5Z" fill="url(#df-front)" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M43 15v9a4 4 0 0 0 4 4h9Z" fill="url(#df-fold)"/>
+  <path d="M38.5 32v16M31.5 41.5l7 7 7-7" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

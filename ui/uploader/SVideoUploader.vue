@@ -286,6 +286,7 @@ export default {
         process: {
           method: "POST",
           withCredentials: true,
+          onerror: FilePondLoader.refusalMessage,
 
           headers: {
             "X-CSRF-TOKEN": token ? token.content : "",

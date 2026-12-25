@@ -38,6 +38,24 @@
           v-if="item.variant"
           :product-variant="item.variant"
         />
+        <!-- The way to the list of files while the Download button is away -->
+        <small v-if="isGone(item)">{{ $t(ProductType.FILE.name) }}</small>
+        <small v-else-if="paused">
+          {{ $t(ProductType.FILE.name) }} ·
+          <button
+            class="s-order-item__files"
+            type="button"
+            @click="$emit('show-download-list', item)"
+          >
+            {{
+              $t(
+                "order_page.files.count",
+                { count: item.product.files.length },
+                item.product.files.length,
+              )
+            }}
+          </button>
+        </small>
         <small v-if="item.product.original">
           <v-icon color="primary" size="14">verified</v-icon>
           {{ $t("order_page.basket_items.original_warranty") }}
@@ -149,7 +167,7 @@
 
       <template v-if="hasActions(item)" #actions>
         <v-btn
-          v-if="isFile && isPayed"
+          v-if="canDownload(item)"
           class="s-order-btn"
           color="primary"
           prepend-icon="cloud_download"
@@ -236,7 +254,21 @@
           </div>
         </template>
       </template>
+
+      <!-- The files of this item were deleted -->
+      <div v-if="isGone(item)" class="s-order-part">
+        <s-shop-file-notice>
+          <s-order-contact-button :basket="basket" />
+        </s-shop-file-notice>
+      </div>
     </s-shop-basket-row>
+
+    <!-- The store's downloads are paused: one notice for all items -->
+    <div v-if="paused" class="s-order-part">
+      <s-shop-file-notice :paused="paused">
+        <s-order-contact-button :basket="basket" />
+      </s-shop-file-notice>
+    </div>
 
     <!-- -------------------------- Return request-------------------------- -->
 
@@ -320,13 +352,17 @@ import SShopBasketItemTaxInfo from "../../../storefront/order/basket/SShopBasket
 import SShopBasketRow from "./SShopBasketRow.vue";
 import SOrderCard from "../card/SOrderCard.vue";
 import SOrderDialog from "../card/SOrderDialog.vue";
+import SOrderContactButton from "../chat/SOrderContactButton.vue";
+import SShopFileNotice from "../../product/file/SShopFileNotice.vue";
 
 export default {
   name: "SShopBasketItemsList",
   mixins: [DateMixin],
   components: {
     SOrderCard,
+    SOrderContactButton,
     SOrderDialog,
+    SShopFileNotice,
     SShopBasketRow,
     SShopBasketItemTaxInfo,
     UTextDecimal,
@@ -361,6 +397,9 @@ export default {
     Basket() {
       return Basket;
     },
+    ProductType() {
+      return ProductType;
+    },
     type() {
       return this.basket.type;
     },
@@ -373,11 +412,26 @@ export default {
     isPayed() {
       return this.basket.status === "Payed";
     },
+    /** The store's downloads are paused, and an item still has files to wait for. */
+    paused() {
+      return this.isFile &&
+        this.isPayed &&
+        this.items.some((item) => !this.isGone(item))
+        ? this.basket.downloads_paused
+        : null;
+    },
   },
 
   emits: ["show-download-list"],
 
   methods: {
+    /** The product has no files any more. */
+    isGone(item) {
+      return this.isFile && this.isPayed && !item.product.files?.length;
+    },
+    canDownload(item) {
+      return this.isFile && this.isPayed && !this.paused && !this.isGone(item);
+    },
     canReturn(item) {
       return (
         item.product.return_warranty &&
@@ -400,7 +454,7 @@ export default {
     },
     hasActions(item) {
       return (
-        (this.isFile && this.isPayed) ||
+        this.canDownload(item) ||
         (item.preferences?.valuation &&
           item.product.price_input === "custom") ||
         item.product.inputs?.length ||
@@ -490,6 +544,15 @@ export default {
 
   .u--price {
     font-weight: inherit;
+  }
+}
+.s-order-item__files {
+  color: inherit;
+  font: inherit;
+
+  &:hover,
+  &:focus-visible {
+    text-decoration: underline;
   }
 }
 // Return action with its deadline, or the state of the request that was sent.
