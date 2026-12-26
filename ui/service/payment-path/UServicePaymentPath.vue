@@ -230,7 +230,39 @@ export default defineComponent({
       font-weight: 600;
     }
   }
-  :deep(.api-doc-content__stage--compact-column) {
+  // The desktop receipt is narrower than the article grid's stacking threshold.
+  // Keep the three steps in one row and let the measured anchors route the arrows.
+  &.u-service-payment-path--inline {
+    --route-offset: 18px;
+    --service-payment-amount-size: 16px;
+    --service-payment-amount-line-height: 22px;
+    :deep(.api-doc-content__stage) {
+      display: flex;
+      column-gap: 8px;
+    }
+    :deep(.api-doc-content__tile) {
+      flex: 1;
+      min-height: 0;
+      grid-template-rows: auto 1fr auto;
+      align-items: center;
+      text-align: center;
+      &:not(:nth-of-type(2)) { top: var(--route-offset); }
+    }
+    .u-service-payment-path__step {
+      width: clamp(54px, 16cqi, 72px);
+      height: auto;
+    }
+    :deep(.api-doc-content__tile-head strong) {
+      font-size: 13px;
+      line-height: 17px;
+    }
+    .u-service-payment-path__step-note:not(.is-amount) {
+      font-size: 12px;
+      line-height: 16px;
+      text-wrap: balance;
+    }
+  }
+  &:not(.u-service-payment-path--inline) :deep(.api-doc-content__stage--compact-column) {
     --route-offset: clamp(20px, 8vw, 34px);
     padding: 0;
     padding-inline-start: var(--route-offset);

@@ -13,7 +13,10 @@
       </div>
     </header>
 
-    <u-service-payment-path :block="flow">
+    <u-service-payment-path
+      :block="flow"
+      :class="{ 'u-service-payment-path--inline': $vuetify.display.mdAndUp }"
+    >
       <template #amount="{ node }">
         <u-price :amount="node.id === 'deposit' ? deposit.amount : deposit.remaining" :currency="deposit.currency" />
       </template>
