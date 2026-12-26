@@ -27,7 +27,8 @@ class PricingRows extends Array {
 }
 const files = {
   price: "./BProductEditPrice.vue",
-  paymentStep: "./BServicePriceStep.vue",
+  paymentPath: "../../../../ui/service/payment-path/UServicePaymentPath.vue",
+  paymentStep: "../../../../ui/service/payment-path/UServicePaymentStep.vue",
   input: "../../../../ui/price/input/UPriceInput.vue",
   add: "../../extra-pricings/add/BProductExtraPricingAdd.vue",
   list: "../../extra-pricings/BProductExtraPricingList.vue",
@@ -270,7 +271,7 @@ function renderedNodes(descriptor, state) {
       resolveComponent: (name) => ({ name }),
       resolveDirective: () => ({}),
       resolveDynamicComponent: (name) => name,
-      renderSlot: (slots, name, props) => slots?.[name]?.(props),
+      renderSlot: (slots, name, props, fallback) => slots?.[name]?.(props) ?? fallback?.(),
       withDirectives: (node) => node,
     }),
   });
@@ -1052,7 +1053,7 @@ test("service pricing keeps the full unit price and saves only a valid reservati
     field.props["onUpdate:modelValue"](20);
     assert.equal(state.prepareSave(), true);
     const preview = nodes();
-    const diagram = preview.findIndex(node => node.type === "s-article-flow");
+    const diagram = preview.findIndex(node => node.type === "u-service-payment-path");
     const receipt = preview.findIndex(node => node.type === "aside" && node.props.class.includes("workspace-receipt"));
     assert.ok(receipt >= 0 && diagram > receipt);
     const flow = preview[diagram].props.block;
@@ -1220,7 +1221,7 @@ test("booking previews use the draft refund rates without modifying the saved pr
   assert.equal(state.bookingOutcome, "confirmed");
   for (const [outcome, amount] of [["cancel", "9.50 USD"], ["no_show", "0.00 USD"]]) {
     preview(outcome);
-    const diagram = render().find(node => node.type === "s-article-flow");
+    const diagram = render().find(node => node.type === "u-service-payment-path");
     const steps = diagram.props.block.nodes;
     assert.deepEqual(plain(steps.map(step => step.id)), ["deposit", outcome, "refund"]);
     assert.equal(steps[0].caption, "19.00 USD");
@@ -1242,12 +1243,18 @@ test("booking previews use the draft refund rates without modifying the saved pr
 test("each price method and refund outcome renders an illustrated anchor for every step", () => {
   const { state, descriptor } = fixture("price", { product: { type: "SERVICE" } });
   const artwork = sfc("paymentStep");
+  const path = sfc("paymentPath");
   for (const method of ["FIX", "AGREEMENT", "ESTIMATION", "DEPOSIT"]) {
     state.selectServiceMethod(method);
     for (const outcome of method === "DEPOSIT" ? ["confirmed", "cancel", "no_show"] : ["confirmed"]) {
       state.bookingOutcome = outcome;
-      const flow = renderedNodes(descriptor, state).find(node => node.type === "s-article-flow");
+      const diagram = renderedNodes(descriptor, state).find(node => node.type === "u-service-payment-path");
+      const [flow] = renderedNodes(path, diagram.props);
+      assert.equal(flow.type, "s-article-flow");
       for (const node of flow.props.block.nodes) {
+        const [note] = flow.children["node-caption"]({ node });
+        if (node.isAmount) assert.equal(note.children.flat()[0].children, node.caption);
+        else if (node.caption) assert.equal(note.children, node.caption);
         const [icon] = flow.children["node-icon"]({ node });
         const rendered = renderedNodes(artwork, icon.props);
         assert.ok(rendered[0].props["data-flow-anchor"] != null);
@@ -1259,9 +1266,22 @@ test("each price method and refund outcome renders an illustrated anchor for eve
   }
 });
 
+test("the service path accepts localized price components without requiring a second caption", () => {
+  const node = { id: "balance", isAmount: true, caption: "" };
+  const [flow] = renderedNodes(sfc("paymentPath"), {
+    block: { title: "Payment", nodes: [node] },
+    $slots: { amount: ({ node }) => [Vue.h("span", { id: node.id }, "$75.00")] },
+  });
+  const [note] = flow.children["node-caption"]({ node });
+  const [amount] = note.children.flat();
+  assert.equal(amount.props.id, "balance");
+  assert.equal(amount.children, "$75.00");
+});
+
 test("service connectors wait for layout and follow LTR, RTL and stacked steps", () => {
-  const { state } = fixture("price", { product: { type: "SERVICE" } });
-  state.selectServiceMethod("FIX");
+  const price = fixture("price", { product: { type: "SERVICE" } });
+  price.state.selectServiceMethod("FIX");
+  const { state } = fixture("paymentPath", { block: price.state.serviceFlow });
   const box = (x, y) => ({ y, h: 136, anchor: { x, y, w: 100, h: 88 } });
   assert.equal(state.serviceConnectors({}).length, 0);
   for (const dir of [1, -1]) {

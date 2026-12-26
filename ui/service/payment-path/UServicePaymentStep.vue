@@ -1,6 +1,6 @@
 <template>
   <svg
-    class="b-service-price-step"
+    class="u-service-payment-step"
     width="100"
     height="88"
     viewBox="0 0 100 88"
@@ -150,7 +150,7 @@ defineProps<{ step: string }>();
 </script>
 
 <style scoped lang="scss">
-.b-service-price-step {
+.u-service-payment-step {
   --sd-modern-illustration-accent-rgb: 23, 105, 230;
   --sd-modern-illustration-highlight-rgb: 9, 100, 226;
   --paper: rgb(var(--v-theme-surface));
@@ -166,7 +166,11 @@ defineProps<{ step: string }>();
 
   .drawing {
     color: var(--detail);
+    fill: none;
+    stroke: currentColor;
     stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
     overflow: visible;
   }
 
@@ -184,8 +188,8 @@ defineProps<{ step: string }>();
   circle.blue, circle.ink, .ink + .reverse { stroke: var(--paper); }
 }
 
-.v-theme--dark .b-service-price-step,
-.smart-invert .s--card-window-content .b-service-price-step {
+.v-theme--dark .u-service-payment-step,
+.smart-invert .s--card-window-content .u-service-payment-step {
   --sd-modern-illustration-accent-rgb: 41, 109, 215;
   --sd-modern-illustration-highlight-rgb: 116, 175, 255;
   --paper: #1b1d22;
@@ -196,13 +200,13 @@ defineProps<{ step: string }>();
   --edge: #3f669c;
 }
 
-.smart-invert .s--card-window-content .b-service-price-step {
+.smart-invert .s--card-window-content .u-service-payment-step {
   filter: invert(1);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   // Animate inside the measured SVG so the path endpoints remain stationary.
-  .api-doc-content__flow--play .b-service-price-step {
+  .api-doc-content__flow--play .u-service-payment-step {
     .picture { animation: arrive 0.52s ease-out var(--step-delay, 0s) both; }
     .rise { animation: receive 0.45s ease-out var(--step-delay, 0s) both; }
     .tick {
