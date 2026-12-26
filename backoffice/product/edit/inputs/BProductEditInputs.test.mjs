@@ -337,7 +337,7 @@ for (const [modern, vendorPanel] of [[false, false], [true, false], [false, true
       shop: { id: 42 }, vendor: { id: 9 }, IS_VENDOR_PANEL: vendorPanel, $product: editor.product, $t: key => key, $emit() {},
     };
     for (const [key, method] of Object.entries(context.exports.default.methods)) workspace[key] = method.bind(workspace);
-    for (const key of ["flowBusy", "flowSubmitDisabled"]) Object.defineProperty(workspace, key, { get: context.exports.default.computed[key].bind(workspace) });
+    for (const key of ["flowBusy", "flowSubmitDisabled", "navigationTabs"]) Object.defineProperty(workspace, key, { get: context.exports.default.computed[key].bind(workspace) });
     workspace.getRenderedOnGoogle = () => {};
     Object.defineProperty(editor, "busy", { get: () => workspace.busy });
     editor.message = "Updated instructions"; editor.inputs[0].title = "Updated label";
@@ -371,7 +371,7 @@ test("a successful Price PUT also refreshes the mounted Customer input baseline 
     $product: editor.product, $t: key => key, $emit() {},
   };
   for (const [key, method] of Object.entries(context.exports.default.methods)) workspace[key] = method.bind(workspace);
-  Object.defineProperty(workspace, "flowBusy", { get: context.exports.default.computed.flowBusy.bind(workspace) });
+  for (const key of ["flowBusy", "navigationTabs"]) Object.defineProperty(workspace, key, { get: context.exports.default.computed[key].bind(workspace) });
   Object.defineProperty(editor, "busy", { get: () => workspace.busy });
   workspace.getRenderedOnGoogle = () => {};
   editor.message = "Instructions saved from Price"; editor.inputs[0].title = "Label saved from Price";

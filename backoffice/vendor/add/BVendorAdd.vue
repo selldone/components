@@ -580,6 +580,18 @@
                         variant="underlined"
                         class="sd-modern-underlined-field b-vendor-editor__full"
                       />
+                      <v-autocomplete
+                        v-model="service_timezone"
+                        :items="timezones" :custom-filter="serviceTimezoneFilter"
+                        :label="$t('marketplace_setting_page.settings.service_timezone')"
+                        :placeholder="shop.marketplace?.service_timezone || 'UTC'"
+                        :hint="$t('marketplace_setting_page.services.vendor_timezone_help')"
+                        persistent-placeholder
+                        persistent-hint
+                        clearable
+                        variant="underlined"
+                        class="sd-modern-underlined-field b-vendor-editor__full"
+                      />
                       <v-text-field
                         v-model="web"
                         :label="$t('global.commons.website')"
@@ -1309,6 +1321,7 @@ import BMapTagInput from "../../map/tag/input/BMapTagInput.vue";
 import UMapViewPin from "../../../ui/map/view/market/UMapViewPin.vue";
 import { MapHelper } from "@selldone/core-js/helper/map/MapHelper";
 import SCountrySelect from "../../../ui/country/select/SCountrySelect.vue";
+import { SERVICE_TIMEZONES, serviceTimezoneFilter } from "@selldone/core-js/utils/date/service-timezones";
 import { SetupService } from "@selldone/core-js/server/SetupService";
 import BVendorDocumentsList from "../../vendor/documents/list/BVendorDocumentsList.vue";
 import BTranslationButtonVendor from "../../translation/button/vendor/BTranslationButtonVendor.vue";
@@ -1379,6 +1392,8 @@ export default {
     bank: null,
     bank_info: {},
     country: SetupService.DefaultCountry(),
+    service_timezone: null,
+    timezones: SERVICE_TIMEZONES,
     state: null,
 
     business: false,
@@ -1603,6 +1618,7 @@ export default {
   },
 
   methods: {
+    serviceTimezoneFilter,
     selectSection(value) {
       this.tab = value;
       if (this.linkedSection?.active) this.$emit("leave-linked-section");
@@ -1666,6 +1682,7 @@ export default {
         this.pricing_id = this.vendor.pricing_id;
 
         this.country = this.vendor.country;
+        this.service_timezone = this.vendor.service_timezone ?? null;
         this.state = this.vendor.state;
         this.business = this.vendor.business;
         this.business_name = this.vendor.business_name;
@@ -1711,6 +1728,7 @@ export default {
           pricing_id: this.pricing_id,
 
           country: this.country,
+          service_timezone: this.service_timezone,
           state: this.state,
           business: this.business,
           business_name: this.business_name,
@@ -1778,6 +1796,7 @@ export default {
             pricing_id: this.pricing_id,
 
             country: this.country,
+            ...(this.service_timezone !== (this.vendor.service_timezone ?? null) && { service_timezone: this.service_timezone }),
             state: this.state,
             business: this.business,
             business_name: this.business_name,

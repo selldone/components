@@ -133,7 +133,7 @@
         </s-wallet-input>
 
         <div class="text-start">
-          <small>{{ $t("global.commons.total_payment") }} </small>
+          <small>{{ $t(bill?.service_deposit ? "global.payment_form.cod_advance.online_now" : "global.commons.total_payment") }} </small>
           <v-icon size="x-small">arrow_drop_down</v-icon>
           <br />
 
@@ -337,6 +337,10 @@
                         ></u-price>
                       </td>
                     </tr>
+                    <tr v-if="bill.service_deposit">
+                      <td>{{ $t("basket_page.service_balance") }}</td>
+                      <td><u-price :amount="-bill.service_deposit.remaining" :currency="currency.code" /></td>
+                    </tr>
                     <tr style="border-top: #fff solid 2px">
                       <td>
                         <b>{{ $t("global.commons.sum") }}</b>
@@ -353,6 +357,11 @@
               </v-table>
             </v-tooltip>
           </div>
+          <div v-if="bill?.service_deposit" class="d-flex flex-wrap ga-2 mt-1">
+            {{ $t("basket_page.service_balance") }}
+            <u-price :amount="bill.service_deposit.remaining" :currency="currency.code" />
+          </div>
+          <s-service-deposit-policy v-if="bill?.service_deposit" :deposit="bill.service_deposit" />
         </div>
 
         <!-- ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Charge Gift Cards ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ -->
@@ -849,6 +858,7 @@ import UPaymentMercadopago from "../../../ui/payment/mercadopago/UPaymentMercado
 import UPaymentPaymob from "../../../ui/payment/paymob/UPaymentPaymob.vue";
 import UPaymentSquareup from "../../../ui/payment/squareup/UPaymentSquareup.vue";
 import UPrice from "@selldone/components-vue/ui/price/UPrice.vue";
+import SServiceDepositPolicy from "@selldone/components-vue/storefront/payment/SServiceDepositPolicy.vue";
 import SWalletInput from "@selldone/components-vue/storefront/wallet/SWalletInput.vue";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import { ScriptHelper } from "@selldone/components-vue/plugins/jquery/ScriptHelper";
@@ -861,6 +871,7 @@ export default {
   name: "UPaymentForm",
   mixins: [CurrencyMixin, ClubMixin],
   components: {
+    SServiceDepositPolicy,
     ULoadingEllipsis,
     SWalletInput,
     UPrice,
@@ -1081,7 +1092,7 @@ export default {
     },
 
     final_payment() {
-      return this.bill ? this.bill.sum : 0;
+      return this.bill?.service_deposit?.amount ?? this.bill?.sum ?? 0;
     },
 
     total_amount_by_gift_cards() {

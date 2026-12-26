@@ -231,12 +231,12 @@
             {{ $t('process_center.modern.subscription_next_estimate') }} · {{ getLocalTimeString(next_payment_date) }}
           </p>
           <component
-            :is="order.cod_deposit || paymentProgress.mixed || paymentProgress.stages.length === 1 ? 'div' : 'details'"
+            :is="order.cod_deposit || order.service_deposit || paymentProgress.mixed || paymentProgress.stages.length === 1 ? 'div' : 'details'"
             v-if="paymentProgress.stages.length"
             :key="order.id"
             class="b-order-payment__progress-details"
           >
-            <summary v-if="!order.cod_deposit && !paymentProgress.mixed && paymentProgress.stages.length > 1">{{ $t('process_center.modern.progress_details') }}</summary>
+            <summary v-if="!order.cod_deposit && !order.service_deposit && !paymentProgress.mixed && paymentProgress.stages.length > 1">{{ $t('process_center.modern.progress_details') }}</summary>
             <ul class="b-order-payment__progress-stages">
               <li v-for="(stage, index) in paymentProgress.stages" :key="index">
                 <v-icon :color="stage.refunded ? 'error' : ['recorded', 'credit'].includes(stage.phase) ? 'success' : stage.phase === 'canceled' ? undefined : 'warning'" size="16" aria-hidden="true">
@@ -1854,7 +1854,7 @@ export default {
       );
     },
     isSucceeded() {
-      return this.isPayed;
+      return this.isPayed && (!this.order.service_deposit || this.order.service_deposit.settled);
     },
 
     paymentStepStatus(): 'complete' | 'active' | null {
@@ -2170,8 +2170,8 @@ export default {
           if (recorded(bill.payment)) out += bill.payment.amount;
         });
       }
-      // 🟠 💴 Normal payment:
-      else {
+      // A service deposit is a separate checkout transaction even once the balance bill exists.
+      if (!this.bills?.length || this.order.service_deposit) {
         if (recorded(this.payment)) out += this.payment.amount;
         if (this.order.cod_deposit?.paid) out += this.order.cod_deposit.amount;
       }
@@ -2586,7 +2586,7 @@ export default {
         }
       }
       // The advance alone has no recorded allocation for the rest of the order.
-      const paidAdvanceOnly = codParts.length === 1;
+      const paidAdvanceOnly = codParts.length === 1 || (this.order.service_deposit?.paid && !this.order.service_deposit.settled);
       const marketplace = paidAdvanceOnly ? null : this.marketplace_payment_vendors;
       // Vendor wallet credits already include shipping assigned to vendors.
       const delivery = marketplace?.includesVendorShipping ? 0 : Math.max(0, Number(this.order.delivery_price ?? 0));

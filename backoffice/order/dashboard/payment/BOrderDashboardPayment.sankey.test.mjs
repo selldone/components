@@ -1265,6 +1265,26 @@ const service = { ...placed, payment: captured, bills: serviceBills, bills_count
 assert.equal(orderPaymentProgress(service, 'service', false).basis, 165);
 assert.equal(orderPaymentProgress(service, 'service', false).received, 105);
 assert.equal(orderPaymentProgress({ ...service, bills_count: 7 }, 'service', false).basis, null);
+for (const [issued, settled] of [[false, false], [true, false], [true, true]]) {
+  const order = {
+    ...placed, type: ProductType.SERVICE.code, price: 95, tax: 0, payment: { ...captured, amount: 20 },
+    service_deposit: { amount: 20, remaining: 75, currency: 'USD', paid: true, settled, bill_id: issued ? 42 : null },
+    bills_count: issued ? 1 : 0,
+    bills: issued ? [{ id: 42, currency: 'USD', price: 75, status: settled ? 'PAYED' : 'PENDING',
+      payment: settled ? { ...captured, amount: 75 } : null }] : [],
+  };
+  const paymentCard = fixture(order);
+  const progress = orderPaymentProgress(order, 'service', false);
+  assert.equal(progress.basis, 95, 'Issuing a balance bill never adds to the order value');
+  assert.equal(progress.received, settled ? 95 : 20);
+  assert.equal(progress.ledgerReceived, progress.received);
+  assert.equal(paymentCard.total_payed, progress.received);
+  assert.equal(node(paymentCard.payment_sankey_chart_data, "payment").amount, progress.received);
+  assert.deepEqual(Array.from(progress.stages, stage => stage.amount), [20, 75]);
+  const screen = await paymentScreen(order);
+  assert.equal(screen.querySelector(paymentMarker)?.dataset.stepStatus ?? null, settled ? 'complete' : null);
+  assert.equal(screen.querySelector('.b-order-payment__progress-stages').children.length, 2);
+}
 const walletOrder = { ...placed, wallet_transaction: { type: 'subtract', currency: 'USD', amount: 10 } };
 assert.equal(orderPaymentProgress(walletOrder, 'order', false).received, 115);
 assert.equal(orderPaymentProgress(walletOrder, 'order', false).ledgerReceived, 105);

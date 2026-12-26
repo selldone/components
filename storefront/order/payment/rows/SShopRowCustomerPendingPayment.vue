@@ -87,7 +87,7 @@
         </v-btn>
 
         <v-btn
-          v-if="!order?.cod_deposit"
+          v-if="!order?.cod_deposit && !order?.service_deposit"
           block
           class="s-order-btn"
           color="primary"

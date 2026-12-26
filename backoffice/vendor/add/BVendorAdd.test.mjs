@@ -35,7 +35,10 @@ const record = () => ({
   augment: [{ key: "headline", value: "Fixture headline", type: "text" }], static: { shipping_services: 3, shipping_couriers: 2 },
   warehouse: { title: "Fixture pickup", location: { lat: 55.6, lng: 12.5 } },
 });
+const serviceZones = {};
+vm.runInNewContext(transpile(readFileSync(new URL("../../../../core-js/utils/date/service-timezones.ts", import.meta.url), "utf8")), { exports: serviceZones });
 const payload = state => ({
+  ...(!state.vendor && { service_timezone: state.service_timezone }),
   invite: state.invite_email, enable: state.enable, access: state.access, name: state.name, description: state.description,
   email: state.email, address: state.address, web: state.web, tel: state.tel, bank: state.bank, bank_info: state.bank_info,
   user_id: state.user_id, page_id: state.page?.id, slug: state.slug, map_id: state.map_id, pricing_id: state.pricing_id,
@@ -94,6 +97,7 @@ function fixture({ vendor = record(), vendorPanel = false, routeVendor = vendorP
   vm.runInNewContext(transpile(script.content), {
     exports, window, axios: Object.fromEntries(["post", "put", "delete"].map(method => [method, (url, data) => request(method, url, data)])),
     require(name) {
+      if (name.endsWith("/service-timezones")) return serviceZones;
       if (name === "vue") return Vue;
       if (name.includes("NotificationService")) return { default: notification };
       if (name.includes("SetupService")) return { SetupService: { DefaultCountry: () => "DK" } };
@@ -126,7 +130,7 @@ function fixture({ vendor = record(), vendorPanel = false, routeVendor = vendorP
     const renderedComponent = { ...component, render: rendered.render, watch: {}, created() { renderedState = this; }, data: () => ({ ...data }) };
     const app = Vue.createSSRApp({ render: () => Vue.h(renderedComponent, { shop: state.shop, vendor: state.vendor, dialogMode: state.dialogMode, linkedSection: state.linkedSection }, resourceSlots) });
     Object.assign(app.config.globalProperties, helpers, { $t: key => key, $route: state.$route, window, GlobalRules: { required: () => value => !!value, email: () => () => true } });
-    for (const name of ["v-card", "v-card-title", "v-card-text", "v-card-actions", "v-avatar", "v-img", "v-icon", "v-btn", "v-tooltip", "v-form", "v-window", "v-window-item", "v-btn-toggle", "v-text-field", "v-textarea", "v-dialog", "flag", "i18n-t", "router-link"]) app.component(name, leaf(name));
+    for (const name of ["v-card", "v-card-title", "v-card-text", "v-card-actions", "v-avatar", "v-img", "v-icon", "v-btn", "v-tooltip", "v-form", "v-window", "v-window-item", "v-btn-toggle", "v-text-field", "v-textarea", "v-autocomplete", "v-dialog", "flag", "i18n-t", "router-link"]) app.component(name, leaf(name));
     app.directive("copy", {});
     return renderToString(app);
   }
@@ -445,6 +449,20 @@ test("admin and vendor-profile updates preserve payload, correct endpoint, passe
   await panel.state.addVendor();
   assert.equal(panel.requests.length, 0);
   assert.equal(panel.notices[0][0], "application");
+});
+
+test("a vendor's service time zone can be set and cleared without resending it on unrelated edits", async () => {
+  for (const vendorPanel of [true, false]) {
+    for (const [saved, selected] of [[null, "Asia/Kolkata"], ["Asia/Kolkata", null], ["UTC", "UTC"]]) {
+      const { state, requests } = fixture({ vendorPanel, vendor: { ...record(), service_timezone: saved } });
+      assert.equal(state.service_timezone, saved);
+      assert.equal(state.serviceTimezoneFilter("Asia/Kolkata", "Calcutta"), true);
+      state.service_timezone = selected;
+      await state.updateVendor();
+      assert.equal(requests[0].data.service_timezone, selected === saved ? undefined : selected);
+      await complete(requests[0], { vendor: { id: 17, service_timezone: selected } });
+    }
+  }
 });
 
 test("application and network save errors preserve drafts and allow retry without success events", async () => {

@@ -26,8 +26,9 @@
     >
       <u-payment-form
         v-if="exist_payment_form"
+        :key="service_deposit ? 'deposit' : 'order'"
         ref="payment_form"
-        :acceptCOD="acceptCOD"
+        :acceptCOD="acceptCOD && !service_deposit"
         :address="payment_form_address"
         :amount="payment_form_amount"
         :available-gateways="available_gateways"
@@ -38,6 +39,7 @@
         :billingPhone="billingPhone"
         :currency="currency"
         :has-gift-card-field="
+          !service_deposit &&
           type !== 'AVOCADO' &&
           type !== 'HYPER' &&
           !!USER() &&
@@ -46,12 +48,12 @@
         :mode="special_payment_mode"
         :order-url="order_url"
         :pack="pack"
-        :payment-amount="bill ? bill.sum : 0"
+        :payment-amount="bill?.service_deposit?.amount ?? bill?.sum ?? 0"
         :qr-code="payment_form_qr_code"
         :timeout="timeout"
         has-club
         :has-wallet="
-          !payment_form_url /*Prevent reload in redirect payment mode*/
+          !service_deposit && !payment_form_url /*Prevent reload in redirect payment mode*/
         "
         @close="delayedHide()"
         @onEndPayment="(data) => onFinishPayment(data)"
@@ -130,7 +132,6 @@ import { StorefrontLocalStorages } from "@selldone/core-js/helper/local-storage/
 import { SetupService } from "@selldone/core-js/server/SetupService";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import { delay, throttle } from "lodash-es";
-import { BasketHelper } from "@selldone/core-js/helper/shop/BasketHelper";
 import ScrollHelper from "@selldone/core-js/utils/scroll/ScrollHelper";
 import ULoadingEllipsis from "@selldone/components-vue/ui/loading/ellipsis/ULoadingEllipsis.vue";
 import TemplateMixin from "@selldone/components-vue/mixin/template/TemplateMixin.ts";
@@ -226,7 +227,18 @@ export default {
   }),
 
   computed: {
+    service_deposit() {
+      if (!this.shop_bill) return this.bill?.service_deposit;
+      const deposit = this.order?.service_deposit;
+      return deposit?.bill_id === this.shop_bill.id ? deposit : null;
+    },
     available_gateways() {
+      if (this.service_deposit) {
+        return this.$shop.gateways.filter((gateway) =>
+          !gateway.cod && !gateway.dir && !gateway.cash && !gateway.code.startsWith("paypal_") &&
+          this.service_deposit.gateways?.includes(gateway.code),
+        );
+      }
       if (this.type === ProductType.SUBSCRIPTION.code) {
         return this.$shop.gateways.filter((g) =>
           this.subscription_gateway_codes.includes(g.code),
@@ -289,7 +301,7 @@ export default {
           this.acceptCOD = acceptCOD;
 
           // Pre-defined gateway: (In samin charge mode only)
-          if (gateway) {
+          if (gateway && !bill?.service_deposit) {
             //TODO: Maybe not show payment form! Deprecated!?
             this.buyBasketProduct(gateway);
           }
@@ -739,12 +751,8 @@ export default {
         gateway,
       );
 
-      if (
-        BasketHelper.IsServiceAndNeedPricing(
-          this.order,
-        ) /*this.type === "SERVICE"*/
-      ) {
-        console.log("It needs pricing by the seller after checkout.");
+      // A fixed-price reservation can also have a bill after confirmation.
+      if (this.shop_bill) {
         url = window.XAPI.POST_PAY_BILL(
           this.$shop.name,
           this.shop_bill.order_id,
@@ -765,11 +773,18 @@ export default {
         url = window.XAPI.POST_PAY_HYPER(this.$shop.name, gateway);
       }
 
+      const deposit = this.bill.service_deposit;
       axios
         .post(url, {
           code: !this.USER() ? guest_code : undefined /*🥶 Guest*/,
 
           amount_check: amount_check,
+          ...(deposit && { service_total_check: this.bill.sum }),
+          ...(deposit?.deposit_amount != null && {
+            service_deposit_check: deposit.deposit_amount,
+            service_cancel_refund_check: deposit.cancel_refund,
+            service_no_show_refund_check: deposit.no_show_refund,
+          }),
           delivery_price: this.bill.delivery_price,
 
           currency: this.currency.code,

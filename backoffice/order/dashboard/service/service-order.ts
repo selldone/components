@@ -42,7 +42,7 @@ export function servicePrice(item: Item, order?: Order): number | null {
 }
 
 export function serviceZone(item: Item): string {
-  return item.service_reservation?.timezone || getServiceTimezone(item.product?.outputs) ||
+  return getServiceTimezone(item.service_reservation) || getServiceTimezone(item.preferences?.appointment) || getServiceTimezone(item.product?.outputs) ||
     Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
@@ -73,6 +73,19 @@ export function serviceTimes(item: Item): { start: Date | null; end: Date | null
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━ Schedule ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+/** Only saved instants can be compared. A weekly preference has no offset until a date is agreed. */
+export function serviceLocalTimes(item: Item, locale: string, operatorZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+  const { start, end } = serviceTimes(item);
+  if (!start) return [];
+  const customerZone = item.service_reservation?.customer_timezone ?? item.preferences?.appointment?.customer_timezone;
+  return [operatorZone, customerZone].flatMap((zone, index) => {
+    if (!getServiceTimezone({ timezone: zone })) return [];
+    const format = new Intl.DateTimeFormat(locale, { timeZone: zone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const time = end && end > start ? format.formatRange(start, end) : format.format(start);
+    return [{ label: index ? "customer_time" : "your_time", zone, time }];
+  });
+}
 
 /** The time the customer asked for: one moment, a period, or weekly hours. */
 export function requestedTimes(item: Item, today: number): Pick<ScheduleEntry, "from" | "to" | "weekly"> {

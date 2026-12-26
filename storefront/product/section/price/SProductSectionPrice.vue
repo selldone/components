@@ -117,6 +117,19 @@
         ></s-product-price>
         )</span
       >
+      <div v-if="reservation_deposit" class="mt-1 small">
+        <div class="d-flex flex-wrap ga-2">
+          {{ $t("basket_page.service_deposit") }}
+          <bdi v-if="reservation_deposit.percent">{{ reservation_deposit.percent }}%</bdi>
+          <u-price v-else :amount="reservation_deposit.amount" :currency="reservation_deposit.currency" />
+        </div>
+        <div v-if="outputs.service_deposit_cancel_refund != null || outputs.service_deposit_no_show_refund != null">
+          {{ $t("basket_page.service_cancel_refund") }}
+          <bdi>{{ outputs.service_deposit_cancel_refund ?? 100 }}%</bdi>
+          · {{ $t("basket_page.service_no_show_refund") }}
+          <bdi>{{ outputs.service_deposit_no_show_refund ?? 100 }}%</bdi>
+        </div>
+      </div>
     </div>
     <v-spacer></v-spacer>
 
@@ -259,6 +272,17 @@ export default {
     },
     service_price() {
       return (this.calculated_price + this.unit_extra) * this.price_multi;
+    },
+    reservation_deposit() {
+      if (!this.isService || !(this.outputs?.service_deposit > 0) || this.selectedVendorProduct ||
+        this.$product.pricing !== PricingTypes.FIX.code || !Number.isFinite(this.service_price)) return null;
+      if (this.outputs.service_deposit_type === "percent") {
+        return this.service_price > 0 && this.outputs.service_deposit < 100
+          ? { percent: this.outputs.service_deposit } : null;
+      }
+      const currency = this.GetUserSelectedCurrency()?.code ?? this.$product.currency;
+      const deposit = serviceAmount(this.$shop, this.outputs.service_deposit, this.$product.currency, currency);
+      return deposit.currency === currency && deposit.amount < this.service_price ? deposit : null;
     },
     // ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 

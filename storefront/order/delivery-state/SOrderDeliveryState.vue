@@ -305,6 +305,9 @@ export default {
           help: this.isAvocado ? "process_center.modern.avocado_stage_finish_help" : isFile ? "process_center.modern.file_delivery_help" : undefined,
         },
       };
+      if (isService && this.basket.service_deposit && !this.basket.service_deposit.settled) {
+        stages.OrderConfirm.caption = "order_service.progress.step.balance";
+      }
       return this.list.map((code) => ({
         ...stages[code],
         code,

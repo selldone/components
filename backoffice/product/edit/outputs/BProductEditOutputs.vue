@@ -38,7 +38,7 @@
           >{{ $t("product_outputs.service.sub_title") }}
         </v-list-subheader>
       </div>
-      <b-product-service-manage ref="serviceEditor" :product="product" :modern="modern" :disabled="!!busy" :metadata-available="metadataAvailable" @navigate="$emit('navigate', $event)" />
+      <b-product-service-manage ref="serviceEditor" :product="product" :default-timezone="defaultTimezone" :modern="modern" :disabled="!!busy" :metadata-available="metadataAvailable" @navigate="$emit('navigate', $event)" />
       <footer v-if="modern" class="b-product-edit-outputs__footer">
         <p role="status" aria-live="polite">{{ $t(hasUnsavedChanges ? 'add_product.edit_info.modern.unsaved' : 'add_product.edit_info.modern.all_saved') }}</p>
         <div><v-btn class="sd-modern-button" variant="outlined" :disabled="!!busy || !!product.parent_id || !hasUnsavedChanges" @click="discardChanges">{{ $t('add_product.edit_info.modern.discard') }}</v-btn><v-btn v-if="!externalActionButtons" class="sd-modern-button sd-modern-button--primary" color="primary" variant="elevated" :loading="!!busy" :disabled="saveBlocked" aria-keyshortcuts="Control+s" @click="submit" v-ctrl.s="submit"><template #prepend><v-icon size="16">save</v-icon></template>{{ $t(product.id ? 'add_product.edit_info.modern.save_changes' : 'global.actions.save_continue') }}</v-btn></div>
@@ -77,6 +77,7 @@ export default {
   setup() { return { serviceEditor: shallowRef(null) }; },
   props: {
     modern: { type: Boolean, default: false },
+    defaultTimezone: String,
     metadataAvailable: { type: Boolean, default: false },
     externalActionButtons: {
       type: Boolean,

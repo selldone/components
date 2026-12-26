@@ -175,7 +175,7 @@ export default {
       return serviceFormat(this.getCurrentLanguage().full_locale, this.now);
     },
     paid() {
-      return this.basket.status === Basket.Status.Payed.code;
+      return this.basket.status === Basket.Status.Payed.code && (!this.basket.service_deposit || this.basket.service_deposit.settled);
     },
     schedule() {
       return serviceSchedule(this.basket, this.now);
@@ -186,6 +186,7 @@ export default {
     stage() {
       if (this.basket.status === Basket.Status.Canceled.code) return "canceled";
       if (this.basket.reject) return "rejected";
+      if (this.basket.service_deposit && (!this.paid || this.basket.withdraw)) return "steps";
       const state = this.basket.delivery_state;
       if (state === ToCustomer.code) return "completed";
       if (state === PreparingOrder.code) return "active";
@@ -197,7 +198,8 @@ export default {
     },
     /** Tasks are updated from the payment on, also after the service is finished. */
     trackable() {
-      return !this.readonly && this.paid && !this.basket.reject && (this.vendor || this.writeShopAccess("ORDERS"));
+      return !this.readonly && this.paid && !this.basket.reject && !(this.basket.service_deposit && this.basket.withdraw) &&
+        (this.vendor || this.writeShopAccess("ORDERS"));
     },
 
     works() {
@@ -279,8 +281,12 @@ export default {
       const t = (key, values, count) => this.$t("order_service.progress." + key, values, count);
       const money = (amount) => this.format.money(Number(amount), this.basket.currency);
       const { basket } = this;
+      const deposit = basket.service_deposit;
       const list = [];
-      if (this.paid) {
+      if (deposit && basket.withdraw) return [{ key: "withdraw", done: false, text: this.$t("order_service.deposit.stopped") }];
+      if (deposit) {
+        list.push({ key: "deposit", done: deposit.paid, text: money(deposit.amount) });
+      } else if (this.paid) {
         const at = basket.payment?.payment_at ?? basket.reserved_at;
         const day = at && this.here(at).day;
         list.push({ key: "paid", done: true, text: this.format.list([basket.payment?.amount && money(basket.payment.amount), day && this.format.span(day, day)]) });
@@ -303,8 +309,12 @@ export default {
           text: reservations > 1 ? t("approve_text", { waiting: this.$n(this.waiting.length), total: this.$n(reservations) }, this.waiting.length) : from ? this.format.span(from.day, (to ?? from).day) : "",
           action: reservations > 1 && this.waiting.length === 1 ? t("approve_named", { service: first.item.product?.title }) : t("approve_action"), go: () => this.$emit("see-schedule"),
         });
-      } else if (reservations && this.paid) list.push({ key: "approved", done: true, text: t("of", { done: this.$n(reservations), total: this.$n(reservations) }) });
-      list.push({ key: "confirm", done: basket.delivery_state !== CheckQueue.code, text: t(this.paid ? "confirm_text" : "confirm_later"), action: t("confirm_action"), go: () => this.$emit("see-items") });
+      } else if (reservations && (this.paid || deposit?.paid)) list.push({ key: "approved", done: true, text: t("of", { done: this.$n(reservations), total: this.$n(reservations) }) });
+      list.push({ key: "confirm", done: basket.delivery_state !== CheckQueue.code, text: t(this.paid || deposit?.paid ? "confirm_text" : "confirm_later"), action: t("confirm_action"), go: () => this.$emit("see-items") });
+      if (deposit) list.push({
+        key: "balance", done: deposit.settled, text: money(deposit.remaining),
+        action: deposit.bill_id ? this.$t("order_service.details.copy_link") : null, icon: "copy", go: () => this.$emit("copy-link"),
+      });
       list.push({ key: "start", done: false, text: this.format.list([
         this.total.tasks && this.$t("order_service.tasks", { count: this.$n(this.total.tasks) }, this.total.tasks),
         this.total.rentals && t("rentals", { count: this.$n(this.total.rentals) }, this.total.rentals),

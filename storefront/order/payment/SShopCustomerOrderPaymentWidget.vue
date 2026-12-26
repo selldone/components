@@ -412,6 +412,22 @@
       </dd>
     </dl>
 
+    <s-service-deposit-policy
+      v-if="order.service_deposit && (order.service_deposit.refund_reason || (!isOrderCanceled && !order.reject && !order.withdraw))"
+      :deposit="order.service_deposit"
+    />
+    <dl v-if="order.service_deposit && !order.service_deposit.bill_id && !isOrderCanceled && !order.reject && !order.withdraw" class="s-order-rows">
+      <template v-if="!payment">
+        <dt>
+          {{ $t(firstPaymentLabel) }}
+          <template v-if="order.service_deposit.paid"> · {{ $t("order_page.payment.payment_completed") }}</template>
+        </dt>
+        <dd><u-price :amount="order.service_deposit.amount" :currency="order.currency" /></dd>
+      </template>
+      <dt>{{ $t("basket_page.service_balance") }}</dt>
+      <dd><u-price :amount="order.service_deposit.remaining" :currency="order.currency" /></dd>
+    </dl>
+
     <!-- Advance and cash split, until both payments are listed below as records -->
     <dl v-if="cod_deposit && !(advance_payment && payment)" class="s-order-rows">
       <dt>
@@ -473,6 +489,9 @@
                   <small v-if="isCashReviewPending(bill)" class="d-block" role="status">
                     {{ $t("order_page.payment.cash_review_pending") }}
                   </small>
+                  <small v-else-if="order.service_deposit?.bill_id === bill.id" class="d-block">
+                    {{ $t("basket_page.service_balance") }}
+                  </small>
                   <small v-else-if="bill.cash_receipt_status === 'received' && bill.status === BillStatus.PAYED.code" class="d-block">
                     {{ $t("global.actions.cash_payment") }} · {{ $t("order_page.payment.payment_completed") }}
                   </small>
@@ -513,7 +532,7 @@
                   v-else-if="
                     !isSubscription /*Manual payment not supported for subscription!*/ &&
                     bill.status === BillStatus.PENDING.code &&
-                    !isCashReviewPending(bill)
+                    !isCashReviewPending(bill) && !balanceBlocked(bill)
                   "
                 >
                   <v-btn
@@ -529,6 +548,10 @@
                   <template v-else-if="!isCashReviewPending(current_bill_waiting)">
                     {{ $t("order_page.payment.settle_the_earlier_bill_first") }}
                   </template>
+                </td>
+                <td v-else-if="order.service_deposit?.bill_id === bill.id && bill.status === BillStatus.PENDING.code &&
+                  !order.service_deposit.gateways?.length && !isOrderCanceled && !order.reject && !order.withdraw">
+                  {{ $t("global.actions.online_payment") }} · {{ $t("global.commons.unavailable") }}
                 </td>
               </tr>
 
@@ -577,7 +600,8 @@
               :is-subscribed="isSubscription && order.status === 'Payed'"
               :is-unsubscribed="isSubscription && order.status === 'Canceled'"
               :payment="payment"
-              :payment-label="cod_deposit ? $t('global.payment_form.cod_advance.paid_at_delivery') : undefined"
+              :payment-label="order.service_deposit?.paid ? $t(firstPaymentLabel) + ' · ' + $t('order_page.payment.payment_completed') :
+                cod_deposit ? $t('global.payment_form.cod_advance.paid_at_delivery') : undefined"
               :dated="!paid_at"
             >
             </s-shop-row-customer-payment-record>
@@ -638,12 +662,14 @@ import ClubMixin from "@selldone/components-vue/mixin/club/ClubMixin.ts";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
 
 import SShopCustomerOrderWithdraw from "./withdraw/SShopCustomerOrderWithdraw.vue";
+import SServiceDepositPolicy from "@selldone/components-vue/storefront/payment/SServiceDepositPolicy.vue";
 import SOrderCard from "../card/SOrderCard.vue";
 export default {
   name: "SShopCustomerOrderPaymentWidget",
   mixins: [DateMixin, CoreMixin, ClubMixin, CurrencyMixin],
 
   components: {
+    SServiceDepositPolicy,
     SOrderCard,
     SShopCustomerOrderWithdraw,
     SOrderPaymentRowCashback,
@@ -710,6 +736,8 @@ export default {
     },
     transactions_pending() {
       if (this.order.bills?.some((bill) => this.isCashReviewPending(bill))) return [];
+      if (this.order.service_deposit && (this.isOrderCanceled || this.order.reject || this.order.withdraw ||
+        (this.order.service_deposit.settled && !this.order.bills?.some(bill => bill.status === Bill.Status.PENDING.code)))) return [];
       const transactions = this.order.transactions_pending ?? [];
       if (!this.cod_deposit) return transactions;
       if (this.isOrderCanceled) return [];
@@ -727,6 +755,12 @@ export default {
       return this.cod_deposit?.paid && advance?.payment_at ? advance : null;
     },
 
+    firstPaymentLabel() {
+      const deposit = this.order.service_deposit;
+      return deposit?.deposit_amount < deposit?.amount
+        ? "global.payment_form.cod_advance.advance"
+        : "basket_page.service_deposit";
+    },
     isOrderCanceled() {
       return this.order.status === Basket.Status.Canceled.code;
     },
@@ -740,7 +774,7 @@ export default {
     },
 
     isPayed() {
-      return this.order.status === "Payed";
+      return this.order.status === "Payed" && (!this.order.service_deposit || this.order.service_deposit.settled);
     },
 
     isRequireAction() {
@@ -874,6 +908,7 @@ export default {
 
       // Payment of bills:
       if (this.bills?.length) {
+        if (this.order.service_deposit?.paid) out += this.order.service_deposit.amount;
         this.bills.forEach((bill) => {
           if (bill.payment) out += bill.payment.amount;
         });
@@ -928,8 +963,16 @@ export default {
       );
     },
 
+    balanceBlocked(bill) {
+      const deposit = this.order.service_deposit;
+      if (!deposit || deposit.bill_id !== bill.id) return false;
+      return this.isOrderCanceled || !!this.order.reject || !!this.order.withdraw ||
+        !deposit.paid || deposit.settled || !deposit.gateways?.length ||
+        this.transactions_pending.some(item => !item.expired && ["RequireAction", "Processing"].includes(item.status));
+    },
+
     goToPaymentBill(bill) {
-      if (bill?.status !== Bill.Status.PENDING.code || this.isCashReviewPending(bill) ||
+      if (bill?.status !== Bill.Status.PENDING.code || this.isCashReviewPending(bill) || this.balanceBlocked(bill) ||
         this.order.bills?.some((candidate) => this.isCashReviewPending(candidate))) return;
       this.ShowPaymentDialogBill(this.order.code, this.order, bill, () => {
         this.$emit("request:refresh"); // Refresh order info...

@@ -20,14 +20,15 @@
     :title="$t('order_service.details.title')"
     :count="basket.items.length > 1 ? basket.items.length : undefined"
     :status="unpriced ? (quoting ? 'active' : null) : 'complete'"
-    :subtitle="$t(quoting && unpriced ? 'order_service.details.sub_quote' : 'order_service.details.sub')"
+    :subtitle="$t(subtitle)"
     :done="done"
   >
     <template #summary>
       <i18n-t keypath="order_service.details.summary" tag="span" scope="global">
         <template #price><u-price :amount="basket.price" :currency="basket.currency" /></template>
       </i18n-t>
-      <template v-if="paid"> · {{ $t("order_service.details.paid") }}</template>
+      <template v-if="deposit?.refund_reason"> · {{ $t(subtitle) }}</template>
+      <template v-else-if="paid"> · {{ $t("order_service.details.paid") }}</template>
     </template>
     <template #end>
       <v-btn variant="text" color="primary" class="service-link" @click="copyLink">
@@ -112,19 +113,47 @@
           <dt>{{ $t("global.commons.tax") }}</dt>
           <dd><u-price :amount="tax" :currency="basket.currency" /></dd>
         </div>
-        <div v-if="billed || quoting">
+        <template v-if="deposit">
+          <div>
+            <dt>{{ $t(deposit.paid ? "order_service.deposit.paid" : "order_service.deposit.advance") }}</dt>
+            <dd><u-price :amount="deposit.amount" :currency="deposit.currency" /></dd>
+          </div>
+          <div>
+            <dt>{{ $t(deposit.settled ? "order_service.deposit.settled" : "order_service.deposit.balance") }}</dt>
+            <dd><u-price :amount="deposit.remaining" :currency="deposit.currency" /></dd>
+          </div>
+        </template>
+        <div v-if="!deposit && (billed || quoting)">
           <dt>{{ $t("order_service.details.billed") }}</dt>
           <dd><u-price :amount="billed" :currency="basket.currency" /></dd>
         </div>
-        <div v-if="paid">
+        <div v-if="!deposit && paid">
           <dt>{{ $t("order_service.details.paid") }}</dt>
           <dd class="service-details__paid"><u-price :amount="paid" :currency="basket.currency" /></dd>
         </div>
-        <div>
+        <div v-if="!deposit">
           <dt>{{ $t("order_service.details.left_to_bill") }}</dt>
           <dd><u-price :amount="left" :currency="basket.currency" /></dd>
         </div>
       </dl>
+      <template v-if="noShowQuote">
+        <v-btn v-if="reviewNoShow !== noShowQuote" variant="text" class="sd-modern-button service-button" @click="reviewNoShow = noShowQuote">
+          {{ $t("order_service.deposit.mark_absent") }}
+        </v-btn>
+        <div v-else class="service-details__no-show" role="group" :aria-label="$t('order_service.deposit.mark_absent')">
+          <span>
+            {{ $t("order_service.deposit.no_show_review") }}
+            <u-price :amount="noShowQuote.amount" :currency="deposit.currency" />
+          </span>
+          <span v-if="!noShowQuote.automatic">{{ $t("order_service.deposit.manual_review") }}</span>
+          <v-btn variant="text" class="sd-modern-button" :disabled="busyNoShow" @click="reviewNoShow = null">
+            {{ $t("global.actions.back") }}
+          </v-btn>
+          <v-btn variant="flat" color="error" class="sd-modern-button" :loading="busyNoShow" @click="confirmNoShow">
+            {{ $t("order_service.deposit.confirm_absent") }}
+          </v-btn>
+        </div>
+      </template>
       <v-btn v-if="editable && (quoting || left > 0)" variant="outlined" class="sd-modern-button service-button" :disabled="left <= 0" @click="$emit('create-bill')">
         <template #prepend><b-order-processing-icon name="receipt" :size="18" /></template>
         {{ $t("order_service.details.create_bill") }}
@@ -146,7 +175,7 @@ import { leftToBill, rentalDepositAmount, serviceForm, serviceFormat, serviceLen
 export default {
   name: "BOrderDashboardServiceBilling",
   components: { BOrderProcessingIcon, BOrderServiceCard, BOrderServiceItemEditor, BOrderServiceVendor, UPrice },
-  emits: ["see-schedule", "create-bill"],
+  emits: ["see-schedule", "create-bill", "no-show"],
   props: {
     shop: { type: Object, required: true },
     basket: { type: Object, required: true },
@@ -156,12 +185,31 @@ export default {
     const quoting = this.basket.status === Basket.Status.Reserved.code && this.basket.delivery_state === Basket.ServiceOrderStates.CheckQueue.code;
     return {
       open: false,
+      reviewNoShow: null,
+      busyNoShow: false,
       open_item: (quoting && this.basket.items.find((item) => servicePrice(item, this.basket) === null)?.id) || null,
     };
   },
   computed: {
+    deposit() {
+      return this.basket.service_deposit;
+    },
+    noShowQuote() {
+      return this.deposit?.no_show_quote && this.writeShopAccess("ORDERS") &&
+        this.basket.status === Basket.Status.Payed.code && !this.basket.reject && !this.basket.withdraw &&
+        !this.deposit.refund_reason ? this.deposit.no_show_quote : null;
+    },
+    subtitle() {
+      if (!this.deposit) return this.quoting && this.unpriced ? "order_service.details.sub_quote" : "order_service.details.sub";
+      if (this.deposit.refund_reason === "no_show") return "order_service.deposit.no_show";
+      if (this.deposit.refund_reason === "customer_cancel") return "order_service.deposit.customer_cancel";
+      if (this.basket.status === Basket.Status.Canceled.code || this.basket.reject || this.basket.withdraw) return "order_service.deposit.stopped";
+      if (!this.deposit.paid) return "order_service.deposit.wait";
+      if (this.deposit.settled) return "order_service.deposit.complete";
+      return this.deposit.bill_id ? "order_service.deposit.collect" : "order_service.deposit.confirm";
+    },
     editable() {
-      return this.writeShopAccess("ORDERS") && this.basket.status !== Basket.Status.Canceled.code;
+      return !this.deposit && this.writeShopAccess("ORDERS") && this.basket.status !== Basket.Status.Canceled.code;
     },
     quoting() {
       return this.basket.status === Basket.Status.Reserved.code;
@@ -171,7 +219,7 @@ export default {
       return this.basket.items.filter((item) => this.servicePrice(item) === null).length;
     },
     done() {
-      return !this.unpriced && !this.left &&
+      return !this.noShowQuote && (!this.deposit || this.deposit.settled) && !this.unpriced && !this.left &&
         [Basket.ServiceOrderStates.PreparingOrder.code, Basket.ServiceOrderStates.ToCustomer.code].includes(this.basket.delivery_state);
     },
     groups() {
@@ -205,6 +253,14 @@ export default {
     },
   },
   methods: {
+    confirmNoShow() {
+      if (!this.noShowQuote || this.busyNoShow || this.reviewNoShow !== this.noShowQuote) return;
+      this.busyNoShow = true;
+      this.$emit("no-show", { refund: this.noShowQuote.amount, callback: () => {
+        this.busyNoShow = false;
+        this.reviewNoShow = null;
+      } });
+    },
     servicePrice(item) {
       return servicePrice(item, this.basket);
     },
@@ -216,6 +272,7 @@ export default {
     },
     /** Opens one service for editing, also from the other cards. */
     async edit(item) {
+      if (!this.editable) return;
       this.open = true;
       this.open_item = item.id;
       await this.$nextTick();
@@ -321,6 +378,14 @@ export default {
     &:last-child { margin-inline-end: 42px; }
   }
 
+  &__no-show {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+    > span { flex: 1 1 230px; }
+  }
   &__footer {
     display: flex;
     align-items: center;

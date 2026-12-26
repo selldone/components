@@ -59,6 +59,7 @@ function compile(relative, dependencies = {}) {
   return component;
 }
 const types = evaluate(read("../../../../../core-js/enums/product/ServiceTypes.ts"));
+const serviceZones = evaluate(read("../../../../../core-js/utils/date/service-timezones.ts"));
 const weekdays = evaluate(read("../../../../../core-js/enums/logistic/WeekDays.ts"));
 const calendars = evaluate(read("../../../../../core-js/enums/language/Calendar.ts"));
 const dates = evaluate(read("../../../../../core-js/helper/date/DateConverter.ts"), { "../../enums/language/Calendar": calendars });
@@ -70,6 +71,7 @@ const rentalHelpers = evaluate(read("../../../../storefront/product/service/serv
 });
 const rentalTerms = evaluate(read("./rental-terms.ts"));
 const customerForm = compile("../../../../storefront/product/service/form/SProductServiceForm.vue", {
+  "@selldone/core-js/utils/date/service-timezones": serviceZones,
   "@selldone/core-js/enums/product/ServiceTypes": types,
   "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {} },
   "lodash-es": { throttle: (fn) => fn },
@@ -99,7 +101,9 @@ const cards = {
     "@selldone/core-js/enums/product/ServiceTypes": types,
     "./BProductServiceModelPicto.vue": { default: compile("./BProductServiceModelPicto.vue") },
   }),
-  "./BProductServiceRulesCard.vue": () => compile("./BProductServiceRulesCard.vue"),
+  "./BProductServiceRulesCard.vue": () => compile("./BProductServiceRulesCard.vue", {
+    "@selldone/core-js/utils/date/service-timezones": serviceZones,
+  }),
   "./BProductServiceSlots.vue": () => compile("./BProductServiceSlots.vue"),
   "./BProductServiceConfirmCard.vue": () => compile("./BProductServiceConfirmCard.vue"),
   "./BProductServiceChecklist.vue": () => compile("./BProductServiceChecklist.vue", { "../../../../ui/sortable/USortableList.ts": { default: sortableStub } }),
@@ -109,6 +113,7 @@ const cards = {
   "./BProductServiceRentalTerms.vue": () => compile("./BProductServiceRentalTerms.vue", { "vue-i18n": i18n, "./rental-terms": rentalTerms }),
 };
 const component = compile("./BProductServiceManage.vue", {
+  "@selldone/core-js/utils/date/service-timezones": serviceZones,
   ...Object.fromEntries(Object.entries(cards).map(([name, load]) => [name, { default: load() }])),
   "@selldone/core-js/enums/product/ServiceTypes": types,
   "@selldone/core-js/enums/logistic/WeekDays.ts": weekdays,
@@ -149,6 +154,20 @@ function fixture(outputs = { type: "APPOINTMENT", days: { Monday: [24, 13] } }, 
   component.created.call(state);
   return state;
 }
+
+test("new services use their provider default and existing time zones remain intact", () => {
+  const fresh = fixture(null);
+  fresh.product.id = null;
+  fresh.defaultTimezone = "Asia/Calcutta";
+  fresh.selectType("APPOINTMENT");
+  assert.equal(fresh.outputs.timezone, "Asia/Kolkata");
+  assert.ok(fresh.timezones.includes("Europe/Kyiv"));
+  const saved = fixture({ type: "APPOINTMENT", timezone: "Asia/Calcutta", days: {} });
+  saved.defaultTimezone = "Europe/London";
+  assert.equal(saved.prepareSave(), true);
+  assert.ok(saved.timezones.includes("Asia/Calcutta"));
+  assert.equal(saved.outputs.timezone, "Asia/Calcutta");
+});
 
 test("model changes preserve independent drafts while weekly days and membership duration stay distinct", () => {
   const state = fixture();

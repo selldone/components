@@ -85,12 +85,16 @@
             <h4><v-icon size="18" aria-hidden="true">event_available</v-icon>{{ $t("global.service.appointment.title") }}</h4>
             <dl class="s-service-review__facts">
               <div v-if="appointmentTime">
-                <dt>{{ $t("global.service.cart.appointment_time") }}</dt>
-                <dd><bdi>{{ appointmentTime }}</bdi></dd>
+                <dt>{{ $t(customerAppointment ? "order_page.service.provider_time" : "global.service.cart.appointment_time") }}</dt>
+                <dd><bdi>{{ appointmentTime }}</bdi><bdi v-if="customerAppointment"> · {{ zone }}</bdi></dd>
+              </div>
+              <div v-if="customerAppointment">
+                <dt>{{ $t("order_page.service.your_timezone") }}</dt>
+                <dd><bdi>{{ customerAppointment }}</bdi> · <bdi dir="ltr">{{ customerTimezone }}</bdi></dd>
               </div>
               <div v-if="requestedAppointmentLabel && requestedAppointmentLabel !== appointmentStart">
                 <dt>{{ $t("global.service.availability.request_summary") }}</dt>
-                <dd><bdi>{{ requestedAppointmentLabel }}</bdi></dd>
+                <dd><bdi>{{ requestedAppointmentLabel }}</bdi><bdi v-if="customerAppointment"> · {{ requestedAppointmentTimezone }}</bdi></dd>
               </div>
               <div v-if="appointmentDuration">
                 <dt>{{ $t("global.commons.duration") }}</dt>
@@ -109,9 +113,13 @@
                 </div>
               </dl>
             </template>
-            <p v-if="appointmentTime || requestedAppointmentLabel" class="s-order-muted">
+            <p v-if="!customerAppointment && (appointmentTime || requestedAppointmentLabel)" class="s-order-muted">
               {{ $t("global.service.availability.request_timezone", { timezone: zone }) }}
             </p>
+            <button v-if="calendarVisit" type="button" class="s-service-review__calendar" @click="downloadCalendar">
+              <v-icon size="18" aria-hidden="true">event</v-icon>
+              {{ $t("order_page.service.add_to_calendar") }}
+            </button>
           </section>
 
           <!-- Stay or rental -->
@@ -182,7 +190,7 @@
 
 <script lang="ts">
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
-import { formatAppointmentRequest, getAppointmentDate, getServiceTimezone } from "../../product/service/service-appointment";
+import { appointmentCalendar, appointmentInstant, appointmentRange, formatAppointmentRequest, getAppointmentDate, getServiceTimezone } from "../../product/service/service-appointment";
 import { parseServerTime, rentalClock, zonedParts } from "../../product/service/service-rental";
 import SServiceRentalPanel from "./rental/SServiceRentalPanel.vue";
 
@@ -200,6 +208,19 @@ export default {
   },
   watch: {
     initialExpand(value) { this.expand = value; },
+  },
+  methods: {
+    downloadCalendar() {
+      const visit = this.calendarVisit;
+      if (!visit) return;
+      const content = appointmentCalendar(visit.start, visit.end, this.$t("global.service.appointment.title"),
+        this.customerTimezone || this.zone, this.locale, this.item.id);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([content], { type: "text/calendar;charset=utf-8" }));
+      link.download = "appointment.ics";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
   },
   computed: {
     outputs() { return this.product.outputs ?? {}; },
@@ -273,7 +294,17 @@ export default {
     },
     visit() {
       const reserved = parseServerTime(this.service_item?.reserved_at);
+      // Outside capacity management only the seller's reserved_at confirms a time.
+      if (!this.reservation && reserved && this.has_reserve) {
+        const duration = this.preferences.appointment?.slot_minutes ?? 60;
+        const end = [15, 20, 30, 45, 60].includes(duration)
+          ? new Date(reserved.getTime() + duration * 60000) : null;
+        return { start: reserved, end };
+      }
       const start = parseServerTime(this.reservation?.requested_start_at);
+      if (this.reservation?.status === "confirmed" && start) {
+        return { start, end: parseServerTime(this.reservation.requested_end_at) };
+      }
       // A moved appointment must not inherit the old slot's end time.
       const end = !reserved || reserved.getTime() === start?.getTime()
         ? parseServerTime(this.reservation?.requested_end_at) : null;
@@ -284,7 +315,27 @@ export default {
     },
     appointmentTime() {
       const { start, end } = this.visit;
-      return start && end && end > start ? this.dateTime.formatRange(start, end) : this.appointmentStart;
+      return start && end && end > start ? appointmentRange(start, end, this.zone, this.locale) : this.appointmentStart;
+    },
+    customerTimezone() {
+      const timezone = this.reservation?.customer_timezone ?? this.preferences.appointment?.customer_timezone;
+      return getServiceTimezone({ timezone });
+    },
+    customerAppointment() {
+      if (!this.customerTimezone || this.customerTimezone === this.zone) return null;
+      const request = this.preferences.appointment;
+      const start = this.visit.start ?? appointmentInstant(request, this.requestedAppointmentTimezone);
+      if (start == null) return null;
+      const end = this.visit.start ? this.visit.end : start + (request.slot_minutes ?? 60) * 60000;
+      return appointmentRange(start, end, this.customerTimezone, this.locale);
+    },
+    calendarVisit() {
+      if (!this.has_reserve || !["Reserved", "COD", "Payed"].includes(this.basket.status) ||
+        this.basket.reject || this.basket.reject_at || this.basket.cancel_at || this.basket.withdraw ||
+        this.basket.withdraw_at || ["Canceled", "Rejected", "CustomerNoShow"].includes(this.item.vendor_service_state)) return null;
+      const { start, end } = this.visit;
+      if (this.reservation && this.reservation.status !== "confirmed") return null;
+      return start && end > start ? { start, end } : null;
     },
     appointmentDuration() {
       const { start, end } = this.visit;
@@ -403,6 +454,12 @@ export default {
     font-weight: 500;
   }
   &__details { display: grid; gap: 16px; padding-block-start: 16px; }
+  &__calendar {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+    margin-block-start: 10px; padding-inline: 14px; border-radius: 12px;
+    font: inherit; font-weight: 600; color: var(--review-accent); background: var(--review-tint);
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  }
   h4 { margin: 0; font-size: 14px; font-weight: 600; gap: 7px; }
   h4 .v-icon { color: var(--order-muted); }
   p.s-order-muted { margin-block-start: 6px; }

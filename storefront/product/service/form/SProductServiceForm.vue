@@ -46,6 +46,25 @@
         </button>
       </div>
       <div v-if="!cartView || !appointmentRequestLabel || appointmentEditing" class="service-visit__picker">
+        <div v-if="customerTimezone" class="service-visit__zones">
+          <v-autocomplete
+            :model-value="customerTimezone"
+            :items="timezones"
+            :custom-filter="serviceTimezoneFilter"
+            :label="$t('order_page.service.your_timezone')"
+            :disabled="busy"
+            prepend-inner-icon="language"
+            density="comfortable"
+            variant="outlined"
+            rounded="lg"
+            hide-details
+            @update:model-value="changeCustomerTimezone"
+          />
+          <span class="service-zone">
+            <v-icon size="15" aria-hidden="true">storefront</v-icon>
+            {{ $t('order_page.service.provider_time') }} · <bdi dir="ltr">{{ appointmentTimezone }}</bdi>
+          </span>
+        </div>
         <div class="service-visit__month">
           <v-menu v-model="appointmentCalendar" :close-on-content-click="false">
             <template #activator="{ props }">
@@ -89,12 +108,13 @@
 
         <div class="service-visit__heading">
           <strong>{{ $t('global.service.availability.request_time') }}</strong>
-          <span class="service-zone"><v-icon size="15" aria-hidden="true">language</v-icon>
-            <bdi>{{ $t('global.service.availability.request_timezone', { timezone: appointmentTimezone }) }}</bdi>
+          <span class="service-zone" :class="{ 'service-zone--local': dualTime }">
+            <v-icon size="15" aria-hidden="true">language</v-icon>
+            <bdi>{{ $t('global.service.availability.request_timezone', { timezone: dualTime ? customerTimezone : appointmentTimezone }) }}</bdi>
           </span>
         </div>
         <p v-if="!appointmentHours.length" class="s-product-service-form__help" role="status">{{ $t('global.service.availability.request_no_times') }}</p>
-        <div v-for="group in appointmentGroups" :key="group.period" role="group" :aria-label="group.period" class="service-times">
+        <div v-for="group in appointmentGroups" :key="group.slots[0].hour" role="group" :aria-label="group.period" class="service-times">
           <small><v-icon size="16" aria-hidden="true">{{ group.icon }}</v-icon><span>{{ group.period }}</span></small>
           <div class="service-times__slots">
             <button v-for="slot in group.slots" :key="slot.hour" type="button" class="service-choice"
@@ -104,8 +124,15 @@
               @click="selectAppointmentHour(slot.hour)">
               <span>
                 <v-icon v-if="isAppointmentHourSelected(slot.hour)" size="14" aria-hidden="true">check</v-icon>
-                <bdi dir="ltr">{{ slot.time }}</bdi>
+                <bdi dir="ltr">{{ slot.customerTime || slot.time }}</bdi>
               </span>
+              <small v-if="slot.customerOffset" dir="ltr">{{ slot.customerOffset }}</small>
+              <small v-if="slot.customerDay" class="service-local-day">{{ slot.customerDay }}</small>
+              <small v-if="slot.customerTime" class="service-provider-clock">
+                <v-icon size="13" aria-hidden="true">storefront</v-icon>
+                <span class="d-sr-only">{{ $t('order_page.service.provider_time') }}</span>
+                <bdi dir="ltr">{{ slot.time }}</bdi>
+              </small>
               <small v-if="slot.remaining != null">{{ $t('global.service.capacity.left', { count: slot.remaining }) }}</small>
             </button>
           </div>
@@ -115,11 +142,18 @@
       <div v-if="appointmentRequestLabel" class="service-selection" role="status">
         <span>
           <small>{{ $t('global.service.availability.request_summary') }}</small>
+          <bdi v-if="customerRequestLabel">{{ customerRequestLabel }} · {{ customerTimezone }}</bdi>
+          <small v-if="customerRequestLabel">{{ $t("order_page.service.provider_time") }}</small>
           <bdi>{{ appointmentRequestLabel }}{{ appointmentEnd ? ' – ' + appointmentEnd : '' }} · {{ appointmentRequestTimezone }}</bdi>
           <strong v-if="appointmentPast" class="text-error">{{ $t('global.commons.not_available') }}</strong>
         </span>
         <button type="button" class="service-link" :disabled="busy" @click="clearAppointmentRequest">{{ $t('global.service.availability.request_clear') }}</button>
       </div>
+      <label v-if="canRequestReminder" class="service-visit__reminder">
+        <input type="checkbox" :checked="preferences.appointment.email_reminder === true" :disabled="busy"
+          @change="changeReminder($event.target.checked)" />
+        {{ $t("order_page.service.appointment_reminder") }}
+      </label>
     </section>
     <!-- Weekly requests allow more than one preferred hour. -->
     <section v-else-if="has_reserve" class="service-week">
@@ -342,12 +376,13 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 import { isEqual } from "lodash-es";
 
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
+import { canonicalServiceTimezone, SERVICE_TIMEZONES, serviceTimezoneFilter } from "@selldone/core-js/utils/date/service-timezones";
 import UTimeWeekPicker from "../../../../ui/time/week-picker/UTimeWeekPicker.vue";
 import UDateRangePicker from "../../../../ui/date/range-picker/UDateRangePicker.vue";
 import UServiceDateAvailability from "../../../../ui/date/service-availability/UServiceDateAvailability.vue";
 import { serviceDateKey } from "../../../../ui/date/service-availability/service-calendar";
 import {
-  formatAppointmentRequest, getAppointmentDate, getAppointmentHours, isAppointmentPast,
+  appointmentClock, appointmentInstant, appointmentOffsetFormatter, appointmentRange, formatAppointmentRequest, getAppointmentDate, getAppointmentHours, isAppointmentPast,
   getServiceClock, getServiceTimezone,
 } from "../service-appointment";
 import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin.ts";
@@ -389,6 +424,7 @@ export default {
       saveError: false,
       preferenceRequest: 0,
       appointmentDate: null,
+      selectedTimezone: null,
       appointmentCalendar: false,
       appointmentEditing: false,
       dayStart: null,
@@ -498,6 +534,17 @@ export default {
     appointmentTimezone() {
       return this.has_reserve ? getServiceTimezone(this.outputs) : null;
     },
+    timezones() { return SERVICE_TIMEZONES; },
+    customerTimezone() {
+      const shop = this.serviceShop;
+      if (!this.appointmentTimezone || this.outputs.type !== "APPOINTMENT" || !shop ||
+          (shop.service_customer_timezone ?? shop.marketplace?.service_customer_timezone) === false) return null;
+      const timezone = this.selectedTimezone || canonicalServiceTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+      return getServiceTimezone({ timezone }) || "UTC";
+    },
+    dualTime() {
+      return this.customerTimezone && this.customerTimezone !== canonicalServiceTimezone(this.appointmentTimezone);
+    },
     appointmentToday() {
       const timezone = this.appointmentTimezone || this.bookingTimezone;
       return timezone
@@ -543,19 +590,40 @@ export default {
       return formatter.formatRange(new Date(this.dayStart), new Date(dayOffset(this.dayStart, 5)));
     },
     appointmentGroups() {
+      if (!this.appointmentDate || !this.appointmentHours.length) return [];
       const locale = this.getCurrentLanguage().full_locale;
-      const periods = new Intl.DateTimeFormat(locale, { dayPeriod: "long", timeZone: "UTC" });
+      const timeZone = this.customerTimezone;
+      const instant = this.dualTime && appointmentClock(this.appointmentDate, this.appointmentTimezone);
+      const periods = new Intl.DateTimeFormat(locale, { dayPeriod: "long", timeZone: instant ? timeZone : "UTC" });
+      const localHour = instant && new Intl.DateTimeFormat("en", { timeZone, hour: "2-digit", hourCycle: "h23" });
+      const localTime = instant && new Intl.DateTimeFormat(locale, {
+        timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      });
+      const localDay = instant && new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric" });
+      // When the customer's clock changes, two distinct provider slots can read identically.
+      const offset = instant && appointmentOffsetFormatter(timeZone, locale);
+      const showOffset = instant && offset(instant(this.appointmentHours[0])) !== offset(instant(this.appointmentHours.at(-1)));
+      const providerDay = instant && new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "short", day: "numeric" })
+        .format(Date.parse(this.appointmentDate));
       const groups = [];
       for (const hour of this.appointmentHours) {
         const HH = Math.floor(hour) % 24;
         const time = this.bookingTimeLabel({ HH, mm: Math.round(hour * 60) % 60 });
-        const period = periods.format(Date.UTC(2000, 0, 1, HH, 30));
+        const start = instant && instant(hour);
+        const period = periods.format(start || Date.UTC(2000, 0, 1, HH, 30));
         if (groups.at(-1)?.period !== period) {
-          const icon = HH < 6 || HH >= 18 ? "dark_mode" : HH < 12 ? "light_mode" : "wb_twilight";
+          const h = start ? Number(localHour.format(start)) : HH;
+          const icon = h < 6 || h >= 18 ? "dark_mode" : h < 12 ? "light_mode" : "wb_twilight";
           groups.push({ period, icon, slots: [] });
         }
         const remaining = this.hourlyCapacity ? this.hourRemaining(hour) : null;
-        groups.at(-1).slots.push({ hour, time, remaining, full: remaining != null && remaining < this.requestedCount });
+        const day = start && localDay.format(start);
+        groups.at(-1).slots.push({
+          hour, time, remaining, full: remaining != null && remaining < this.requestedCount,
+          customerTime: start && localTime.format(start),
+          customerOffset: showOffset ? offset(start) : null,
+          customerDay: day !== providerDay ? day : null,
+        });
       }
       return groups;
     },
@@ -569,14 +637,33 @@ export default {
     appointmentRequestLabel() {
       return formatAppointmentRequest(this.preferences.appointment, this.getCurrentLanguage().full_locale);
     },
+    requestedInstant() {
+      return appointmentInstant(this.preferences.appointment, this.appointmentRequestTimezone);
+    },
+    canRequestReminder() {
+      return this.hourlyCapacity && !!this.customerTimezone && this.requestedInstant != null &&
+        (this.requestedInstant > this.appointmentNow + 3600000 || this.preferences.appointment.email_reminder === true);
+    },
+    customerRequestLabel() {
+      if (!this.customerTimezone || this.customerTimezone === canonicalServiceTimezone(this.appointmentRequestTimezone)) return null;
+      const request = this.preferences.appointment;
+      const start = this.requestedInstant;
+      if (start == null) return null;
+      const minutes = request.slot_minutes ?? this.outputs.slot_minutes ?? 60;
+      return appointmentRange(start, start + minutes * 60000, this.customerTimezone, this.getCurrentLanguage().full_locale);
+    },
     appointmentEnd() {
       const request = this.preferences.appointment;
       const duration = request?.slot_minutes ?? this.outputs.slot_minutes;
       if (!duration || !this.appointmentRequestLabel) return "";
-      const end = (request.hour % 24) * 60 + (request.minute ?? 0) + duration;
+      const start = this.requestedInstant;
+      if (start == null) return "";
+      const end = start + duration * 60000;
+      const nextDay = getServiceClock(this.appointmentRequestTimezone, end).date !== request.date;
       return new Intl.DateTimeFormat(this.getCurrentLanguage().full_locale, {
-        timeZone: "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-      }).format(end * 60000);
+        timeZone: this.appointmentRequestTimezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        ...(nextDay ? { month: "short", day: "numeric" } : {}),
+      }).format(end);
     },
     appointmentRequestTimezone() {
       return getServiceTimezone(this.preferences.appointment) || this.appointmentTimezone;
@@ -697,6 +784,7 @@ export default {
   },
 
   methods: {
+    serviceTimezoneFilter,
     async loadCapacity() {
       const request = ++this.capacityRequest;
       this.remaining = {};
@@ -1054,11 +1142,31 @@ export default {
       // Browsing another date in the cart keeps the existing request until a replacement hour is chosen.
       if (!this.cartView && !this.basket_item) this.clearAppointmentRequest();
     },
+    changeCustomerTimezone(value) {
+      const zone = canonicalServiceTimezone(value);
+      if (this.busy || !this.customerTimezone || !zone || !getServiceTimezone({ timezone: zone })) return;
+      this.selectedTimezone = zone;
+      const request = this.preferences.appointment;
+      if (!request || request.customer_timezone === zone) return;
+      this.preferences.appointment = { ...request, customer_timezone: zone };
+      return this.onChange();
+    },
+    changeReminder(checked) {
+      if (this.busy || !this.canRequestReminder) return;
+      this.preferences.appointment = {
+        ...this.preferences.appointment, customer_timezone: this.customerTimezone, email_reminder: checked,
+      };
+      return this.onChange();
+    },
     selectAppointmentHour(hour) {
       if (this.busy || !this.appointmentTimezone ||
           (this.hourlyCapacity && !(this.hourRemaining(hour) >= this.requestedCount)) ||
           !getAppointmentHours(this.outputs, this.appointmentDate, Date.now()).includes(hour)) return;
+      const keepReminder = this.canRequestReminder && this.isAppointmentHourSelected(hour) &&
+        this.preferences.appointment.email_reminder === true;
       this.preferences.appointment = { date: this.appointmentDate, hour: Math.floor(hour),
+        ...(this.customerTimezone ? { customer_timezone: this.customerTimezone } : {}),
+        ...(keepReminder ? { email_reminder: true } : {}),
         ...((this.outputs.slot_minutes ?? 60) < 60 ? { minute: Math.round(hour * 60) % 60 } : {}) };
       this.appointmentEditing = false;
       this.onChange();
@@ -1078,6 +1186,8 @@ export default {
       this.checkingStay = false;
       this.savedHourLimit = null;
       this.preferences = this.copyPreferences(this.basket_item?.preferences);
+      this.selectedTimezone = this.preferences.appointment?.customer_timezone
+        ? canonicalServiceTimezone(this.preferences.appointment.customer_timezone) : null;
       if (this.has_booking) {
         if (!Array.isArray(this.preferences.dates)) this.preferences.dates = [];
       }
@@ -1229,10 +1339,17 @@ export default {
     display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
   }
   .service-visit__heading strong { margin-inline-end: auto; }
+  .service-visit__zones { display: grid; gap: 8px; padding-block-start: 4px; }
+  .service-visit__zones .service-zone { flex-wrap: wrap; }
+  .service-visit__reminder {
+    display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-size: 14px;
+    input { flex: none; width: 18px; height: 18px; accent-color: var(--brand); }
+  }
   .service-duration, .service-zone, .service-calendar-trigger, .service-times > small {
     display: inline-flex; align-items: center; gap: 5px;
   }
   .service-duration, .service-zone { color: var(--sub); font-size: 12.5px; }
+  .service-zone--local { color: var(--brand); font-weight: 600; }
   .service-duration { border-radius: 20px; background: var(--tone); padding: 4px 11px; color: var(--brand); font-weight: 600; }
   .service-visit__month { gap: 5px; }
   .service-calendar-trigger { margin-inline-end: auto; font-size: 14px; font-weight: 600; text-align: start; }
@@ -1275,6 +1392,8 @@ export default {
     &__slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .service-choice span { display: flex; align-items: center; gap: 3px; }
     .service-choice small { line-height: 1.35; font-size: 11.5px; }
+    .service-choice .service-local-day { color: inherit; font-weight: 600; }
+    .service-provider-clock { padding-top: 3px; }
   }
   .service-selection {
     justify-content: space-between;

@@ -276,6 +276,18 @@ test("Metadata is saved shop-product navigation with its own save boundary", asy
   }
 });
 
+test("the selected vendor supplies the service default only for a new product it owns", () => {
+  const state = fixture({ type: "SERVICE", created: false, shop: { marketplace: { service_timezone: "Europe/London" } } });
+  state.selectedVendor = { id: 76, service_timezone: "Asia/Tokyo" };
+  assert.equal(state.serviceTimezone, "Europe/London");
+  state.$product.vendor_id = 76;
+  assert.equal(state.serviceTimezone, "Asia/Tokyo");
+  state.vendor = { id: 44, service_timezone: "Australia/Perth" };
+  assert.equal(state.serviceTimezone, "Australia/Perth");
+  state.$product.id = 31;
+  assert.equal(state.serviceTimezone, null);
+});
+
 test("Metadata deep links require a saved non-vendor modern product", () => {
   for (const options of [
     { modern: true, expected: 13 },

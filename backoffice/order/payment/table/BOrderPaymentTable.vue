@@ -776,7 +776,7 @@
                 <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Bill > Service Only ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
                 <template
                   v-else-if="
-                    !isRolePanel && !isSubscription /*Manual payment not supported for subscription!*/ &&
+                    !isRolePanel && !serviceBillLocked(order, bill) && !isSubscription /*Manual payment not supported for subscription!*/ &&
                     bill.status !== BillStatus.PAYED.code
                   "
                 >
@@ -1323,7 +1323,7 @@
   <!-- █████████████████████████ Dialog > Edit Bill █████████████████████████ -->
 
   <v-bottom-sheet
-    v-if="!isRolePanel"
+    v-if="!isRolePanel && !serviceBillLocked(order, selected_bill)"
     v-model="edit_bill_dialog"
     max-width="680"
     width="98vw"
@@ -1405,7 +1405,7 @@
   <!-- █████████████████████████ Dialog > Add Bill █████████████████████████ -->
 
   <v-bottom-sheet
-    v-if="!isRolePanel"
+    v-if="!isRolePanel && !serviceBillLocked(order)"
     v-model="add_bill_dialog"
     max-width="680"
     width="98vw"
@@ -1481,7 +1481,7 @@
   <!-- █████████████████████████ Dialog > Confirm Cash Payment (For bill only) █████████████████████████ -->
 
   <v-bottom-sheet
-    v-if="!isRolePanel"
+    v-if="!isRolePanel && !serviceBillLocked(order, selected_bill_to_pay)"
     v-model="dialog_pay_bill_by_cash"
     max-width="680"
     width="98vw"
@@ -1660,6 +1660,12 @@ import NotificationService from "@selldone/components-vue/plugins/notification/N
 import ClubMixin from "@selldone/components-vue/mixin/club/ClubMixin.ts";
 import ImageMixin from "@selldone/components-vue/mixin/image/ImageMixin.ts";
 
+/** Only the checkout flow can issue or collect the service balance bill. */
+function serviceBillLocked(order, bill?: { id: number }) {
+  const deposit = order?.service_deposit;
+  return !!(deposit && (!deposit.settled || Number(bill?.id) === deposit.bill_id));
+}
+
 export default {
   name: "BOrderPaymentTable",
   mixins: [DateMixin, ClubMixin, ImageMixin],
@@ -1829,7 +1835,7 @@ export default {
       return this.isService && this.order.items.some((it) => !it.service_item);
     },
     can_add_pending_transaction() {
-      return !this.isRolePanel && this.isService; // Always can edit bills (Not paid bills)
+      return !this.isRolePanel && this.isService && !serviceBillLocked(this.order);
     },
 
     isPayed() {
@@ -1947,8 +1953,8 @@ export default {
         });
       }
 
-      // 🟠 💴 Normal payment:
-      else {
+      // Include the checkout fee even after the balance bill is issued.
+      if (!this.bills?.length || this.order.service_deposit) {
         if (this.payment) out += this.payment.wage;
         if (this.advance_payment) out += this.advance_payment.wage;
       }
@@ -2336,13 +2342,14 @@ export default {
     },
 
     //――――――――――――――――――――――― Add Payment (Service) ―――――――――――――――――――――――
+    serviceBillLocked,
     showAddPayment(price = 0) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order)) return;
       this.add_bill_dialog = true;
       this.bill_price = price;
     },
     addBill() {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order)) return;
       this.busy_add_bill = true;
       axios
         .post(window.API.POST_ADD_BILL(this.shop.id, this.order.id), {
@@ -2369,7 +2376,7 @@ export default {
     },
 
     editBillPrice() {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order, this.selected_bill)) return;
       this.busy_edit_bill = true;
       axios
         .put(
@@ -2402,7 +2409,7 @@ export default {
         });
     },
     updateBillStatus(bill, status) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order, bill)) return;
       this.busy_update_bill_status = bill.id + status;
       axios
         .put(
@@ -2436,20 +2443,20 @@ export default {
         });
     },
     showEditBill(bill) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order, bill)) return;
       this.edit_bill_dialog = true;
       this.bill_price = bill.price;
       this.selected_bill = bill;
     },
 
     deleteBill(bill) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order, bill)) return;
       NotificationService.openDangerAlert(
         this.$t("process_center.delete_bill_dialog.title"),
         this.$t("process_center.delete_bill_dialog.message"),
         this.$t("process_center.delete_bill_dialog.action"),
         () => {
-          if (this.isRolePanel) return;
+          if (this.isRolePanel || serviceBillLocked(this.order, bill)) return;
           axios
             .delete(
               window.API.DELETE_BILL(this.shop.id, this.order.id, bill.id),
@@ -2472,13 +2479,13 @@ export default {
 
     //――――――――――――――――――――――― Bill > Confirm payment (Cash gateways) ―――――――――――――――――――――――
     showManuallyPayment(bill) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order, bill)) return;
       this.selected_bill_to_pay = bill;
       this.accept_action = false;
       this.dialog_pay_bill_by_cash = true;
     },
     confirmCashPaymentForBill(bill, gateway_code) {
-      if (this.isRolePanel) return;
+      if (this.isRolePanel || serviceBillLocked(this.order, bill)) return;
       this.busy_pay = true;
       axios
         .post(

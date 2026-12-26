@@ -269,6 +269,33 @@ test("dates read as text in both languages", () => {
 
 // ━━━━━━━━━ Service schedule ━━━━━━━━━
 const SCHEDULE = "service-schedule/BOrderDashboardServiceSchedule.vue";
+test("shop and vendor compare the same reserved instant in provider, operator and customer time", () => {
+  const appointment = line("APPOINTMENT", {
+    service_reservation: reservation("confirmed", "2026-12-28 00:15:00", "2026-12-28 00:30:00", { customer_timezone: "America/Toronto" }),
+    preferences: { appointment: { timezone: "Asia/Tokyo", customer_timezone: "Europe/London" } },
+  });
+  assert.equal(service.serviceZone(appointment), "Asia/Dubai");
+  const [operator, customer] = service.serviceLocalTimes(appointment, "en-US", "Asia/Kathmandu");
+  assert.match(operator.time, /Dec 28.*6:00.*6:15/);
+  assert.match(customer.time, /Dec 27.*7:15.*7:30/);
+  for (const vendor of [false, true]) {
+    const text = mount(SCHEDULE, { basket: order([appointment]), vendor }).text();
+    assert.match(text, /Provider time · Asia\/Dubai/);
+    assert.match(text, /4:15.*4:30/);
+    assert.ok(text.includes("Your time · " + Intl.DateTimeFormat().resolvedOptions().timeZone));
+    assert.match(text, /Customer time · America\/Toronto · Dec 27.*7:15.*7:30/);
+    const persian = mount(SCHEDULE, { basket: order([appointment, stay("confirmed")]), vendor }, { language: "fa" }).text();
+    assert.match(persian, /به وقت ارائه‌دهنده.*به وقت شما.*به وقت مشتری · America\/Toronto/);
+  }
+  appointment.service_reservation = null;
+  assert.equal(service.serviceZone(appointment), "Asia/Tokyo");
+  assert.deepEqual(service.serviceLocalTimes(appointment, "en-US"), []);
+  appointment.service_item.reserved_at = "2026-12-28 00:15:00";
+  assert.equal(service.serviceLocalTimes(appointment, "en-US")[1].zone, "Europe/London");
+  appointment.preferences.appointment.customer_timezone = "Unknown/Invalid";
+  assert.equal(service.serviceLocalTimes(appointment, "en-US").length, 1);
+});
+
 test("the shop approves its waiting reservations one by one, and a refusal stops the rest", async () => {
   const [first, second] = [stay("pending"), stay("pending")];
   const basket = order([first, second, stay("confirmed")]);
@@ -448,6 +475,106 @@ test("vendors have their own subtotal, bills reduce what is left, and a settled 
 const PROGRESS = "service-tasks/BOrderDashboardServiceTasks.vue";
 const task_line = (...progress) => line("CUSTOM", { service_item: { id: 5, price: 100, tasks: progress.map((value, index) => ({ title: "Task " + (index + 1), progress: value })) } });
 const rental_line = (rental, values = {}, outputs = {}) => line("RENTAL", { service_item: { id: 5, price: 120, start_at: "2026-12-21 09:00:00", end_at: "2026-12-24 09:00:00", rental }, price: 120, preferences: { dates: ["2026-12-21", "2026-12-24"], location: { title: "Downtown" } }, ...values }, { rental: { unit: "day", deposit: 50 }, ...outputs });
+
+test("a no-show needs a current refund preview, write access and a separate confirmation", async () => {
+  const basket = order([stay("confirmed")], {
+    delivery_state: OrderConfirm,
+    service_deposit: { amount: 20, remaining: 75, currency: "USD", paid: true, bill_id: 8, settled: false },
+  });
+  const details = mount(DETAILS, { basket });
+  assert.equal(details.button("Mark as no-show"), undefined);
+  basket.service_deposit.no_show_quote = { amount: 0, automatic: true };
+  await flush();
+  assert.equal(mount(DETAILS, { basket }, { writable: false }).button("Mark as no-show"), undefined);
+  assert.ok(mount(DETAILS, { basket }, { language: "fa" }).button("ثبت عدم حضور"));
+  await details.click("Mark as no-show");
+  assert.match(details.text(), /Total refund due ?\$0/);
+  assert.equal(details.events.length, 0);
+  await details.click("Confirm no-show");
+  assert.equal(details.events[0][0], "no-show");
+  assert.equal(details.events[0][1].refund, 0);
+  details.events[0][1].callback(true);
+  await flush();
+  await details.click("Mark as no-show");
+  basket.service_deposit.no_show_quote = { amount: 75, automatic: true };
+  basket.service_deposit.settled = true;
+  basket.delivery_state = PreparingOrder;
+  await flush();
+  assert.equal(details.button("Confirm no-show"), undefined);
+  await details.click("Mark as no-show");
+  assert.match(details.text(), /Total refund due ?\$75/);
+  basket.status = "Canceled";
+  basket.service_deposit.refund_reason = "no_show";
+  await flush();
+  assert.equal(details.button("Mark as no-show"), undefined);
+  assert.match(details.text(), /customer did not attend/);
+});
+
+test("a deposit freezes the price and the balance must be paid before work can begin", async () => {
+  const basket = order([stay("pending")], {
+    price: 95, bills_count: 0,
+    payment: { status: "Succeeded", currency: "USD", amount: 20, payment_at: "2026-12-20T10:00:00Z" },
+    service_deposit: { amount: 20, remaining: 75, currency: "USD", paid: true, bill_id: null, settled: false },
+  });
+  const card = mount(PROGRESS, { basket });
+  const details = mount(DETAILS, { basket });
+  const persian = mount(DETAILS, { basket }, { language: "fa" });
+  const current = () => read(card.host.querySelector('[aria-current="step"]'));
+  assert.match(details.text(), /Deposit paid ?\$20 ?Balance ?\$75/);
+  assert.match(persian.text(), /پیش‌پرداخت دریافت شد/);
+  assert.doesNotMatch(details.buttons().join(" "), /Create bill|Edit price|Set price/);
+  assert.match(current(), /Approve the reservation/);
+  await card.click("Review");
+  assert.equal(card.events.at(-1)[0], "see-schedule");
+  basket.items[0].service_reservation.status = "confirmed";
+  await flush();
+  assert.match(current(), /Confirm the order/);
+  await card.click("Go to Order items");
+  assert.equal(card.events.at(-1)[0], "see-items");
+  basket.delivery_state = OrderConfirm;
+  basket.service_deposit.bill_id = 102;
+  await flush();
+  assert.match(current(), /Balance payment ?\$75/);
+  assert.match(details.text(), /The balance bill is ready/);
+  await card.click("Copy customer link");
+  assert.equal(card.events.at(-1)[0], "copy-link");
+  assert.equal(card.button("Start service"), undefined);
+  basket.delivery_state = PreparingOrder;
+  await flush();
+  assert.equal(card.button("Finish service"), undefined);
+  basket.delivery_state = OrderConfirm;
+  basket.service_deposit.settled = true;
+  await flush();
+  assert.match(details.text(), /Balance paid/);
+  assert.ok(card.button("Start service"));
+});
+
+test("a rental stays readable before the balance is paid, including during a withdrawal request", async () => {
+  const basket = order([rental_line(null)], {
+    delivery_state: OrderConfirm,
+    service_deposit: { amount: 20, remaining: 100, currency: "USD", paid: true, bill_id: 45, settled: false },
+  });
+  const card = mount(PROGRESS, { basket });
+  await card.click("Open RENTAL service");
+  assert.equal(card.button("Mark as picked up"), undefined);
+  basket.withdraw = true;
+  basket.service_deposit.settled = true;
+  await flush();
+  assert.match(card.text(), /This reservation is on hold/);
+  assert.equal(card.button("Mark as picked up"), undefined);
+  basket.withdraw = false;
+  await flush();
+  assert.ok(card.button("Mark as picked up"));
+});
+
+test("a missing service deposit translation falls back to the English dashboard", () => {
+  const { t } = createI18n({
+    legacy: false, locale: "fr", fallbackLocale: "en", messages: { en: catalogs.en, fr: {} },
+    missingWarn: false, fallbackWarn: false,
+  }).global;
+  assert.equal(t("order_service.deposit.paid"), "Deposit paid");
+  assert.equal(t("order_service.progress.step.balance"), "Balance payment");
+});
 
 test("a requested visit suggests the catalog price but needs an agreed price before billing", async () => {
   const visit = line("APPOINTMENT", { price: 40, service_item: null,

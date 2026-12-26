@@ -142,6 +142,7 @@ export default {
       return isHourlyRental(this.outputs);
     },
     editable() {
+      if (this.basket.service_deposit && (!this.basket.service_deposit.settled || this.basket.withdraw)) return false;
       return !!this.item.service_item?.id && !this.basket.reject && !["Open", "Canceled"].includes(this.basket.status) && this.writeShopAccess("ORDERS");
     },
 

@@ -43,6 +43,7 @@ interface Order {
   wallet_transaction?: { type?: string; amount?: Money; currency?: string } | null;
   transactions_pending?: (Payment & { cod?: boolean; issued_at?: string })[];
   cod_deposit?: { amount: Money; remaining: Money; currency: string; paid: boolean } | null;
+  service_deposit?: { amount: Money; remaining: Money; currency: string; paid: boolean; bill_id: number | null; settled: boolean } | null;
   cod_advance_payment?: Payment | null;
   cod_balance_payment?: Payment | null;
 }
@@ -118,6 +119,7 @@ export function orderPaymentProgress(
   const stages: PaymentStage[] = [];
   const canceled = order.status === 'Canceled';
   const billHistory = order.bills ?? [];
+  const deposit = mode === 'service' ? order.service_deposit : null;
   const newestBill = mode === 'subscription'
     ? billHistory.reduce<Bill | null>((latest, bill) => !latest || Number(bill.id) > Number(latest.id) ? bill : latest, null)
     : null;
@@ -209,7 +211,22 @@ export function orderPaymentProgress(
         base.gateway?.code != null && base.gateway.code === bill.payment?.gateway?.code)) ||
       mode === 'subscription'
     ));
-    if (confirmed(base) && !baseIsBill) {
+    if (deposit) {
+      // The balance belongs to the order even before confirmation creates its bill.
+      const advance = amount(deposit.amount);
+      const balance = amount(deposit.remaining);
+      const bill = bills.find(row => deposit.bill_id != null && Number(row.id) === deposit.bill_id);
+      if (advance != null && balance != null && deposit.currency) {
+        if (total != null) total += advance + balance;
+        addPayment(base, 'order_service.deposit.advance', advance, deposit.currency,
+          deposit.paid ? 'recorded' : canceled ? 'canceled' : paymentPhase(base?.status));
+        addPayment(bill?.payment, 'order_service.deposit.balance', balance, deposit.currency,
+          deposit.settled ? 'recorded' : canceled ? 'canceled' : paymentPhase(bill?.payment?.status));
+      } else {
+        unavailable = true;
+        total = null;
+      }
+    } else if (confirmed(base) && !baseIsBill) {
       const value = amount(base?.amount);
       if (value != null) {
         addPayment(base, key('online'), value, base?.currency || currency, 'recorded');
@@ -217,6 +234,7 @@ export function orderPaymentProgress(
       }
     }
     for (const bill of bills) {
+      if (deposit?.bill_id != null && Number(bill.id) === deposit.bill_id) continue;
       const unit = bill.currency;
       const value = amount(bill.price);
       const transaction = bill.payment;
@@ -331,6 +349,6 @@ export function orderPaymentProgress(
     basis: showTrack ? basis : null,
     segments: showTrack && residual > 0 ? [...segments, { phase: 'difference' as const, amount: residual, stage: null }] : segments,
     difference,
-    scope: mode === 'subscription' ? key('latest_bill') : billed ? key('issued_charges') : key('order_total'),
+    scope: mode === 'subscription' ? key('latest_bill') : billed && !deposit ? key('issued_charges') : key('order_total'),
   };
 }

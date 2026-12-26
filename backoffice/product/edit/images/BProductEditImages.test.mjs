@@ -430,11 +430,12 @@ test("Edit Pictures waits for the actual parent PUT success before advancing and
   const component = context.exports.default;
   const workspace = {
     modern: false, modernGeneral: true, modernWorkspace: true, busy: false, disposed: false,
-    step: 5, hasStep__Inputs: true, active_editor: editor, stepEditors: { 5: editor },
+    step: 5, flowTabs: [{ value: 5 }, { value: 6 }], active_editor: editor, stepEditors: { 5: editor },
     shop: { id: 42 }, IS_VENDOR_PANEL: false, $product: editor.product,
     $t: key => key, $emit() {},
   };
   for (const [key, method] of Object.entries(component.methods)) workspace[key] = method.bind(workspace);
+  Object.defineProperty(workspace, "navigationTabs", { get: component.computed.navigationTabs.bind(workspace) });
   workspace.getRenderedOnGoogle = () => {};
   Object.defineProperty(editor, "busySave", { get: () => workspace.busy });
   editor.product.style.contain = true; editor.video_id = "https://youtu.be/9bZkp7q19f0";

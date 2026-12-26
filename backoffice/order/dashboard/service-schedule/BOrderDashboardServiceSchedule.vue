@@ -36,6 +36,9 @@
           </div>
         </template>
       </dl>
+      <div v-if="localTimes[ticket.item.id].length" class="service-local-times">
+        <bdi v-for="line in localTimes[ticket.item.id]" :key="line">{{ line }}</bdi>
+      </div>
       <b-order-service-decision
         v-if="waiting.length"
         class="service-ticket__decision"
@@ -90,7 +93,7 @@
             <div class="service-schedule__state">
               <span class="service-status"><span class="service-dot" :class="tone(entry)" aria-hidden="true"></span>{{ stateLabel(entry) }}</span>
               <v-btn
-                v-if="entry.state === 'ask' && editable"
+                v-if="entry.state === 'ask' && editable && !basket.service_deposit"
                 variant="text"
                 color="primary"
                 class="service-link"
@@ -107,6 +110,9 @@
                 :aria-label="$t('order_service.schedule.approve_named', { service: entry.item.product?.title })"
                 @click="approve([entry])"
               >{{ $t("order_service.schedule.approve") }}</v-btn>
+            </div>
+            <div v-if="localTimes[entry.item.id].length" class="service-local-times">
+              <bdi v-for="line in localTimes[entry.item.id]" :key="line">{{ line }}</bdi>
             </div>
           </li>
         </ul>
@@ -131,7 +137,7 @@ import { Basket } from "@selldone/core-js";
 import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
 import BOrderServiceCard from "../service/BOrderServiceCard.vue";
 import BOrderServiceDecision from "./BOrderServiceDecision.vue";
-import { dateBar, dateColumns, factLine, localMoment, serviceFormat, serviceLength, serviceLengthKeys, serviceSchedule } from "../service/service-order";
+import { dateBar, dateColumns, factLine, localMoment, serviceFormat, serviceLength, serviceLengthKeys, serviceLocalTimes, serviceSchedule } from "../service/service-order";
 
 const TONES = { pending: "warn", ask: "warn", confirmed: "ok" };
 
@@ -163,6 +169,7 @@ export default {
       return this.entries.length === 1 && this.entries[0].from && this.entries[0].state !== "ask" ? this.entries[0] : null;
     },
     editable() {
+      if (this.basket.service_deposit && (!this.basket.service_deposit.paid || this.basket.withdraw)) return false;
       return !this.vendor && !this.delivered && !this.basket.reject && this.writeShopAccess("ORDERS") &&
         [Basket.Status.Reserved.code, Basket.Status.COD.code, Basket.Status.Payed.code].includes(this.basket.status);
     },
@@ -184,6 +191,14 @@ export default {
     // ━━━━━━━━━ Time zones: products of one order can each have their own ━━━━━━━━━
     zones() {
       return [...new Set(this.entries.map((entry) => entry.zone))];
+    },
+    localTimes() {
+      const locale = this.getCurrentLanguage().full_locale;
+      return Object.fromEntries(this.entries.map(({ item }) => [
+        item.id,
+        serviceLocalTimes(item, locale).map(({ label, zone, time }) =>
+          factLine([this.$t("order_service.schedule." + label), zone, time])),
+      ]));
     },
     subtitle() {
       const states = (state) => this.entries.every((entry) => entry.state === state);
@@ -235,7 +250,7 @@ export default {
       return factLine([[reservation?.room_title, quantity > 1 ? `× ${this.$n(quantity)}` : ""].filter(Boolean).join(" "), vendor]);
     },
     when(entry) {
-      const zone = this.zones.length > 1 ? ` · ${entry.zone.split("/").pop().replaceAll("_", " ")}` : "";
+      const zone = this.zones.length > 1 ? ` · ${entry.zone}` : "";
       const { from, to } = entry;
       const range = (a, b) => this.$t("order_service.schedule.range", { from: a, to: b });
       if (!from) return [this.$t("order_service.schedule.not_asked"), ""];
@@ -310,6 +325,19 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.service-local-times {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 4px 20px;
+  padding-block: 6px;
+  color: var(--sd-modern-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.service-ticket > .service-local-times { padding: 10px 16px; }
+
 // ━━━━━━━━━━━━━━━━ Date line ━━━━━━━━━━━━━━━━
 .service-schedule {
   &__head,
@@ -373,6 +401,7 @@ export default {
   &__when {
     display: grid;
     min-width: 0;
+    overflow-wrap: anywhere;
     > :first-child { font-size: 13px; font-weight: 500; line-height: 19px; }
   }
   &__lane {

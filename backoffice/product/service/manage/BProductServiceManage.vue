@@ -134,7 +134,7 @@
           <div class="b-service-config__settings">
             <section v-if="has_reserve || has_booking" class="sd-modern-widget b-service-config__widget">
               <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">{{ has_reserve ? 'schedule' : 'date_range' }}</v-icon><div><h3>{{ tr(has_reserve ? 'weekly_title' : 'dates_title') }}</h3><p>{{ tr(has_reserve ? 'weekly_help' : 'dates_help') }}</p></div></header>
-              <v-autocomplete ref="timezoneSelect" v-model="outputs.timezone" :items="timezones" :disabled="readOnly" :label="tr('timezone')" :hint="tr(has_booking ? 'dates_timezone_help' : 'timezone_help')" persistent-hint clearable variant="underlined" class="sd-modern-underlined-field b-service-config__timezone" />
+              <v-autocomplete ref="timezoneSelect" v-model="outputs.timezone" :items="timezones" :custom-filter="serviceTimezoneFilter" :disabled="readOnly" :label="tr('timezone')" :hint="tr(has_booking ? 'dates_timezone_help' : 'timezone_help')" persistent-hint clearable variant="underlined" class="sd-modern-underlined-field b-service-config__timezone" />
               <template v-if="has_reserve">
                 <b-product-service-slots v-if="outputs.timezone" :outputs="outputs" :disabled="readOnly" :locked="upcoming > 0" @change="setSlotRule" />
                 <u-time-week-picker v-model="outputs.days" modern editable :class="{ 'disabled-no-filter': readOnly }" />
@@ -260,7 +260,7 @@
         weekdays.
       </v-list-subheader>
 
-      <v-autocomplete v-model="outputs.timezone" :disabled="readOnly" :items="timezones" :label="tr('timezone')" clearable />
+      <v-autocomplete v-model="outputs.timezone" :disabled="readOnly" :items="timezones" :custom-filter="serviceTimezoneFilter" :label="tr('timezone')" clearable />
       <b-product-service-slots v-if="outputs.timezone" :outputs="outputs" :disabled="readOnly" :locked="upcoming > 0" @change="setSlotRule" />
       <u-time-week-picker
         v-model="outputs.days"
@@ -408,6 +408,7 @@ import UTasksEditor from "../../../../ui/task/editor/UTasksEditor.vue";
 import UNumberInput from "../../../../ui/number/input/UNumberInput.vue";
 import UTimeWeekPicker from "../../../../ui/time/week-picker/UTimeWeekPicker.vue";
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
+import { SERVICE_TIMEZONES, serviceTimezoneFilter, canonicalServiceTimezone } from "@selldone/core-js/utils/date/service-timezones";
 import UTimePicker from "../../../../ui/time/picker/UTimePicker.vue";
 import USmartSelect from "../../../../ui/smart/select/USmartSelect.vue";
 import { WeekDays } from "@selldone/core-js/enums/logistic/WeekDays.ts";
@@ -451,6 +452,7 @@ export default {
   setup() { return { modelInputId: `service-model-${useId()}` }; },
   props: {
     modern: { type: Boolean, default: false },
+    defaultTimezone: String,
     workspace: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
     metadataAvailable: { type: Boolean, default: false },
@@ -502,8 +504,8 @@ export default {
     readOnly() { return this.disabled || !!this.product.parent_id; },
     hasUnsavedChanges() { return this.savedSnapshot !== JSON.stringify(this.product.outputs); },
     timezones() {
-      const supported = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['Asia/Dubai', 'Asia/Tehran', 'Europe/London', 'America/New_York'];
-      return [...new Set(['UTC', this.outputs?.timezone, ...supported].filter(Boolean))];
+      const current = this.outputs?.timezone;
+      return current && !SERVICE_TIMEZONES.includes(current) ? [current, ...SERVICE_TIMEZONES] : SERVICE_TIMEZONES;
     },
     duration: {
       get() {
@@ -556,6 +558,7 @@ export default {
     this.initialize();
   },
   methods: {
+    serviceTimezoneFilter,
     tr(key, values = {}) { return this.$t('service_design.refined.' + key, values); },
     config(key, values = {}) { return this.$t('service_design.refined.config.' + key, values); },
     modelTitle(item) { return this.modelText(item, 'title'); },
@@ -673,7 +676,9 @@ export default {
           else delete next.timezone;
         }
         next.disabled = Array.isArray(next.disabled) ? next.disabled : [];
-        if (!this.type) next.timezone = next.timezone || 'UTC';
+        if (!this.type && !Object.hasOwn(next, 'timezone')) {
+          next.timezone = (!this.product.id && canonicalServiceTimezone(this.defaultTimezone)) || 'UTC';
+        }
       } else delete next.disabled;
       this.product.outputs = next;
       this.outputs = next;
@@ -742,13 +747,7 @@ export default {
       if (!this.modernView || this.product.parent_id) return true;
       let error = '';
       if (!this.type) error = 'choose_model';
-      else if (this.outputs.timezone) {
-        try {
-          if (typeof this.outputs.timezone !== 'string' || /^[+-]/.test(this.outputs.timezone)) throw new RangeError();
-          new Intl.DateTimeFormat('en', { timeZone: this.outputs.timezone }).format();
-        }
-        catch { error = 'invalid_timezone'; }
-      }
+      else if (this.outputs.timezone && !canonicalServiceTimezone(this.outputs.timezone)) error = 'invalid_timezone';
       if (!error && this.has_reserve && this.outputs.capacity && Object.hasOwn(this.outputs.capacity, 'hourly') && !this.outputs.timezone)
         error = 'invalid_timezone';
       if (this.has_reserve && !this.outputs.timezone && !error) {

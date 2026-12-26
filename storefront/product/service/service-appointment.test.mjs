@@ -26,6 +26,8 @@ function evaluate(source, dependencies = {}, globals = {}) {
   return exports;
 }
 const helpers = evaluate(readFileSync(new URL("./service-appointment.ts", import.meta.url), "utf8"));
+const zones = evaluate(readFileSync(new URL("../../../../core-js/utils/date/service-timezones.ts", import.meta.url), "utf8"));
+const deviceTimezone = zones.canonicalServiceTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone) || "UTC";
 const { getServiceTimezone, getServiceClock, getAppointmentDate, getAppointmentHours, isAppointmentPast, formatAppointmentRequest } = helpers;
 const rental = evaluate(readFileSync(new URL("./service-rental.ts", import.meta.url), "utf8"), {
   "@selldone/core-js/helper/price/PriceHelper": { PriceHelper: { getBuyRateValue: () => null } },
@@ -50,7 +52,7 @@ const pass = Vue.defineComponent({
 const select = Vue.defineComponent({
   inheritAttrs: false,
   setup(_, { attrs, slots }) {
-    return () => Vue.h("div", { class: attrs.class, "data-hint": attrs.hint }, [slots.default?.()]);
+    return () => Vue.h("div", { class: attrs.class, "data-hint": attrs.hint, "data-label": attrs.label }, [slots.default?.()]);
   },
 });
 const button = Vue.defineComponent({
@@ -94,6 +96,7 @@ function componentFor({ requests = [], notices = [], timers } = {}) {
     "./SProductServiceRentalOptions.vue": { default: rentalOptions },
     "@selldone/components-vue/mixin/currency/CurrencyMixin.ts": { default: currencyMixin },
     "@selldone/core-js/enums/product/ServiceTypes": { ServiceTypes },
+    "@selldone/core-js/utils/date/service-timezones": zones,
     "@selldone/components-vue/plugins/notification/NotificationService.ts": { default: {
       showSuccessAlert: (...args) => notices.push(args), showErrorAlert: (...args) => notices.push(args),
       showLaravelError: (...args) => notices.push(args),
@@ -283,7 +286,7 @@ test("canceling a pending range check prevents a late apply and browsing appoint
   assert.equal(appointment.requests.length, 0);
   assert.equal(appointment.state.capacityLimit, 1);
   appointment.state.selectAppointmentHour(8);
-  assert.deepEqual(plain(appointment.requests[0].payload.preferences.appointment), { date: '2026-11-03', hour: 8 });
+  assert.deepEqual(plain(appointment.requests[0].payload.preferences.appointment), { date: '2026-11-03', hour: 8, customer_timezone: deviceTimezone });
   assert.equal(appointment.state.capacityLimit, 2);
 });
 
@@ -295,12 +298,107 @@ test("a visit uses the selected minute, capacity and booking window", () => {
   state.selectAppointmentHour(13.25);
   assert.equal(state.preferences.appointment, undefined);
   state.selectAppointmentHour(12.75);
-  assert.deepEqual(plain(state.preferences.appointment), { date: '2026-11-02', hour: 12, minute: 45 });
+  assert.deepEqual(plain(state.preferences.appointment), { date: '2026-11-02', hour: 12, minute: 45, customer_timezone: deviceTimezone });
   assert.match(state.appointmentRequestLabel, /12:45/);
   assert.equal(state.appointmentPast, false);
   assert.equal(state.capacityLimit, 1);
   assert.deepEqual(plain(helpers.appointmentSlots([9, 10, 14], 45)), [9, 9.75, 14]);
   assert.deepEqual(plain(helpers.appointmentSlots([24], 20)), [24, 24 + 1 / 3, 24 + 2 / 3]);
+});
+
+test("customer clocks cross days without changing provider keys, availability or the chosen instant", () => {
+  const { state, requests } = fixture({ outputs: { slot_minutes: 15,
+    capacity: { hourly: 2, overrides: { "2026-11-03:24:15": 1, "2026-11-03:24:30": 0 } } } });
+  assert.equal(state.customerTimezone, deviceTimezone);
+  assert.equal(state.serviceTimezoneFilter("Asia/Kolkata", "Asia/Calcutta"), true);
+  assert.equal(state.serviceTimezoneFilter("America/New_York", "new york"), true);
+  state.changeCustomerTimezone("America/New_York");
+  state.selectAppointmentDate("2026-11-03");
+  const slots = state.appointmentGroups.flatMap(group => group.slots);
+  assert.equal(slots[1].time, "00:15");
+  assert.equal(slots[1].customerTime, "15:15");
+  assert.equal(slots[1].customerDay, "Nov 2");
+  assert.equal(slots[2].full, true);
+  state.selectAppointmentHour(24.25);
+  const selected = { date: "2026-11-03", hour: 24, minute: 15 };
+  assert.deepEqual(plain(state.getPreferences().appointment), { ...selected, customer_timezone: "America/New_York" });
+  assert.match(state.customerRequestLabel, /Nov 2.*15:15.*15:30/);
+  assert.match(state.appointmentRequestLabel, /Nov 3.*00:15/);
+  assert.equal(state.capacityLimit, 1);
+  state.changeCustomerTimezone("Asia/Calcutta");
+  state.changeCustomerTimezone("Unknown/Place");
+  assert.deepEqual(plain(state.getPreferences().appointment), { ...selected, customer_timezone: "Asia/Kolkata" });
+  assert.equal(state.appointmentTimezone, "Asia/Dubai");
+  assert.match(state.customerRequestLabel, /Nov 3.*01:45.*02:00/);
+  assert.equal(state.capacityLimit, 1);
+  assert.equal(requests.length, 0);
+});
+
+test("shop opt-out and legacy weekly requests leave appointment zone preferences untouched", () => {
+  const { state } = fixture();
+  state.getShop = () => ({ service_customer_timezone: false });
+  state.changeCustomerTimezone("Europe/Berlin");
+  assert.equal(state.customerTimezone, null);
+  state.selectAppointmentHour(13);
+  assert.deepEqual(plain(state.preferences.appointment), { date: "2026-11-02", hour: 13 });
+  assert.equal(fixture({ outputs: { type: "DEMAND" } }).state.customerTimezone, null);
+  assert.equal(fixture({ outputs: { timezone: null } }).state.customerTimezone, null);
+});
+
+test("changing a saved time zone only updates the current cart line's display preference", async () => {
+  const appointment = { date: "2026-11-03", hour: 8, timezone: "Asia/Dubai", customer_timezone: "Europe/London" };
+  const { state, requests } = fixture({ cartView: true, preferences: { appointment, note: true } });
+  assert.equal(state.customerTimezone, "Europe/London");
+  const saved = state.changeCustomerTimezone("Pacific/Honolulu");
+  const preferences = { appointment: { ...appointment, customer_timezone: "Pacific/Honolulu" }, note: true };
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].payload.basket_item_id, 3);
+  assert.deepEqual(plain(requests[0].payload.preferences), preferences);
+  requests[0].resolve({ data: { item: { id: 3, preferences } } });
+  await saved;
+  assert.deepEqual(plain(state.basket_item.preferences), preferences);
+  assert.match(state.customerRequestLabel, /Nov 2.*18:00/);
+});
+
+test("clock changes skip provider gaps and overlaps and disambiguate customer clock rollback", () => {
+  for (const date of ["2027-03-28", "2027-10-31"]) {
+    assert.equal(helpers.appointmentInstant({ date, hour: 2, minute: 30 }, "Europe/Berlin"), null);
+  }
+  const range = helpers.appointmentRange(Date.parse("2027-11-07T05:30:00Z"),
+    Date.parse("2027-11-07T06:30:00Z"), "America/New_York", "en-US");
+  assert.match(range, /01:30 GMT-4.*01:30 GMT-5/);
+  const { state } = fixture({ outputs: { timezone: "UTC", days: { Sunday: [5, 6] } } });
+  state.changeCustomerTimezone("America/New_York");
+  state.selectAppointmentDate("2027-11-07");
+  const slots = state.appointmentGroups.flatMap(group => group.slots);
+  assert.deepEqual(plain(slots.map(slot => [slot.customerTime, slot.customerOffset])), [["01:00", "GMT-4"], ["01:00", "GMT-5"]]);
+});
+
+test("email reminders require explicit opt-in, a customer zone and an eligible future slot", async () => {
+  const outputs = { capacity: { hourly: 2 } };
+  const { state } = fixture({ outputs });
+  assert.equal(state.canRequestReminder, false);
+  state.selectAppointmentHour(13);
+  assert.equal(state.canRequestReminder, false, "less than one hour away");
+  state.selectAppointmentHour(14);
+  assert.equal(state.canRequestReminder, true);
+  assert.equal(state.preferences.appointment.email_reminder, undefined);
+  state.changeReminder(true);
+  state.changeCustomerTimezone("Asia/Kolkata");
+  state.selectAppointmentHour(14);
+  assert.equal(state.preferences.appointment.email_reminder, true);
+  const { state: cart, requests } = fixture({ outputs, cartView: true, preferences: state.preferences });
+  const save = cart.changeReminder(false);
+  assert.equal(requests[0].payload.preferences.appointment.email_reminder, false);
+  requests[0].resolve({ data: { item: { id: 3, preferences: requests[0].payload.preferences } } });
+  await save;
+  assert.equal(cart.preferences.appointment.email_reminder, false);
+  state.selectAppointmentDate("2026-11-03");
+  state.selectAppointmentHour(8);
+  assert.equal(state.preferences.appointment.email_reminder, undefined);
+  state.getShop = () => ({ service_customer_timezone: false });
+  assert.equal(state.canRequestReminder, false);
+  assert.equal(fixture({ preferences: state.preferences }).state.canRequestReminder, false);
 });
 
 test("the day strip opens on a working day without choosing a time, and paging never shows stale slots", () => {
@@ -311,6 +409,7 @@ test("the day strip opens on a working day without choosing a time, and paging n
   assert.equal(state.appointmentDate, "2026-11-04");
   assert.equal(state.preferences.appointment, undefined);
   assert.deepEqual(plain(state.appointmentDays.filter(day => day.enabled).map(day => day.date)), ["2026-11-04", "2026-11-07"]);
+  state.changeCustomerTimezone("Asia/Dubai");
   const group = state.appointmentGroups[0];
   assert.equal(group.slots[1].full, true);
   assert.equal(group.slots[2].time, "13:30");
@@ -414,12 +513,12 @@ test("a new dated request preserves legacy weekdays and stays local before addin
   assert.equal(state.preferences.appointment, undefined);
   state.busy = false;
   state.selectAppointmentHour(13);
-  assert.deepEqual(plain(state.preferences.appointment), { date: "2026-11-02", hour: 13 });
+  assert.deepEqual(plain(state.preferences.appointment), { date: "2026-11-02", hour: 13, customer_timezone: deviceTimezone });
   assert.deepEqual(plain(state.preferences.days), { Monday: [13, 14] });
   state.selectAppointmentDate(new Clock("2026-11-03T12:00:00"));
   assert.equal(state.preferences.appointment, null);
   state.selectAppointmentHour(24);
-  assert.deepEqual(plain(state.getPreferences().appointment), { date: "2026-11-03", hour: 24 });
+  assert.deepEqual(plain(state.getPreferences().appointment), { date: "2026-11-03", hour: 24, customer_timezone: deviceTimezone });
   state.clearAppointmentRequest();
   assert.equal(state.preferences.appointment, null);
   assert.equal(requests.length, 0);
@@ -575,7 +674,7 @@ test("timezone changes refresh the mounted preview date and clock without losing
     $t: (key) => key,
     getCurrentLanguage: () => ({ full_locale: "en-US", dir: "ltr", calendar: { first_day_of_week: 1, calendar: "gregory" } }),
   });
-  for (const name of ["v-menu", "v-select", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
+  for (const name of ["v-menu", "v-select", "v-autocomplete", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
   app.component("v-btn", button);
   const warnings = [];
   const errors = [];
@@ -673,18 +772,24 @@ test("the order page escapes service messages and labels their item in both lang
 });
 
 test("actual customer template renders compact dated choices, Persian labels and the legacy grid", async () => {
-  async function render(outputs, locale = "en-US", modern = true, cart = null) {
+  const messages = Object.fromEntries(["en", "fa"].map(language => [language, {
+    global: globalMessages[language],
+    order_page: evaluate(readFileSync(new URL(`../../../../translate/shop/${language}.ts`, import.meta.url), "utf8")).default.order_page,
+  }]));
+  async function render(outputs, locale = "en-US", modern = true, cart = null, shop = null) {
     const component = componentFor();
     const app = Vue.createSSRApp(component, { product: { id: 7, outputs }, basket: cart, modern, cartView: !!cart });
     // These are genuine Core/app-global boundaries; no optional helper is supplied.
     app.config.globalProperties.getCurrentLanguage = () => ({ full_locale: locale, dir: locale === "fa-IR" ? "rtl" : "ltr", calendar: { first_day_of_week: 1, calendar: locale === "fa-IR" ? "persian" : "gregory" } });
-    const language = locale === "fa-IR" ? "fa" : "en";
+    if (shop) app.config.globalProperties.getShop = () => shop;
+    const language = locale.split("-")[0];
     // Script-setup children read the catalogs through vue-i18n; the form reads `$t`.
     const { createI18n } = require("vue-i18n");
-    app.use(createI18n({legacy: false, locale: language, missingWarn: false, fallbackWarn: false, messages: { [language]: { global: globalMessages[language] } }}));
-    if (!cart) app.config.globalProperties.$t = (key, values) => storefrontTranslation(language, key, values);
+    app.use(createI18n({legacy: false, locale: language, fallbackLocale: "en", missingWarn: false, fallbackWarn: false, messages }));
+    if (!cart && !shop) app.config.globalProperties.$t = (key, values) => storefrontTranslation(language, key, values);
     for (const name of ["v-menu", "v-card", "v-tooltip", "v-icon", "v-list-item", "u-loading-progress", "u-price", "flag"]) app.component(name, pass);
     app.component("v-select", select);
+    app.component("v-autocomplete", select);
     app.component("v-btn", button);
     const warnings = [];
     app.config.warnHandler = (warning) => warnings.push(warning);
@@ -693,6 +798,20 @@ test("actual customer template renders compact dated choices, Persian labels and
     return html;
   }
   const outputs = { type: "APPOINTMENT", timezone: "Asia/Dubai", days: { Monday: [13, 14] } };
+  for (const locale of ["en-US", "fa-IR", "de-DE"]) {
+    const rendered = await render(outputs, locale, true, null, {});
+    const labels = messages[locale === "fa-IR" ? "fa" : "en"].order_page.service;
+    assert.ok(rendered.includes(`data-label="${labels.your_timezone}"`));
+    assert.ok(rendered.includes(labels.provider_time));
+    const saved = { id: 1, items: [{ id: 2, product_id: 7, preferences: { appointment: {
+      date: "2026-11-03", hour: 14, timezone: "Asia/Dubai", customer_timezone: "Asia/Kolkata", email_reminder: true,
+    } } }] };
+    const reminder = await render({ ...outputs, capacity: { hourly: 1 } }, locale, true, saved, {});
+    assert.ok(reminder.includes(labels.appointment_reminder));
+    assert.match(reminder, /type="checkbox" checked/);
+    assert.doesNotMatch(rendered, /order_page\./);
+  }
+  assert.doesNotMatch(await render(outputs, "en-US", true, null, { service_customer_timezone: false }), /Your time zone/);
   const html = await render(outputs);
   assert.match(html, /13:00/);
   const quarter = await render({ ...outputs, slot_minutes: 15 });
@@ -708,6 +827,9 @@ test("actual customer template renders compact dated choices, Persian labels and
   const line = (hour) => ({ id: 1, items: [{ id: 2, product_id: 7, count: 1, preferences: { appointment: { date: "2026-11-02", hour, timezone: "Asia/Dubai" } } }] });
   assert.match(await render(outputs, "en-US", true, line(9)), /Nov 2, 2026, 09:00 · Asia\/Dubai.*Not Available/s, "A passed time is marked in the cart");
   assert.doesNotMatch(await render(outputs, "en-US", true, line(13)), /Not Available/);
+  const inCart = line(13);
+  inCart.items[0].preferences.appointment.customer_timezone = "America/New_York";
+  assert.match(await render(outputs, "en-US", true, inCart, {}), /04:00.*America\/New_York.*Provider time.*13:00.*Asia\/Dubai/s);
   const persian = await render(outputs, "fa-IR");
   assert.match(persian, /۱۴۰۵/);
   assert.match(persian, /تأیید نوبت با فروشنده است/);

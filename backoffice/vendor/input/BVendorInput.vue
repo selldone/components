@@ -119,7 +119,7 @@ import threads from "@selldone/core-js/utils/thread/threads";
 export default {
   name: "BVendorInput",
   components: {},
-  emits: ["update:modelValue", "change", "click:clear"],
+  emits: ["update:modelValue", "change", "click:clear", "selected"],
   props: {
     shop: {
       require: true,
@@ -182,6 +182,9 @@ export default {
   },
 
   watch: {
+    selected_vendor(vendor) {
+      if (vendor) this.$emit("selected", vendor);
+    },
     search: threads.debounceSearch(function (val) {
       if (
         !this.menu || // Search only if menu is open!

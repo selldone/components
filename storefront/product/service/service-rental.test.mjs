@@ -251,13 +251,13 @@ test("modern rental fields wait for dates, preserve the draft while saving and o
   app.unmount();
 });
 
-const appointment = evaluate(read("./service-appointment.ts"));
+const appointment = evaluate(read("./service-appointment.ts"), {}, { crypto, TextEncoder });
 const panel = compileSetup("../../order/billing/rental/SServiceRentalPanel.vue", {
   "../../../product/service/service-rental": rental,
   "../../../product/service/service-appointment": appointment,
 });
 
-function orderComponent(filename, imports) {
+function orderComponent(filename, imports, globals) {
   const { descriptor, errors } = parse(read(filename), { filename });
   assert.deepEqual(errors, []);
   const id = "data-v-" + filename.split("/").at(-1).split(".")[0].toLowerCase();
@@ -268,13 +268,19 @@ function orderComponent(filename, imports) {
   }
   const template = compileTemplate({ source: descriptor.template.content, filename, id });
   assert.deepEqual(template.errors, []);
-  return { ...evaluate(descriptor.script.content, imports).default, __scopeId: id,
+  return { ...evaluate(descriptor.script.content, imports, globals).default, __scopeId: id,
     render: evaluate(template.code, { vue: Vue }).render };
 }
+const downloads = [];
 const customerItem = orderComponent("../../order/billing/ServiceBillingItem.vue", {
   "../../product/service/service-rental": rental, "../../product/service/service-appointment": appointment,
   "@selldone/core-js/enums/product/ServiceTypes": evaluate(read("../../../../core-js/enums/product/ServiceTypes.ts")),
   "./rental/SServiceRentalPanel.vue": { default: panel },
+}, {
+  Blob, setTimeout: fn => fn(),
+  URL: { createObjectURL: file => { downloads.push({ file }); return "blob:local"; },
+    revokeObjectURL: url => { downloads.at(-1).revoked = url; } },
+  document: { createElement: () => ({ click() { downloads.at(-1).name = this.download; } }) },
 });
 const customerCard = orderComponent("./SShopServiceTasks.vue", {
   "../../../storefront/order/billing/ServiceBillingItem.vue": { default: customerItem },
@@ -387,6 +393,95 @@ test("stored dates, capacity and appointment times use the correct service zone 
   const requested = orderView([serviceLine("APPOINTMENT", { preferences: item.preferences })]);
   assert.match(requested.host.textContent, /Requested appointment.*10:15.*15 minutes/s);
   assert.doesNotMatch(requested.host.textContent, /Reservation confirmed/);
+});
+
+test("calendar export uses the actual confirmed interval, even if an old service-item time remains", async () => {
+  for (const locale of ["en", "fa", "de"]) {
+    const { host, props } = orderView([serviceLine("APPOINTMENT", {
+      service_item: { reserved_at: "2026-11-03T08:30:00Z" },
+      service_reservation: { status: "confirmed", timezone: "Asia/Dubai", customer_timezone: "America/New_York",
+        requested_start_at: "2026-11-02 20:15:00", requested_end_at: "2026-11-02 20:30:00" },
+      preferences: { appointment: { customer_timezone: "Europe/London" }, note: "PRIVATE" },
+    })], locale);
+    const messages = shopMessages[locale] ?? shopMessages.en;
+    const calendar = () => host.querySelector(".s-service-review__calendar");
+    assert.ok(calendar().textContent.includes(messages.order_page.service.add_to_calendar));
+    assert.ok(host.textContent.includes(messages.order_page.service.your_timezone));
+    assert.ok(host.textContent.includes(messages.order_page.service.provider_time));
+    assert.match(host.textContent, locale === "fa" ? /۱۲ آبان.*۰:۱۵.*Asia\/Dubai.*۱۱ آبان.*۱۵:۱۵.*America\/New_York/s :
+      /Nov 3.*00:15.*00:30.*Asia\/Dubai.*Nov 2.*15:15.*15:30.*America\/New_York/s);
+    assert.doesNotMatch(host.textContent, /12:30|Europe\/London|order_page\./);
+    calendar().click();
+    const { file, name, revoked } = downloads.at(-1);
+    assert.equal(name, "appointment.ics");
+    assert.equal(revoked, "blob:local");
+    assert.equal(file.type, "text/calendar;charset=utf-8");
+    const text = await file.text();
+    assert.match(text, /^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\n/);
+    assert.match(text, /DTSTART:20261102T201500Z\r\nDTEND:20261102T203000Z\r\n/);
+    assert.ok(text.includes("SUMMARY:" + messages.global.service.appointment.title));
+    assert.match(text, /UID:appointment-5@selldone\.com\r\n/);
+    assert.match(text, /BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nACTION:DISPLAY\r\n/);
+    const unfolded = text.replaceAll("\r\n ", "");
+    assert.match(unfolded, locale === "fa" ? /DESCRIPTION:.*۱۵:۱۵.*America\/New_York/ : /DESCRIPTION:.*15:15.*America\/New_York/);
+    assert.doesNotMatch(text, /Work|PRIVATE|Dubai|ATTENDEE|ORGANIZER/);
+    for (const status of ["pending", "held", "released"]) {
+      props.items[0].service_reservation.status = status;
+      await Vue.nextTick();
+      assert.equal(calendar(), null);
+    }
+    props.items[0].service_reservation.status = "confirmed";
+    props.items[0].service_reservation.requested_end_at = null;
+    await Vue.nextTick();
+    assert.equal(calendar(), null);
+  }
+});
+
+test("a confirmed on-demand appointment also exports its booked interval", async () => {
+  const { host } = orderView([serviceLine("DEMAND", {
+    service_reservation: { status: "confirmed", timezone: "Asia/Kolkata",
+      requested_start_at: "2026-12-28 03:45:00", requested_end_at: "2026-12-28 04:00:00" },
+    preferences: { appointment: { customer_timezone: "America/Los_Angeles" } },
+  })]);
+  assert.match(host.textContent, /Dec 28.*09:15.*Asia\/Kolkata.*Dec 27.*19:45.*America\/Los_Angeles/s);
+  host.querySelector(".s-service-review__calendar").click();
+  assert.match(await downloads.at(-1).file.text(), /DTSTART:20261228T034500Z\r\nDTEND:20261228T040000Z/);
+});
+
+test("without capacity only a seller-reserved time permits export, respecting duration and cancellation", async () => {
+  const { host, props } = orderView([serviceLine("APPOINTMENT", {
+    service_item: { start_at: "2026-11-02 20:15:00" },
+    preferences: { appointment: { date: "2026-11-03", hour: 24, minute: 15,
+      timezone: "Asia/Dubai", customer_timezone: "America/New_York", slot_minutes: 15 } },
+  })]);
+  const calendar = () => host.querySelector(".s-service-review__calendar");
+  assert.equal(calendar(), null);
+  assert.match(host.textContent, /Nov 2.*15:15.*America\/New_York.*Nov 3.*00:15.*Asia\/Dubai/s);
+  props.items[0].service_item.reserved_at = "2026-11-02 20:15:00";
+  await Vue.nextTick();
+  calendar().click();
+  assert.match(await downloads.at(-1).file.text(), /DTEND:20261102T203000Z/);
+  delete props.items[0].preferences.appointment.slot_minutes;
+  await Vue.nextTick();
+  calendar().click();
+  assert.match(await downloads.at(-1).file.text(), /DTEND:20261102T211500Z/);
+  for (const state of ["CustomerNoShow", "Rejected", "Canceled"]) {
+    props.items[0].vendor_service_state = state;
+    await Vue.nextTick();
+    assert.equal(calendar(), null);
+  }
+  props.items[0].vendor_service_state = "OrderConfirm";
+  props.basket.status = "Canceled";
+  await Vue.nextTick();
+  assert.equal(calendar(), null);
+});
+
+test("calendar summaries escape text and fold long UTF-8 lines without creating event properties", () => {
+  const label = "نوبت، ".repeat(18) + ",;\r\nATTENDEE:ignored";
+  const calendar = appointment.appointmentCalendar(new Date(NOW), new Date(NOW + 900000), label, "UTC", "fa-IR");
+  assert.doesNotMatch(calendar, /\r\nATTENDEE:/);
+  assert.ok(calendar.replaceAll("\r\n ", "").includes("\\,\\; ATTENDEE:ignored"));
+  assert.ok(calendar.split("\r\n").every(line => Buffer.byteLength(line) <= 75));
 });
 
 test("customers see changed checkout, request-only rental times and zero subscription or charge amounts", () => {

@@ -97,24 +97,31 @@
             ></v-btn
           >
         </header>
-        <div v-if="isService" class="b-product-edit-price__workspace-service">
+        <div v-if="isService && !variantFormMode" class="b-product-edit-price__workspace-service">
           <h3>{{ $t("add_product.pricing.workspace.pricing_method") }}</h3>
           <v-radio-group
-            v-model="pricing"
+            :model-value="servicePriceMethod"
             :disabled="workspaceBusy"
             :inline="$vuetify.display.smAndUp"
             :aria-label="$t('add_product.pricing.workspace.pricing_method')"
-            @update:model-value="setValue('pricing', pricing)"
-            ><v-radio
+            hide-details
+            @update:model-value="selectServiceMethod"
+          >
+            <v-radio
               v-for="mode in available_pricing"
               :key="mode.code"
               :label="$t(mode.title)"
               :value="mode.code"
-          /></v-radio-group>
-          <div class="b-product-edit-price__workspace-method">
-            <v-img :src="PricingTypes[pricing]?.image" max-width="200" />
-            <p>{{ $t(PricingTypes[pricing]?.message) }}</p>
-          </div>
+            />
+            <v-radio
+              v-if="canSetServiceDeposit"
+              :label="$t('add_product.pricing.workspace.service.deposit_method')"
+              value="DEPOSIT"
+            />
+          </v-radio-group>
+          <p class="sd-modern-subtitle mt-1" aria-live="polite">
+            {{ serviceFlow.description }}
+          </p>
         </div>
         <div class="b-product-edit-price__workspace-layout">
           <div class="b-product-edit-price__workspace-fields">
@@ -147,6 +154,78 @@
                 required
                 @update:model-value="setValue('price', price)"
               />
+            </div>
+            <div v-if="servicePriceMethod === 'DEPOSIT'" class="b-product-edit-price__deposit">
+              <div class="b-product-edit-price__deposit-amount">
+                <u-price-input
+                  v-if="serviceDepositType === 'fixed'"
+                  v-model="serviceDeposit"
+                  :currency="currencyObject"
+                  :disabled="workspaceBusy"
+                  :dark="$vuetify.theme?.current?.dark"
+                  :dense="$vuetify.display.smAndUp"
+                  :label="$t('add_product.pricing.workspace.service.deposit_input')"
+                  :error-messages="invalidDepositValue ? $t('add_product.pricing.workspace.service.invalid_deposit') : []"
+                  class="b-product-edit-price__workspace-field"
+                  variant="outlined"
+                  :hide-details="!invalidDepositValue"
+                  update-on-input
+                  required
+                />
+                <v-text-field
+                  v-else
+                  v-model.number="serviceDeposit"
+                  :disabled="workspaceBusy"
+                  :density="$vuetify.display.smAndUp ? 'compact' : undefined"
+                  :label="$t('add_product.pricing.workspace.service.deposit_percent')"
+                  :error-messages="invalidDepositValue ? $t('add_product.pricing.workspace.service.invalid_percent') : []"
+                  class="b-product-edit-price__workspace-field"
+                  variant="outlined"
+                  type="number" inputmode="decimal" min="0.01" max="99.99" step="0.01" suffix="%"
+                  hide-details="auto"
+                  required
+                />
+                <v-btn-toggle
+                  v-model="serviceDepositType"
+                  class="sd-modern-segmented"
+                  :aria-label="$t('add_product.pricing.workspace.service.deposit_type')"
+                  :disabled="workspaceBusy"
+                  mandatory
+                >
+                  <v-btn value="fixed" type="button" :aria-label="$t('add_product.pricing.workspace.service.deposit_input')">{{ currency?.code }}</v-btn>
+                  <v-btn value="percent" type="button" :aria-label="$t('add_product.pricing.workspace.service.deposit_percent')">%</v-btn>
+                </v-btn-toggle>
+              </div>
+              <p class="sd-modern-subtitle mt-1">
+                <template v-if="serviceDepositType === 'percent'">{{ $t('add_product.pricing.workspace.service.percent_help') }} </template>
+                {{ $t('add_product.pricing.workspace.service.deposit_input_help') }}
+              </p>
+              <details class="b-product-edit-price__refunds">
+                <summary>
+                  <span v-if="invalidDepositRefunds" class="text-error">{{ $t('add_product.pricing.workspace.service.invalid_refund') }}</span>
+                  <span v-else>{{ $t('add_product.pricing.workspace.service.refund_summary', {
+                    cancel: formatSummaryNumber(serviceDepositRefunds.cancel),
+                    no_show: formatSummaryNumber(serviceDepositRefunds.no_show),
+                  }) }}</span>
+                  <b-product-edit-info-icon name="ChevronDown" :size="16" />
+                </summary>
+                <div class="b-product-edit-price__workspace-grid">
+                  <v-text-field
+                    v-for="(rate, reason) in serviceDepositRefunds" :key="reason"
+                    v-model.number="serviceDepositRefunds[reason]"
+                    :disabled="workspaceBusy"
+                    :density="$vuetify.display.smAndUp ? 'compact' : undefined"
+                    :label="$t('add_product.pricing.workspace.service.refund_' + reason)"
+                    :error-messages="invalidRefundRate(rate) ? $t('add_product.pricing.workspace.service.invalid_refund') : []"
+                    :messages="refundPreview(rate)"
+                    class="b-product-edit-price__workspace-field"
+                    variant="outlined"
+                    type="number" inputmode="numeric" min="0" max="100" step="1" suffix="%"
+                    required
+                  />
+                </div>
+                <p class="sd-modern-subtitle mt-1">{{ $t('add_product.pricing.workspace.service.refund_help') }}</p>
+              </details>
             </div>
             <p class="b-product-edit-price__workspace-note">
               <template v-if="variantFormMode">
@@ -243,6 +322,55 @@
             $t("add_product.pricing.workspace.negative_total")
           }}</span>
         </p>
+        <div v-if="servicePriceMethod === 'DEPOSIT'" class="b-product-edit-price__outcome">
+          <label>
+            {{ $t("add_product.pricing.workspace.service.booking_outcome") }}
+            <select v-model="bookingOutcome">
+              <option value="confirmed">{{ $t("add_product.pricing.workspace.service.confirmed") }}</option>
+              <option value="cancel">{{ $t("add_product.pricing.workspace.service.refund_cancel") }}</option>
+              <option value="no_show">{{ $t("add_product.pricing.workspace.service.refund_no_show") }}</option>
+            </select>
+          </label>
+        </div>
+        <s-article-flow
+          v-if="active && isService && !variantFormMode"
+          :key="servicePriceMethod + bookingOutcome"
+          :block="serviceFlow"
+          class="b-product-edit-price__workspace-method"
+          compact
+        >
+          <template #caption>
+            <figcaption class="d-sr-only">{{ serviceFlow.title }}</figcaption>
+          </template>
+          <template #stage-decoration="{ boxes, size }">
+            <svg
+              v-if="size"
+              class="b-product-edit-price__route no-inv"
+              :viewBox="`0 0 ${size.w} ${size.h}`"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <g
+                v-for="(link, index) in serviceConnectors(boxes)"
+                :key="index"
+                :style="{ '--wire-delay': 0.32 + index * 1.3 + 's' }"
+              >
+                <path :d="link.path" />
+                <path class="route-line" :d="link.path" pathLength="100" />
+                <path class="route-traveler route-halo" :d="link.path" pathLength="100" />
+                <path class="route-traveler" :d="link.path" pathLength="100" />
+                <circle :cx="link.x" :cy="link.y" r="3.1" />
+                <path class="route-tip" :d="link.tip" />
+              </g>
+            </svg>
+          </template>
+          <template #node-icon="{ node }">
+            <b-service-price-step class="b-product-edit-price__step" :step="node.id" />
+          </template>
+          <template #node-caption="{ node }">
+            <span v-if="node.caption" class="b-product-edit-price__step-note" :class="{ 'is-amount': node.isAmount }">{{ node.caption }}</span>
+          </template>
+        </s-article-flow>
       </section>
 
       <details
@@ -577,7 +705,7 @@
               )
             }}
           </p>
-          <small>{{ $t("add_product.pricing.workspace.save_scope") }}</small>
+          <small v-if="!isService">{{ $t("add_product.pricing.workspace.save_scope") }}</small>
         </div>
         <div class="b-product-edit-price__workspace-actions">
           <v-btn
@@ -1392,11 +1520,15 @@ import { DateConverter } from "@selldone/core-js/helper/date/DateConverter";
 import NotificationService from "@selldone/components-vue/plugins/notification/NotificationService.ts";
 import BProductEditInfoIcon from "../info/BProductEditInfoIcon.vue";
 import USmartToggle from "../../../../ui/smart/toggle/USmartToggle.vue";
+import SArticleFlow from "../../../../article/add-on/flowchart/SArticleFlow.vue";
+import BServicePriceStep from "./BServicePriceStep.vue";
 
 export default {
   name: "BProductEditPrice",
   mixins: [CurrencyMixin],
   components: {
+    SArticleFlow,
+    BServicePriceStep,
     UCurrencyIcon,
     BProductEditInfoIcon,
     USmartToggle,
@@ -1492,6 +1624,12 @@ export default {
     tierActivity: false,
     PricingTypes: PricingTypes,
     pricing: PricingTypes.FIX.code,
+    serviceDepositEnabled: false,
+    serviceDeposit: null,
+    serviceDepositType: "fixed",
+    serviceDepositRefunds: { cancel: 100, no_show: 100 },
+    bookingOutcome: "confirmed",
+    savedServiceDeposit: null,
 
     price: 0,
     currency: null,
@@ -1538,7 +1676,7 @@ export default {
     },
     hasUnsavedChanges() {
       return (
-        this.workspaceMode && this.savedSnapshot !== this.captureSnapshot()
+        this.workspaceMode && (this.serviceDepositChanged || this.savedSnapshot !== this.captureSnapshot())
       );
     },
     invalidWorkspaceDates() {
@@ -1552,7 +1690,7 @@ export default {
     saveBlocked() {
       return (
         this.workspaceBusy || this.busy_update || this.show_add_extra_price ||
-        (this.workspaceMode && (!this.active || this.calculatePrice < 0 || this.invalidWorkspaceDates))
+        (this.workspaceMode && (!this.active || this.calculatePrice < 0 || this.invalidWorkspaceDates || this.invalidServiceDeposit))
       );
     },
     savedPriceCurrency() {
@@ -1688,6 +1826,89 @@ export default {
         ];
 
       return [PricingTypes.FIX];
+    },
+    canSetServiceDeposit() {
+      return this.workspaceMode && this.isService && !this.variantFormMode &&
+        !this.isMarketplace && !this.IS_VENDOR_PANEL && !this.product.parent_id && !this.product.reselling &&
+        !this.product.vendor_id && !this.product.connect_id;
+    },
+    servicePriceMethod() {
+      return this.canSetServiceDeposit && this.serviceDepositEnabled ? "DEPOSIT" : this.pricing;
+    },
+    serviceDepositPayload() {
+      if (this.servicePriceMethod !== "DEPOSIT") return { service_deposit: null };
+      return {
+        service_deposit: this.serviceDeposit,
+        service_deposit_type: this.serviceDepositType,
+        service_deposit_cancel_refund: this.serviceDepositRefunds.cancel,
+        service_deposit_no_show_refund: this.serviceDepositRefunds.no_show,
+      };
+    },
+    serviceDepositChanged() {
+      return this.canSetServiceDeposit && Object.entries(this.serviceDepositPayload)
+        .some(([key, value]) => value !== this.savedServiceDeposit?.[key]);
+    },
+    invalidDepositValue() {
+      if (this.servicePriceMethod !== "DEPOSIT") return false;
+      const value = this.serviceDeposit;
+      if (!Number.isFinite(value) || value <= 0 || this.currentUnitPrice === null) return true;
+      if (this.serviceDepositType === "percent") {
+        if (value >= 100 || Number(value.toFixed(2)) !== value) return true;
+        const amount = this.percentAmount(this.calculatePrice, value);
+        return amount <= 0 || amount >= this.calculatePrice;
+      }
+      return value >= this.calculatePrice || Number(value.toFixed(this.currency.floats)) !== value;
+    },
+    invalidDepositRefunds() {
+      return this.servicePriceMethod === "DEPOSIT" && Object.values(this.serviceDepositRefunds).some(this.invalidRefundRate);
+    },
+    invalidServiceDeposit() {
+      return this.invalidDepositValue || this.invalidDepositRefunds;
+    },
+    serviceDepositAmount() {
+      if (this.servicePriceMethod !== "DEPOSIT" || this.invalidDepositValue) return null;
+      return this.serviceDepositType === "percent"
+        ? this.percentAmount(this.currentUnitPrice, this.serviceDeposit) : this.serviceDeposit;
+    },
+    serviceFlow() {
+      const text = (key, values = {}) => this.$t("add_product.pricing.workspace.service." + key, values);
+      // An invalid draft has no amount. Never show it as a zero payment or refund.
+      const step = (id: string, amount?: number | null, label = text(id)) => ({
+        id, label, icon: "",
+        description: text(id === "refund" ? "refund_help_step" : id + "_help"),
+        isAmount: amount != null,
+        caption: amount === undefined
+          ? text(id + "_caption")
+          : amount === null ? "" : this.formatWorkspaceAmount(amount),
+        outcome: null,
+      });
+      const method = this.servicePriceMethod;
+      let nodes;
+      if (method === "DEPOSIT") {
+        const deposit = this.serviceDepositAmount;
+        nodes = [step("deposit", deposit)];
+        if (this.bookingOutcome === "confirmed") {
+          nodes.push(step("confirm"), step("balance", deposit == null ? null : this.currentUnitPrice - deposit));
+        } else {
+          const rate = this.serviceDepositRefunds[this.bookingOutcome];
+          const label = this.invalidRefundRate(rate) || !rate
+            ? text("refund")
+            : text("refund_rate", { rate: this.formatSummaryNumber(rate) });
+          nodes.push(step(this.bookingOutcome), step("refund", this.depositRefundAmount(rate), label));
+        }
+      } else if (method === PricingTypes.FIX.code) {
+        nodes = [step("order"), step("full", this.currentUnitPrice), step("provide")];
+      } else {
+        nodes = [step("request"), step(method === PricingTypes.AGREEMENT.code ? "agree" : "estimate"), step("bills")];
+      }
+      return {
+        type: "flow",
+        title: this.$t("add_product.pricing.workspace.pricing_method"),
+        description: text(method),
+        animated: true,
+        nodes,
+        edges: nodes.slice(1).map((node, i) => ({ from: nodes[i].id, to: node.id, label: "" })),
+      };
     },
 
     currencyObject() {
@@ -1888,6 +2109,70 @@ export default {
   },
 
   methods: {
+    // Use the renderer’s measured anchors so wrapping and RTL keep the direction of travel.
+    serviceConnectors(boxes) {
+      const links = [];
+      for (const edge of this.serviceFlow.edges) {
+        const from = boxes[edge.from], to = boxes[edge.to];
+        if (!from?.anchor || !to?.anchor) return [];
+        const a = from.anchor, b = to.anchor;
+        // The illustration's platform sits at 60% of the anchor height.
+        if (to.y >= from.y + from.h - 1) {
+          const x = a.x + a.w / 2, y = a.y + a.h;
+          const endX = b.x + b.w / 2, endY = b.y - 4;
+          const middle = (y + endY) / 2;
+          const run = Math.min(16, (endY - y) * 0.2);
+          links.push({
+            x, y,
+            path: `M${x} ${y} v${run} C${x} ${middle} ${endX} ${middle} ${endX} ${endY - run} V${endY}`,
+            tip: `M${endX - 4} ${endY - 5} l4 5 4 -5`,
+          });
+        } else {
+          const dir = b.x > a.x ? 1 : -1;
+          const x = dir > 0 ? a.x + a.w : a.x, y = a.y + a.h * 0.6;
+          const endX = dir > 0 ? b.x - 4 : b.x + b.w + 4, endY = b.y + b.h * 0.6;
+          const middle = (x + endX) / 2;
+          const run = dir * Math.min(16, Math.abs(endX - x) * 0.2);
+          links.push({
+            x, y,
+            path: `M${x} ${y} h${run} C${middle} ${y} ${middle} ${endY} ${endX - run} ${endY} H${endX}`,
+            tip: `M${endX - dir * 5} ${endY - 4} l${dir * 5} 4 ${-dir * 5} 4`,
+          });
+        }
+      }
+      return links;
+    },
+    percentAmount(amount, rate) {
+      // Calculate in minor units so half a cent rounds up, e.g. 50% of $9.95.
+      const factor = 10 ** this.currency.floats;
+      const units = Math.round(amount * factor);
+      return Math.round(units * Math.round(rate * 100) / 10000) / factor;
+    },
+    invalidRefundRate(rate) {
+      return !Number.isInteger(rate) || rate < 0 || rate > 100;
+    },
+    depositRefundAmount(rate) {
+      if (this.invalidRefundRate(rate) || this.serviceDepositAmount === null) return null;
+      return this.percentAmount(this.serviceDepositAmount, rate);
+    },
+    refundPreview(rate) {
+      const amount = this.depositRefundAmount(rate);
+      if (amount === null) return "";
+      return this.$t("add_product.pricing.workspace.service.refund_preview", {
+        amount: this.formatWorkspaceAmount(amount),
+      });
+    },
+    selectServiceMethod(method) {
+      if (this.workspaceBusy || !method) return;
+      // A deposit splits a fixed price. It is never a separate pricing code on the product.
+      const deposit = method === "DEPOSIT";
+      if (deposit && !this.canSetServiceDeposit) return;
+      this.bookingOutcome = "confirmed";
+      this.serviceDepositEnabled = deposit;
+      if (deposit && this.serviceDeposit == null) this.serviceDeposit = 0;
+      this.pricing = deposit ? PricingTypes.FIX.code : method;
+      this.setValue("pricing", this.pricing);
+    },
     previewPriceForDiscount(discount) {
       try {
         return PriceHelper.priceProductByCurrency(
@@ -1946,9 +2231,21 @@ export default {
       this.price_label = item.price_label;
       this.has_discount_period = item.dis_start != null || item.dis_end != null;
     },
+    restoreServiceDeposit(values) {
+      this.bookingOutcome = "confirmed";
+      this.serviceDepositEnabled = values?.service_deposit != null;
+      this.serviceDeposit = values?.service_deposit ?? null;
+      this.serviceDepositType = values?.service_deposit_type ?? "fixed";
+      this.serviceDepositRefunds = {
+        cancel: values?.service_deposit_cancel_refund ?? 100,
+        no_show: values?.service_deposit_no_show_refund ?? 100,
+      };
+    },
     markSaved() {
       if (!this.workspaceMode) return;
       this.applyWorkspaceTuple(this.CURRENT_ITEM);
+      this.restoreServiceDeposit(this.canSetServiceDeposit && this.pricing === PricingTypes.FIX.code ? this.product.outputs : null);
+      this.savedServiceDeposit = this.serviceDepositPayload;
       this.savedSnapshot = this.captureSnapshot();
     },
     discardChanges() {
@@ -1962,6 +2259,7 @@ export default {
       const saved = JSON.parse(this.savedSnapshot);
       Object.assign(this.CURRENT_ITEM, saved);
       this.applyWorkspaceTuple(saved);
+      this.restoreServiceDeposit(this.savedServiceDeposit);
     },
     prepareSave() {
       return (
@@ -2499,6 +2797,35 @@ export default {
       line-height: 18px;
     }
   }
+  .b-product-edit-price__deposit {
+    margin-block-start: 18px;
+    .sd-modern-subtitle { font-size: 12px; line-height: 18px; margin-block-end: 0; }
+  }
+  .b-product-edit-price__deposit-amount {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    .sd-modern-segmented { margin-block-start: 2px; }
+    .sd-modern-segmented > .v-btn { min-width: 44px; }
+  }
+  .b-product-edit-price__refunds {
+    summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      min-height: 44px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 18px;
+      &::-webkit-details-marker { display: none; }
+      svg { flex: none; }
+    }
+    &[open] summary svg { transform: rotate(180deg); }
+    .b-product-edit-price__workspace-grid { align-items: start; padding-block-start: 6px; }
+  }
   .b-product-edit-price__workspace-note {
     display: flex;
     align-items: flex-start;
@@ -2841,17 +3168,185 @@ export default {
       line-height: 20px;
     }
   }
-  .b-product-edit-price__workspace-method {
-    display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-    align-items: center;
-    gap: 20px;
-    margin-block-start: 17px;
-    p {
-      margin: 0;
+  .b-product-edit-price__outcome {
+    margin-block-start: 20px;
+    label {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 12px;
       color: var(--sd-modern-muted);
-      font-size: 12px;
-      line-height: 19px;
+      font-size: 13px;
+    }
+    select {
+      appearance: auto;
+      max-width: 100%;
+      min-height: 34px;
+      padding: 4px 9px;
+      border: 1px solid rgba(var(--v-theme-on-surface), .14);
+      border-radius: 8px;
+      color: rgb(var(--v-theme-on-surface));
+      background: rgb(var(--v-theme-surface));
+      @media (pointer: coarse) { min-height: 44px; }
+    }
+  }
+  .b-product-edit-price__workspace-method {
+    --route-blue: #0964e2;
+    --route-light: #b6d2fb;
+    --route-amount: #0656c5;
+    --route-offset: 34px;
+    margin-block-start: 22px;
+    .v-theme--dark & {
+      --route-blue: #74afff;
+      --route-light: #3f669c;
+      --route-amount: #94c0ff;
+    }
+    :deep(.api-doc-content__flow) {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+    :deep(.api-doc-content__stage) {
+      grid-auto-rows: 1fr;
+      padding: 0 0 var(--route-offset);
+      --doc-flow-compact-gap: clamp(34px, 6%, 66px);
+    }
+    :deep(.api-doc-content__wires),
+    :deep(.api-doc-content__legend),
+    :deep(.api-doc-content__index) { display: none; }
+    .b-product-edit-price__route {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      fill: none;
+      stroke: var(--route-light);
+      stroke-width: 1.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      pointer-events: none;
+      circle, .route-line, .route-tip, .route-traveler { stroke: var(--route-blue); }
+      circle { fill: rgb(var(--v-theme-surface)); }
+      .route-traveler {
+        opacity: 0;
+        stroke-width: 6;
+        stroke-dasharray: .01 110;
+      }
+      .route-halo {
+        stroke: var(--route-light);
+        stroke-width: 12;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      :deep(.api-doc-content__flow--play) {
+        .route-line {
+          stroke-dasharray: 100;
+          animation: service-payment-draw .98s ease-in-out var(--wire-delay) both;
+        }
+        .route-traveler {
+          animation: service-payment-travel .98s ease-in-out var(--wire-delay) both;
+        }
+        .route-tip {
+          animation: service-payment-tip .98s ease-out var(--wire-delay) both;
+        }
+        .is-amount {
+          animation: service-payment-amount .42s ease-out var(--step-delay) both;
+        }
+      }
+    }
+    @keyframes service-payment-draw {
+      from { stroke-dashoffset: 100; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes service-payment-tip {
+      0%, 77% { stroke: var(--route-light); }
+      100% { stroke: var(--route-blue); }
+    }
+    @keyframes service-payment-amount {
+      from { transform: translateY(3px); opacity: .6; }
+      to { transform: none; opacity: 1; }
+    }
+    @keyframes service-payment-travel {
+      0% { opacity: 0; stroke-dashoffset: 0; }
+      9%, 91% { opacity: 1; }
+      100% { opacity: 0; stroke-dashoffset: -100; }
+    }
+    :deep(.api-doc-content__tile) {
+      --step-delay: 0s;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 88px auto auto;
+      align-content: center;
+      justify-items: center;
+      align-self: stretch;
+      min-height: 136px;
+      padding: 0;
+      gap: 0;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      animation: none;
+    }
+    :deep(.api-doc-content__tile:nth-of-type(2)) {
+      --step-delay: 1.3s;
+      --step-edge: var(--route-blue);
+    }
+    :deep(.api-doc-content__tile:nth-of-type(3)) { --step-delay: 2.6s; }
+    :deep(.api-doc-content__stage--compact .api-doc-content__tile:not(:nth-of-type(2))) {
+      top: var(--route-offset);
+    }
+    :deep(.api-doc-content__tile-head) { display: contents; }
+    :deep(.api-doc-content__tile-head strong) {
+      display: block;
+      overflow: visible;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      margin-block-start: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 20px;
+      letter-spacing: -.22px;
+      text-wrap: balance;
+    }
+    .b-product-edit-price__step-note {
+      margin-block-start: 2px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      color: var(--sd-modern-muted);
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      unicode-bidi: isolate;
+      &.is-amount { color: var(--route-amount); font-weight: 600; }
+    }
+    :deep(.api-doc-content__stage--compact-column) {
+      --route-offset: clamp(20px, 8vw, 34px);
+      padding: 0;
+      padding-inline-start: var(--route-offset);
+      row-gap: 36px !important;
+      .api-doc-content__tile {
+        grid-template-columns: 70px minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        min-height: 82px;
+        padding: 8px 6px;
+        column-gap: 8px;
+        text-align: start;
+        justify-items: start;
+        &:not(:nth-of-type(2)) { inset-inline-start: calc(-1 * var(--route-offset)); }
+      }
+      .b-product-edit-price__step {
+        grid-row: 1 / 3;
+        align-self: center;
+        width: 70px;
+        height: auto;
+      }
+      .api-doc-content__tile-head strong {
+        align-self: end;
+        margin: 0;
+      }
+      .b-product-edit-price__step-note { align-self: start; }
     }
   }
   :deep(.sd-modern-button .v-btn__content) {
@@ -2902,8 +3397,7 @@ export default {
       grid-template-columns: minmax(0, 1fr);
       gap: 14px;
     }
-    .b-product-edit-price__workspace-grid,
-    .b-product-edit-price__workspace-method {
+    .b-product-edit-price__workspace-grid {
       grid-template-columns: minmax(0, 1fr);
       gap: 14px;
     }

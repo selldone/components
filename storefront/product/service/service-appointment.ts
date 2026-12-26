@@ -67,6 +67,16 @@ export function getAppointmentHours(outputs, date, now = Date.now()) {
   const weekday = WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
   const hours = outputs.days?.[weekday];
   if (!Array.isArray(hours)) return [];
+  const resolve = appointmentClock(date, timezone);
+  return appointmentSlots(hours, outputs.slot_minutes).filter((slot) => {
+    const instant = resolve(slot, outputs.slot_minutes ?? 60);
+    return instant !== null && instant > now && instant >= now + (outputs.min_notice_minutes ?? 0) * 60000;
+  });
+}
+
+/** Resolve the provider's civil day once. Never guess which side of a DST overlap the provider meant. */
+export function appointmentClock(date, timezone) {
+  if (!getAppointmentDate(date) || !getServiceTimezone({ timezone })) return () => null;
   const formatter = new Intl.DateTimeFormat("en-CA", {
     timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -79,7 +89,8 @@ export function getAppointmentHours(outputs, date, now = Date.now()) {
     const local = localParts(instant);
     return Date.UTC(Number(local.year), Number(local.month) - 1, Number(local.day), Number(local.hour), Number(local.minute)) - instant;
   }));
-  const isAvailable = (slot) => {
+  return (slot, duration = 1) => {
+    if (!Number.isFinite(slot) || slot < 1 || slot >= 25) return null;
     const hour = Math.floor(slot) % 24;
     const minute = Math.round(slot * 60) % 60;
     const wallTime = Date.parse(date) + (hour * 60 + minute) * 60000;
@@ -87,14 +98,68 @@ export function getAppointmentHours(outputs, date, now = Date.now()) {
       const local = localParts(instant);
       return `${local.year}-${local.month}-${local.day}` === date && Number(local.hour) === hour && Number(local.minute) === minute;
     });
-    if (matches.length !== 1 || matches[0] <= now || matches[0] < now + (outputs.min_notice_minutes ?? 0) * 60000) return false;
-    if (offsets.size === 1) return true;
+    if (matches.length !== 1) return null;
+    if (offsets.size === 1) return matches[0];
     // Keep a slot ending exactly at a clock change, but skip any that cross it.
-    const elapsed = (outputs.slot_minutes ?? 60) - 1;
+    const elapsed = duration - 1;
     const last = localParts(matches[0] + elapsed * 60000);
-    return Number(last.hour) * 60 + Number(last.minute) === hour * 60 + minute + elapsed;
+    return Number(last.hour) * 60 + Number(last.minute) === hour * 60 + minute + elapsed ? matches[0] : null;
   };
-  return appointmentSlots(hours, outputs.slot_minutes).filter(isAvailable);
+}
+
+/** Request-only appointments have no UTC reservation yet. */
+export function appointmentInstant(request, timezone) {
+  if (!Number.isInteger(request?.hour) || request.hour < 1 || request.hour > 24) return null;
+  const minute = request.minute ?? 0;
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+  return appointmentClock(request.date, timezone)(request.hour + minute / 60);
+}
+
+export function appointmentOffsetFormatter(timeZone, locale) {
+  const offset = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "shortOffset" });
+  return time => offset.formatToParts(time).find(part => part.type === "timeZoneName")?.value;
+}
+
+/** Show both UTC offsets when a clock change would make the local end ambiguous. */
+export function appointmentRange(start, end, timeZone, locale) {
+  const format = new Intl.DateTimeFormat(locale, {
+    timeZone, year: "numeric", month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
+  if (!end || end <= start) return format.format(start);
+  const zone = appointmentOffsetFormatter(timeZone, locale);
+  if (zone(start) !== zone(end)) {
+    return `${format.format(start)} ${zone(start)} – ${format.format(end)} ${zone(end)}`;
+  }
+  return format.formatRange(start, end);
+}
+
+/** A local calendar export contains only the time and a generic localized appointment label. */
+export function appointmentCalendar(start: Date, end: Date, label: string, timeZone: string, locale: string, itemId?: number) {
+  const stamp = (value: Date) => value.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const uid = /^[1-9]\d{0,19}$/.test(String(itemId)) ? "appointment-" + itemId : crypto.randomUUID();
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Selldone//Appointment//EN",
+    "BEGIN:VEVENT", "UID:" + uid + "@selldone.com",
+    "DTSTAMP:" + stamp(new Date()), "DTSTART:" + stamp(start), "DTEND:" + stamp(end),
+  ];
+  // Fold UTF-8 lines at 75 octets without splitting a character.
+  const encoder = new TextEncoder();
+  const text = (name: string, value: string) => {
+    let line = name + ":";
+    for (const character of value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/[\\,;]/g, "\\$&")) {
+      if (encoder.encode(line + character).length > 75) {
+        lines.push(line);
+        line = " ";
+      }
+      line += character;
+    }
+    lines.push(line);
+  };
+  text("SUMMARY", label);
+  lines.push("BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY");
+  text("DESCRIPTION", label + " · " + appointmentRange(start, end, timeZone, locale) + " · " + timeZone);
+  return [...lines, "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
 }
 
 /** Whether the requested local time is over; the server refuses such a request at checkout. */

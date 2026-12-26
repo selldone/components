@@ -126,6 +126,7 @@
               label="Vendor*"
               solo
               clearable
+              @selected="$emit('vendor-selected', $event)"
               @change="$forceUpdate()"
             ></b-vendor-input>
             <v-list-item
@@ -184,6 +185,7 @@
                   clearable
                   label="Vendor"
                   solo
+                  @selected="$emit('vendor-selected', $event)"
                   @change="$forceUpdate()"
                 ></b-vendor-input>
 
@@ -1585,7 +1587,7 @@ export default {
     UNumberInput,
   },
   inject: ["$shop", "$product"],
-  emits: ["next", "open-add-ons"],
+  emits: ["next", "open-add-ons", "vendor-selected"],
   props: {
     addOnsInInventory: Boolean,
     taxInOwnTab: Boolean,

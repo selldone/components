@@ -413,6 +413,7 @@
       :product="$product"
       :shop="shop"
       :vendor="vendor"
+      @vendor-selected="selectedVendor = $event"
       @next="modernGeneral ? submitStep() : nextStep()"
       @open-add-ons="openInventoryAddOns"
     />
@@ -525,6 +526,7 @@
     <div v-if="isStepMounted(TAB_OUTPUTS)" v-show="step === TAB_OUTPUTS">
     <b-product-edit-outputs
       :ref="(editor) => setStepEditor(editor, TAB_OUTPUTS)"
+      :default-timezone="serviceTimezone"
       :modern="modernWorkspace"
       :metadata-available="metadataAvailable"
       :external-action-buttons="modern || step !== TAB_OUTPUTS"
@@ -1019,6 +1021,7 @@ export default {
 
   data: function () {
     return {
+      selectedVendor: null,
       Slugify: Slugify,
       arIcon,
 
@@ -1106,6 +1109,11 @@ export default {
     };
   },
   computed: {
+    serviceTimezone() {
+      if (this.$product.id) return null;
+      const owner = this.vendor || [this.selectedVendor, this.$product.vendor].find(vendor => vendor && vendor.id === this.$product.vendor_id);
+      return owner?.service_timezone || this.shop.marketplace?.service_timezone || null;
+    },
     modernWorkspace() {
       return this.modern || !!this.modernGeneral;
     },
@@ -1756,6 +1764,12 @@ not need!
     },
     addProduct(callback = null) {
       const generalEditor = this.stepEditors[TAB_GENERAL_INFO];
+      const priceEditor = this.stepEditors[TAB_PRICE];
+      if (priceEditor?.invalidServiceDeposit) {
+        this.selectStep(TAB_PRICE);
+        return;
+      }
+      const deposit = priceEditor?.serviceDepositPayload ?? this.$product.outputs;
       this.busy = true;
       axios
         .post(
@@ -1788,6 +1802,14 @@ not need!
             pricing: this.$product.pricing
               ? this.$product.pricing
               : PricingTypes.FIX.code,
+            ...(this.isService && !this.is_marketplace && !this.IS_VENDOR_PANEL &&
+              !this.$product.parent_id && !this.$product.reselling && !this.$product.vendor_id && !this.$product.connect_id &&
+              deposit?.service_deposit != null && {
+                service_deposit: deposit.service_deposit,
+                service_deposit_type: deposit.service_deposit_type ?? "fixed",
+                service_deposit_cancel_refund: deposit.service_deposit_cancel_refund ?? 100,
+                service_deposit_no_show_refund: deposit.service_deposit_no_show_refund ?? 100,
+              }),
 
             price: this.$product.price ? this.$product.price : 0,
             currency: this.$product.currency
@@ -1861,6 +1883,7 @@ not need!
             );
             this.$emit("add", data.product);
             Object.assign(this.$product, data.product);
+            if (priceEditor && !this.disposed && this.stepEditors[TAB_PRICE] === priceEditor) priceEditor.markSaved?.();
             if (generalEditor) this.$nextTick(() => {
               if (!this.disposed && this.stepEditors[TAB_GENERAL_INFO] === generalEditor) generalEditor.markSaved?.();
             });
@@ -1919,6 +1942,11 @@ not need!
       const inputsEditor = this.stepEditors[TAB_INPUTS];
       const outputsEditor = this.stepEditors[TAB_OUTPUTS];
       const priceEditor = this.stepEditors[TAB_PRICE];
+      // Other steps save the same price draft. Keep an incomplete deposit in the editor.
+      if (priceEditor?.invalidServiceDeposit) {
+        this.selectStep(TAB_PRICE);
+        return;
+      }
       this.busy = true;
       return axios
         .put(
@@ -1953,6 +1981,7 @@ not need!
             condition: this.$product.condition,
 
             pricing: this.$product.pricing,
+            ...(priceEditor?.serviceDepositChanged && priceEditor.serviceDepositPayload),
             price: this.$product.price,
             currency: this.$product.currency
               ? this.$product.currency

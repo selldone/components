@@ -92,7 +92,31 @@ remains available for recovery. No new rule is added to Inventory's save.
 The native date picker's unconfirmed selection also blocks main Ctrl+S until
 the picker closes. Tier Cancel returns focus to its own Add/Edit launcher.
 
-Service keeps FIX, AGREEMENT and ESTIMATION and its native illustrations.
+The service method description appears below the choices. The bottom of
+Selling price shows the payment steps on illustrated platforms with the current
+amounts. The path follows the reading direction and stacks vertically on narrow
+screens. It plays once for each selected method or booking outcome. Reduced
+motion shows the completed path immediately. Focus or tap a step for details.
+
+**Fixed with deposit** keeps `FIX` and the full price. The preview splits the current unit
+price between checkout and the balance due after confirmation. Choose an
+amount per unit or a percentage of the service line after item discounts
+and before order discounts. Both amounts must stay positive at currency
+precision. This option is
+available for direct shop services, excluding marketplace, connected and
+resold products. The service uses online payment without gift cards or cash
+on delivery. Agreement and estimation requests start unpaid.
+
+Open **Refunds** to set separate percentages of the deposit for customer
+cancellation and a no-show. Each defaults to 100%. The preview shows each
+refund for one unit. Use **Preview booking outcome** to compare confirmation,
+cancellation and a no-show. This selection only changes the diagram and is
+never saved. Saving a change sends `service_deposit`,
+`service_deposit_type` (`fixed` or `percent`), `service_deposit_cancel_refund`
+and `service_deposit_no_show_refund`. Switching away sends only a null
+`service_deposit` to clear these settings. Reload and Discard read saved
+values from the product's `outputs`.
+
 Subscription listing-price guidance links to the actual plan inventory;
 Marketplace guidance links to native vendor management. Physical and Virtual
 products retain their product/variant/vendor-scoped quantity prices. Each tier

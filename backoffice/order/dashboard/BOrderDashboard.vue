@@ -43,8 +43,9 @@
           </h1>
           <h1 v-else class="sd-modern-title-text">{{ $t("process_center.modern.overview") }}</h1>
           <span class="sd-modern-status sd-modern-status--plain">
-            <span class="sd-modern-status__dot" :class="{ 'no-inv': !modernVendorPanel, 'sd-modern-status__dot--success': modernVendorPanel && isPayed && !rejected, 'sd-modern-status__dot--warning': modernVendorPanel && (isCOD || isReserved) && !rejected, 'sd-modern-status__dot--error': modernVendorPanel && (isCanceled || rejected) }" :style="modernVendorPanel ? undefined : { backgroundColor: getStatusColor(basket.status) }" />
-            {{ modernVendorPanel && rejected && !isCanceled ? $t('vendor_fulfillment.cancellation_pending') : getStatusString(basket.status) }}
+            <span v-if="depositPaid" class="sd-modern-status__dot sd-modern-status__dot--warning" />
+            <span v-else class="sd-modern-status__dot" :class="{ 'no-inv': !modernVendorPanel, 'sd-modern-status__dot--success': modernVendorPanel && isPayed && !rejected, 'sd-modern-status__dot--warning': modernVendorPanel && (isCOD || isReserved) && !rejected, 'sd-modern-status__dot--error': modernVendorPanel && (isCanceled || rejected) }" :style="modernVendorPanel ? undefined : { backgroundColor: getStatusColor(basket.status) }" />
+            {{ modernVendorPanel && rejected && !isCanceled ? $t('vendor_fulfillment.cancellation_pending') : statusLabel }}
           </span>
         </div>
         <p v-if="modernVendorPanel" class="sd-modern-subtitle">{{ $t('vendor_fulfillment.checkout') }} · {{ basket.reserved_at ? getLocalTimeString(basket.reserved_at, false) : '—' }}</p>
@@ -132,7 +133,7 @@
           ><v-icon class="me-1" size="14">{{
             getStatusIcon(basket.status)
           }}</v-icon>
-          {{ getStatusString(basket.status) }}</span
+          {{ statusLabel }}</span
         >
       </v-toolbar-title>
 
@@ -797,6 +798,12 @@ export default {
     isPayed() {
       return this.basket.status === Basket.Status.Payed.code;
     },
+    depositPaid() {
+      return this.isPayed && this.basket.service_deposit?.paid && !this.basket.service_deposit.settled;
+    },
+    statusLabel() {
+      return this.depositPaid ? this.$t("order_service.deposit.paid") : this.getStatusString(this.basket.status);
+    },
 
     isCOD() {
       return this.basket.status === Basket.Status.COD.code;
@@ -869,9 +876,16 @@ export default {
       ) => void = null,
       delivery_info = null,
       outcome_id: number | null = null,
+      serviceRefund: number | null = null,
     ) {
       const service = this.IS_VENDOR_PANEL && this.basket?.type === "SERVICE";
       const order = this.basket;
+      const noShow = !this.IS_VENDOR_PANEL && state === "CustomerNoShow";
+      if (noShow && (this.busy_update_state || !order?.service_deposit?.no_show_quote ||
+        order.service_deposit.no_show_quote.amount !== serviceRefund || order.id != this.$route.params.basket_id)) {
+        callback?.(false);
+        return;
+      }
       if (this.vendorReadOnly || (service && (this.busy_update_state || (this.vendorNoShow && state !== "Undo") ||
         order.vendor_id != this.$route.params.vendor_id || order.id != this.$route.params.vendor_order_id))) {
         if (callback) callback(false);
@@ -904,10 +918,11 @@ export default {
             list: list,
             delivery_info: delivery_info,
             ...(service && state === "Undo" ? { outcome_id } : {}),
+            ...(noShow ? { confirm: true, service_refund_check: serviceRefund } : {}),
           },
         )
         .then(({ data }) => {
-          if (service && order !== this.basket) {
+          if ((service || order.service_deposit) && order !== this.basket) {
             if (callback) callback(false);
             return;
           }
@@ -923,6 +938,8 @@ export default {
             );
 
             this.basket.delivery_state = data.delivery_state;
+            if (noShow) this.basket.status = data.status;
+            if (order.service_deposit && data.service_deposit) this.basket.service_deposit = data.service_deposit;
             if (service && "service_outcome" in data) this.basket.service_outcome = data.service_outcome;
             this.basket.delivery_at = data.delivery_at; // If existed!
             this.$emit("fetch-order"); //optional!

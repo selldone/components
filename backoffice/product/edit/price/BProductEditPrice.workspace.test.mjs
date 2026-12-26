@@ -5,6 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { compileTemplate, parse } from "@vue/compiler-sfc";
 import * as Vue from "vue";
+import { createI18n } from "vue-i18n";
 import ts from "typescript";
 
 const compile = (source) =>
@@ -26,6 +27,7 @@ class PricingRows extends Array {
 }
 const files = {
   price: "./BProductEditPrice.vue",
+  paymentStep: "./BServicePriceStep.vue",
   input: "../../../../ui/price/input/UPriceInput.vue",
   add: "../../extra-pricings/add/BProductExtraPricingAdd.vue",
   list: "../../extra-pricings/BProductExtraPricingList.vue",
@@ -1028,6 +1030,311 @@ function parentFixture({
   full.state.setStepEditor(price.state, 7);
   return { price, full };
 }
+
+test("service pricing keeps the full unit price and saves only a valid reservation deposit", async () => {
+  for (const mode of ["add", "edit"]) {
+    const { price, full } = parentFixture({ type: "SERVICE", mode });
+    const { state, descriptor } = price;
+    const nodes = () => renderedNodes(descriptor, state);
+    const choose = nodes().find(node => node.type === "v-radio-group").props["onUpdate:modelValue"];
+    assert.ok(nodes().some(node => node.type === "v-radio" && node.props.value === "DEPOSIT"));
+    edit(state, "price", 100);
+    choose("DEPOSIT");
+    const field = nodes().find(node => node.props?.label?.endsWith?.("service.deposit_input"));
+    assert.equal(field.props.currency.code, "USD");
+    for (const amount of [0, -1, 0.001, NaN, 95, 100]) {
+      field.props["onUpdate:modelValue"](amount);
+      assert.equal(state.prepareSave(), false);
+      assert.equal(state.serviceFlow.nodes[2].caption, "");
+    }
+    await full.state.submitStep();
+    assert.equal(full.requests.length, 0);
+    field.props["onUpdate:modelValue"](20);
+    assert.equal(state.prepareSave(), true);
+    const preview = nodes();
+    const diagram = preview.findIndex(node => node.type === "s-article-flow");
+    const receipt = preview.findIndex(node => node.type === "aside" && node.props.class.includes("workspace-receipt"));
+    assert.ok(receipt >= 0 && diagram > receipt);
+    const flow = preview[diagram].props.block;
+    assert.deepEqual(plain(flow.nodes.map(node => node.caption)), ["20.00 USD", state.$t("add_product.pricing.workspace.service.confirm_caption"), "75.00 USD"]);
+    assert.equal(state.product.outputs, undefined);
+    full.state.serviceInventoryExternal = mode === "edit";
+    await full.state.submitStep();
+    const request = full.requests[0];
+    assert.equal(request.payload.pricing, "FIX");
+    assert.equal(request.payload.service_deposit, 20);
+    assert.equal(request.payload.service_deposit_type, "fixed");
+    assert.equal(request.payload.service_deposit_cancel_refund, 100);
+    assert.equal(request.payload.service_deposit_no_show_refund, 100);
+    assert.equal(request.payload.price, 100);
+    assert.equal(Object.hasOwn(request.payload, "outputs"), mode === "add");
+    request.resolve({ product: { ...state.product, outputs: { service_deposit: 20 } } });
+    await setImmediate();
+    assert.equal(state.servicePriceMethod, "DEPOSIT");
+    assert.equal(state.hasUnsavedChanges, false);
+    choose("FIX");
+    assert.equal(state.hasUnsavedChanges, true);
+    state.discardChanges();
+    assert.equal(state.serviceDeposit, 20);
+    choose("AGREEMENT");
+    full.state.editProduct();
+    assert.equal(full.requests[1].payload.service_deposit, null);
+    assert.deepEqual(Object.keys(full.requests[1].payload).filter(key => key.startsWith("service_deposit")), ["service_deposit"]);
+    assert.equal(full.requests[1].payload.pricing, "AGREEMENT");
+    full.requests[1].resolve({ product: { ...state.product, outputs: {} } });
+    await setImmediate();
+    assert.equal(state.hasUnsavedChanges, false);
+  }
+});
+
+test("percent deposits and each refund rate save together and survive method changes and discard", async () => {
+  const { price, full } = parentFixture({ type: "SERVICE" });
+  const { state, descriptor } = price;
+  edit(state, "price", 100);
+  state.selectServiceMethod("DEPOSIT");
+  state.serviceDeposit = 20;
+  const render = () => renderedNodes(descriptor, state);
+  const toggle = render().find(node => node.type === "v-btn-toggle");
+  toggle.props["onUpdate:modelValue"]("percent");
+  const nodes = render();
+  const field = name => nodes.find(node => node.props?.label?.endsWith?.("service." + name));
+  assert.equal(field("deposit_percent").props.modelValue, 20);
+  assert.deepEqual(plain(state.serviceFlow.nodes.map(step => step.caption)), ["19.00 USD", state.$t("add_product.pricing.workspace.service.confirm_caption"), "76.00 USD"]);
+  field("refund_cancel").props["onUpdate:modelValue"](75);
+  field("refund_no_show").props["onUpdate:modelValue"](0);
+  assert.match(state.refundPreview(75), /14\.25 USD/);
+  assert.match(state.refundPreview(0), /0\.00 USD/);
+  assert.equal(state.product.outputs, undefined);
+  state.selectServiceMethod("AGREEMENT");
+  assert.equal(state.serviceDepositChanged, false, "The unsaved deposit is inactive");
+  state.selectServiceMethod("DEPOSIT");
+  const contract = {
+    service_deposit: 20, service_deposit_type: "percent", service_deposit_cancel_refund: 75, service_deposit_no_show_refund: 0,
+  };
+  assert.deepEqual(plain(state.serviceDepositPayload), contract);
+  await full.state.submitStep();
+  const request = full.requests[0];
+  for (const [key, value] of Object.entries(contract)) assert.equal(request.payload[key], value);
+  request.resolve({ product: { ...state.product, outputs: contract } });
+  await setImmediate();
+  assert.equal(state.hasUnsavedChanges, false);
+  state.serviceDepositRefunds.cancel = 50;
+  assert.equal(state.hasUnsavedChanges, true, "Changing only one refund rate is an edit");
+  state.serviceDepositType = "fixed";
+  assert.equal(state.serviceDepositAmount, 20);
+  state.discardChanges();
+  assert.deepEqual(plain(state.serviceDepositPayload), contract);
+  assert.equal(state.hasUnsavedChanges, false);
+  const reopened = fixture("price", { product: state.product }).state;
+  assert.deepEqual(plain(reopened.serviceDepositPayload), contract);
+  assert.equal(reopened.hasUnsavedChanges, false);
+  reopened.serviceDepositType = "fixed";
+  assert.equal(reopened.hasUnsavedChanges, true, "Changing only the unit is an edit");
+  state.busy = true;
+  for (const node of render().filter(node => node.type === "v-btn-toggle" || node.props?.suffix === "%")) {
+    assert.equal(node.props.disabled, true);
+  }
+});
+
+test("percent deposits must leave two positive amounts and refunds must be whole percentages", () => {
+  const { price, full } = parentFixture({ type: "SERVICE", mode: "add" });
+  const { state } = price;
+  state.selectServiceMethod("DEPOSIT");
+  state.serviceDepositType = "percent";
+  for (const value of ["", null, NaN, -1, 0, 0.001, 0.01, 99.99, 100, 101]) {
+    state.serviceDeposit = value;
+    assert.equal(state.prepareSave(), false, String(value));
+    assert.equal(state.serviceDepositAmount, null);
+  }
+  state.serviceDeposit = 12.25;
+  assert.equal(state.serviceDepositAmount, 5.59);
+  assert.equal(state.percentAmount(9.95, 50), 4.98, "Half a cent rounds up at checkout and in refund previews");
+  edit(state, "currency", price.modules.currency.Currency.IRR);
+  assert.equal(state.serviceDepositAmount, 6);
+  state.serviceDeposit = 1;
+  assert.equal(state.prepareSave(), false, "The advance would round to zero");
+  state.serviceDeposit = 50;
+  for (const reason of ["cancel", "no_show"]) {
+    for (const value of ["", null, NaN, -1, 0.1, 101]) {
+      state.serviceDepositRefunds[reason] = value;
+      assert.equal(state.prepareSave(), false);
+      assert.equal(state.refundPreview(value), "");
+      full.state.addProduct();
+      assert.equal(full.requests.length, 0);
+    }
+    state.serviceDepositRefunds[reason] = reason === "cancel" ? 0 : 100;
+  }
+  assert.equal(state.prepareSave(), true);
+  full.state.addProduct();
+  const { payload, method } = full.requests[0];
+  assert.equal(method, "post");
+  assert.equal(payload.service_deposit, 50);
+  assert.equal(payload.service_deposit_type, "percent");
+  assert.equal(payload.service_deposit_cancel_refund, 0);
+  assert.equal(payload.service_deposit_no_show_refund, 100);
+});
+
+test("the deposit stays local on failed saves, across tabs and outside eligible shop pricing", async () => {
+  const { price, full } = parentFixture({ type: "SERVICE" });
+  const { state } = price;
+  state.product.outputs = { service_deposit: 12, type: "Booking" };
+  state.markSaved();
+  state.serviceDeposit = 10;
+  await full.state.submitStep();
+  full.requests[0].reject(new Error("Fixture offline"));
+  await setImmediate();
+  assert.equal(state.hasUnsavedChanges, true);
+  assert.equal(state.serviceDeposit, 10);
+  assert.equal(state.product.outputs.service_deposit, 12);
+  full.state.step = 2;
+  state.serviceDeposit = 0;
+  full.state.editProduct();
+  assert.equal(full.state.step, 7);
+  assert.equal(full.requests.length, 1);
+  state.discardChanges();
+  assert.equal(state.serviceDeposit, 12);
+  for (const settings of [
+    { isMarketplace: true },
+    { $route: { params: { vendor_id: 8 }, matched: [{ meta: { vendor: true } }] } },
+    ...["reselling", "parent_id", "vendor_id", "connect_id"].map(key => ({ product: { ...state.product, [key]: 1 } })),
+  ]) {
+    const restricted = fixture("price", { product: state.product, ...settings });
+    restricted.state.selectServiceMethod("DEPOSIT");
+    assert.equal(restricted.state.servicePriceMethod, "FIX");
+    assert.equal(restricted.state.serviceDepositChanged, false);
+    assert.ok(!renderedNodes(restricted.descriptor, restricted.state).some(node => node.props?.value === "DEPOSIT"));
+  }
+});
+
+test("booking previews use the draft refund rates without modifying the saved price or deposit", () => {
+  const { state, descriptor } = fixture("price", { product: {
+    type: "SERVICE", price: 100, outputs: {
+      service_deposit: 20, service_deposit_type: "percent",
+      service_deposit_cancel_refund: 50, service_deposit_no_show_refund: 0,
+    },
+  } });
+  const render = () => renderedNodes(descriptor, state);
+  const select = render().find(node => node.type === "select");
+  const preview = select.props["onUpdate:modelValue"];
+  const payload = plain(state.serviceDepositPayload);
+  assert.equal(state.bookingOutcome, "confirmed");
+  for (const [outcome, amount] of [["cancel", "9.50 USD"], ["no_show", "0.00 USD"]]) {
+    preview(outcome);
+    const diagram = render().find(node => node.type === "s-article-flow");
+    const steps = diagram.props.block.nodes;
+    assert.deepEqual(plain(steps.map(step => step.id)), ["deposit", outcome, "refund"]);
+    assert.equal(steps[0].caption, "19.00 USD");
+    assert.equal(steps[2].caption, amount);
+    assert.equal(state.hasUnsavedChanges, false);
+    assert.deepEqual(plain(state.serviceDepositPayload), payload);
+  }
+  state.serviceDepositRefunds.no_show = 25;
+  assert.equal(state.serviceFlow.nodes[2].caption, "4.75 USD");
+  state.serviceDepositRefunds.no_show = 101;
+  assert.equal(state.serviceFlow.nodes[2].caption, "");
+  state.discardChanges();
+  assert.equal(state.bookingOutcome, "confirmed");
+  assert.equal(state.serviceFlow.nodes[2].caption, "76.00 USD");
+  state.selectServiceMethod("FIX");
+  assert.ok(!render().some(node => node.type === "select"));
+});
+
+test("each price method and refund outcome renders an illustrated anchor for every step", () => {
+  const { state, descriptor } = fixture("price", { product: { type: "SERVICE" } });
+  const artwork = sfc("paymentStep");
+  for (const method of ["FIX", "AGREEMENT", "ESTIMATION", "DEPOSIT"]) {
+    state.selectServiceMethod(method);
+    for (const outcome of method === "DEPOSIT" ? ["confirmed", "cancel", "no_show"] : ["confirmed"]) {
+      state.bookingOutcome = outcome;
+      const flow = renderedNodes(descriptor, state).find(node => node.type === "s-article-flow");
+      for (const node of flow.props.block.nodes) {
+        const [icon] = flow.children["node-icon"]({ node });
+        const rendered = renderedNodes(artwork, icon.props);
+        assert.ok(rendered[0].props["data-flow-anchor"] != null);
+        assert.equal(rendered[0].props["aria-hidden"], "true");
+        const glyph = rendered.find(el => el.type === "svg" && el !== rendered[0]);
+        assert.ok(glyph.children.some(child => child.type === "g"), node.id);
+      }
+    }
+  }
+});
+
+test("service connectors wait for layout and follow LTR, RTL and stacked steps", () => {
+  const { state } = fixture("price", { product: { type: "SERVICE" } });
+  state.selectServiceMethod("FIX");
+  const box = (x, y) => ({ y, h: 136, anchor: { x, y, w: 100, h: 88 } });
+  assert.equal(state.serviceConnectors({}).length, 0);
+  for (const dir of [1, -1]) {
+    const links = state.serviceConnectors({ order: box(200 - dir * 160, 34), full: box(200, 0), provide: box(200 + dir * 160, 34) });
+    assert.equal(links.length, 2);
+    assert.equal(links[0].x, dir === 1 ? 140 : 360);
+    assert.equal(links[0].y, 34 + 88 * .6);
+    assert.ok(links[0].path.endsWith(" H" + (dir === 1 ? 196 : 304)));
+    for (const link of links) {
+      assert.match(link.path, / C/);
+      assert.ok(link.tip.includes(`l${dir * 5} 4`));
+    }
+  }
+  const stacked = state.serviceConnectors({ order: box(0, 0), full: box(34, 160), provide: box(0, 320) });
+  assert.match(stacked[0].path, /^M50 88 v.* C.*84 .* V156$/);
+  assert.match(stacked[1].path, /^M84 248 v.* C.*50 .* V316$/);
+});
+
+test("service payment diagrams use the English and Persian catalogs and English fallback", () => {
+  const { state, evaluate } = fixture("price", { product: { type: "SERVICE" } });
+  const catalog = locale => evaluate(readFileSync(new URL(
+    "../../../../../translate/dashboard/" + locale + ".ts", import.meta.url,
+  ), "utf8")).default;
+  const en = catalog("en"), fa = catalog("fa");
+  assert.deepEqual(Object.keys(fa.add_product.pricing.workspace.service), Object.keys(en.add_product.pricing.workspace.service));
+  const i18n = createI18n({
+    legacy: false, locale: "en", fallbackLocale: "en", messages: { en, fa, fr: {} },
+    missingWarn: false, fallbackWarn: false,
+  }).global;
+  state.$t = i18n.t;
+  for (const locale of ["en", "fa", "fr"]) {
+    i18n.locale.value = locale;
+    state.$vuetify.locale.isRtl = locale === "fa";
+    const copy = (locale === "fa" ? fa : en).add_product.pricing.workspace.service;
+    const prefix = "add_product.pricing.workspace.service.";
+    for (const key of ["deposit_type", "deposit_percent", "percent_help", "invalid_percent", "refund_cancel", "refund_no_show", "refund_help", "invalid_refund", "booking_outcome", "confirmed"]) {
+      assert.equal(state.$t(prefix + key), copy[key]);
+    }
+    const summary = state.$t(prefix + "refund_summary", { cancel: 75, no_show: 0 });
+    assert.match(summary, /75.*0/);
+    assert.doesNotMatch(summary, /[{}]/);
+    assert.match(state.$t(prefix + "refund_preview", { amount: "12 USD" }), /12 USD/);
+    for (const [method, steps] of Object.entries({
+      FIX: ["order", "full", "provide"],
+      DEPOSIT: ["deposit", "confirm", "balance"],
+      AGREEMENT: ["request", "agree", "bills"],
+      ESTIMATION: ["request", "estimate", "bills"],
+    })) {
+      state.selectServiceMethod(method);
+      const flow = state.serviceFlow;
+      assert.equal(flow.description, (locale === "fa" ? fa : en).add_product.pricing.workspace.service[method]);
+      assert.deepEqual(plain(flow.nodes.map(node => node.id)), steps);
+      assert.deepEqual(plain(flow.edges.map(edge => edge.to)), steps.slice(1));
+      for (const node of flow.nodes) {
+        assert.ok(node.label && node.description);
+        assert.doesNotMatch(node.label + node.description + node.caption, /add_product\./);
+        if (locale === "fa") assert.match(node.label, /[\u0600-\u06ff]/);
+      }
+    }
+    state.selectServiceMethod("DEPOSIT");
+    state.serviceDeposit = 10;
+    for (const outcome of ["cancel", "no_show"]) {
+      state.bookingOutcome = outcome;
+      state.serviceDepositRefunds[outcome] = outcome === "cancel" ? 50 : 0;
+      const [, action, refund] = state.serviceFlow.nodes;
+      assert.equal(action.label, copy[outcome]);
+      assert.equal(action.caption, copy[outcome + "_caption"]);
+      assert.equal(action.description, copy[outcome + "_help"]);
+      assert.equal(refund.description, copy.refund_help_step);
+      assert.equal(refund.label, outcome === "cancel" ? copy.refund_rate.replace("{rate}", state.formatSummaryNumber(50)) : copy.refund);
+    }
+  }
+});
 
 test("Edit and Add Price submit exactly one native owner PUT and advance only after canonical success", async () => {
   for (const mode of ["edit", "add"]) {

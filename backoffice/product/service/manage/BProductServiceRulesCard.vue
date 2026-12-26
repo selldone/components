@@ -30,6 +30,7 @@
       ref="timezone"
       :model-value="timezone"
       :items="timezones"
+      :custom-filter="serviceTimezoneFilter"
       :disabled="disabled"
       :label="tr('timezone')"
       :placeholder="kind === 'reserve' ? c('zone_placeholder') : undefined"
@@ -79,6 +80,7 @@
 </template>
 
 <script lang="ts">
+import { serviceTimezoneFilter } from "@selldone/core-js/utils/date/service-timezones";
 export default {
   name: "BProductServiceRulesCard",
   emits: ["update:timezone", "time", "weekly"],
@@ -107,6 +109,7 @@ export default {
   mounted() { this.timer = setInterval(() => { this.now = Date.now(); }, 30000); },
   beforeUnmount() { if (this.timer !== null) clearInterval(this.timer); },
   methods: {
+    serviceTimezoneFilter,
     tr(key: string) { return this.$t("service_design.refined." + key); },
     c(key: string, values: Record<string, unknown> = {}) { return this.$t("service_design.refined.config." + key, values); },
     timeKey(field: string) {

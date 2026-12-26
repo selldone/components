@@ -57,7 +57,7 @@
 
     <p v-if="modern" class="sd-modern-subtitle b-order-cart-modern__subtitle">
       <span>{{ $t(basketSubtitle) }}</span>
-      <v-tooltip location="top" content-class="sd-modern-tooltip text-start" :open-on-click="true" :open-on-focus="true">
+      <v-tooltip v-if="!basket.service_deposit" location="top" content-class="sd-modern-tooltip text-start" :open-on-click="true" :open-on-focus="true">
         <template #activator="{ props }">
           <v-btn v-bind="props" :icon="modernVendorPanel ? true : 'info_outline'" variant="text" class="sd-modern-icon-button sd-modern-info-button b-order-cart-modern__help" :aria-label="$t(isModernHyper ? 'process_center.modern.hyper_basket_help' : 'process_center.modern.basket_help')"><b-vendor-order-icon v-if="modernVendorPanel" name="info" :size="14" /></v-btn>
         </template>
@@ -112,7 +112,7 @@
       <div v-show="inlineItems || force_show_items">
         <b-order-cart
           ref="basket_items_list"
-          :checkable="inlineItems ? !isConfirmDisabled : !isActionDisabled && !cartReadonly"
+          :checkable="!basket.service_deposit && (inlineItems ? !isConfirmDisabled : !isActionDisabled && !cartReadonly)"
           :is-role-panel="isRolePanel"
           :items="items"
           :readonly="cartReadonly"
@@ -373,13 +373,13 @@
         {{ $t(isActionDisabled && (isModernFulfillment || basket.type === ProductType.PHYSICAL.code) ? 'process_center.modern.basket_locked_after_shipment' : 'process_center.modern.basket_read_only') }}
       </p>
       <p v-else-if="inlineItems" class="b-order-cart-modern__count" aria-live="polite" aria-atomic="true">
-        <span v-if="selectionCount">{{ $t('process_center.modern.basket_units_selected', selectionCount) }}</span>
+        <span v-if="selectionCount && !basket.service_deposit">{{ $t('process_center.modern.basket_units_selected', selectionCount) }}</span>
       </p>
       <p v-else-if="modern" class="b-order-cart-modern__guidance">
         {{ $t(isModernFulfillment ? 'process_center.modern.fulfillment_basket_guidance' : isFile ? 'process_center.modern.file_basket_guidance' : isService ? 'process_center.modern.service_basket_guidance' : isSubscription ? 'process_center.modern.subscription_basket_guidance' : 'process_center.modern.basket_guidance') }}
       </p>
       <v-btn
-        v-if="inlineItems ? !cartReadonly : !readonly"
+        v-if="inlineItems || basket.service_deposit ? !cartReadonly : !readonly"
         :class="{ disabled: isActionDisabled, 'sd-modern-button': modern, 'sd-modern-button--x-large': modern && in_this_step && !isConfirmDisabled, 'sd-modern-button--primary': modernVendorPanel && in_this_step && !isConfirmDisabled }"
         :disabled="modern ? isConfirmDisabled : undefined"
         :color="modern ? in_this_step && !isConfirmDisabled ? 'primary' : undefined : in_this_step ? 'primary' : '#000'"
@@ -496,6 +496,9 @@ export default {
       return this.modern && !this.isRolePanel;
     },
     basketSubtitle() {
+      if (this.basket.service_deposit?.paid && this.in_this_step && !this.basket.reject && !this.basket.withdraw) {
+        return this.reservationPending ? "order_service.deposit.approve" : "order_service.deposit.confirm_all";
+      }
       if (this.isModernHyper) return 'process_center.modern.hyper_basket_subtitle';
       if (this.isPOS) return 'process_center.modern.pos_basket_subtitle';
       // Codes and files have no quantity to adjust, so the vendor only chooses what to provide.
@@ -535,6 +538,8 @@ export default {
         : { tone: "warning", label: "vendor_fulfillment.items_needs_confirmation" };
     },
     cartReadonly() {
+      if (this.basket.service_deposit && (!this.in_this_step || !this.basket.service_deposit.paid ||
+        this.basket.reject || this.basket.withdraw || this.reservationPending)) return true;
       if (!this.inlineItems) return this.readonly;
       if (this.readonly || this.isModernHyper || this.isActionDisabled || this.basket.reject) return true;
       return this.isModernFulfillment ? this.basket.status !== Basket.Status.Payed.code : !this.isPayedOrCOD;
@@ -604,6 +609,9 @@ export default {
     },
     isPayedOrCOD() {
       return [Basket.Status.Payed.code, Basket.Status.COD.code].includes(this.basket.status);
+    },
+    reservationPending() {
+      return this.items.some(item => item.service_reservation && item.service_reservation.status !== "confirmed");
     },
 
     initial_select_all() {
@@ -684,16 +692,14 @@ export default {
   },
   methods: {
     orderConfirm() {
-      if (this.modern && this.isConfirmDisabled) return;
-      let list = [];
+      if ((this.modern || this.basket.service_deposit) && this.isConfirmDisabled) return;
       this.busy = true;
 
-      this.$refs.basket_items_list.getCheckedItems().forEach((item) => {
-        list.push(item.id);
-      });
+      // Confirm the entire reservation at its checkout price, including every service.
+      const selected = this.basket.service_deposit ? this.items : this.$refs.basket_items_list.getCheckedItems();
 
       this.$emit("confirm-order", {
-        list: list,
+        list: selected.map(item => item.id),
         callback: (success: boolean, items: BasketItem[]) => {
           this.busy = false;
 
