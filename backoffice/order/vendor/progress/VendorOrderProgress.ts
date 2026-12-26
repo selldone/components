@@ -107,8 +107,9 @@ export function vendorOrderProgress(order, pending = 0) {
   const reached = flow === FILE ? (!paid ? 1 : confirmed ? 3 : 2) : states.indexOf(order?.delivery_state) + 1;
   const canceled = order?.status === "Canceled";
   const rejected = !canceled && !!order?.reject;
-  // Only goods may be paid on delivery; everything else starts after its payment.
-  const waiting = !canceled && !(flow === SHIPPED ? ["Payed", "COD"] : ["Payed"]).includes(order?.status);
+  // Pay-on-site service bookings are actionable before payment.
+  const active = flow === SERVICE ? ["Reserved", "Payed"] : flow === SHIPPED ? ["Payed", "COD"] : ["Payed"];
+  const waiting = !canceled && !active.includes(order?.status);
   const stopped = canceled || rejected;
 
   const stages = steps.map((stage, index) => ({
@@ -131,7 +132,9 @@ export function vendorOrderProgress(order, pending = 0) {
           ? { key: "service_approval", target: "schedule" }
           : flow === VIRTUAL && reached === 3 && pending
             ? { key: "virtual_missing", target: "items" }
-            : actions[reached];
+            : flow === SERVICE && order.status === "Reserved" && reached === 1
+              ? { key: "service_review", target: "booking" }
+              : actions[reached];
 
   // The vendor has nothing left to do, even when the shop still has to mark the order as delivered.
   const done = !stopped && (reached === steps.length || next.key === "virtual_ready");

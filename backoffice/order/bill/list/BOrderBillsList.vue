@@ -52,6 +52,31 @@
       </div>
     </v-list-subheader>
 
+    <section v-if="cashReceipt" class="sd-modern-widget b-order-bills-modern__cash" :aria-busy="!!cash_action">
+      <div class="sd-modern-notice">
+        <v-icon size="18" aria-hidden="true">payments</v-icon>
+        <div class="sd-modern-notice__content">
+          <strong>{{ $t('process_center.bills.cash_report', { vendor: cashReceipt.vendor_id, bill: cashReceipt.bill_id }) }}</strong>
+          <div class="b-order-bills-modern__cash-amount">
+            <u-price :amount="cashReceipt.price" :currency="cashReceipt.currency" />
+            <time :datetime="cashReceipt.created_at">{{ getLocalTimeStringSmall(cashReceipt.created_at) }}</time>
+          </div>
+          <p>{{ $t('process_center.bills.cash_guidance') }}</p>
+          <p v-if="canReviewCash && !cashGateway">{{ $t('process_center.bills.cash_gateway_needed', { currency: cashReceipt.currency }) }}</p>
+        </div>
+      </div>
+      <div v-if="canReviewCash" class="b-order-bills-modern__cash-actions">
+        <v-btn class="sd-modern-button" variant="outlined" :loading="cash_action === 'decline'"
+               :disabled="busy_fetch || !!cash_action" @click="reviewCash('decline')">
+          <v-icon start size="17" aria-hidden="true">close</v-icon>{{ $t('process_center.bills.cash_decline') }}
+        </v-btn>
+        <v-btn class="sd-modern-button" variant="flat" color="primary" :loading="cash_action === 'received'"
+               :disabled="busy_fetch || !!cash_action || !cashGateway" @click="reviewCash('received')">
+          <v-icon start size="17" aria-hidden="true">done</v-icon>{{ $t('process_center.bills.cash_received') }}
+        </v-btn>
+      </div>
+    </section>
+
     <!-- -------------- Search -------------- -->
 
     <section class="s-table-loading" :class="{ 'sd-modern-widget b-order-bills-modern__list': isModern }" :aria-busy="busy_fetch">
@@ -459,6 +484,8 @@ export default {
 
       //---------------------------
       busy_sync: false,
+      vendor_cash_receipt: null,
+      cash_action: null,
 
       //---------------------------
       dialog_detail: false,
@@ -478,6 +505,26 @@ export default {
     },
     billContext() {
       return `${this.shop.id}:${this.basket.type}:${this.basket.id}`;
+    },
+    cashReceipt() {
+      const report = this.vendor_cash_receipt;
+      if (!this.isModern || !this.isService || this.$route.name !== "BPageOrderServiceBills" ||
+          report?.status !== "pending" || !report.created_at ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(report.receipt_id) ||
+          !Number.isSafeInteger(report.bill_id) || report.bill_id < 1 ||
+          !Number.isSafeInteger(report.vendor_id) || report.vendor_id < 1 ||
+          !Number.isFinite(report.price) || report.price <= 0 ||
+          !/^[A-Z]{3,12}$/.test(report.currency) || report.currency !== this.basket.currency) return null;
+      return report;
+    },
+    canReviewCash() {
+      return !!this.cashReceipt && this.basket.status !== "Canceled" && !!this.writeShopAccess?.("ORDERS");
+    },
+    cashGateway() {
+      const currency = this.cashReceipt?.currency;
+      return currency && this.shop.shop_gateways?.find(({ enable, gateway }) =>
+        enable && gateway?.enable && gateway.currency === currency &&
+        gateway.code === `cash_${currency.toLowerCase()}`)?.gateway.code;
     },
     canSyncBills() {
       // Provider synchronization writes bills; the server retains ORDER_WRITE and ORDERS permission checks.
@@ -542,6 +589,8 @@ export default {
   },
   watch: {
     billContext() {
+      this.vendor_cash_receipt = null;
+      this.cash_action = null;
       if (!this.modern) return;
       this.list_request_id++;
       this.dialog_detail = false;
@@ -569,8 +618,52 @@ export default {
     }, window.SERACH_THROTTLE),
   },
   created() {},
+  beforeUnmount() {
+    this.vendor_cash_receipt = null;
+    this.list_request_id++;
+  },
 
   methods: {
+    reviewCash(action: "received" | "decline") {
+      if (!this.canReviewCash || this.busy_fetch || this.cash_action) return;
+      const report = this.cashReceipt;
+      const context = this.billContext;
+      const received = action === "received";
+      if (received ? !this.cashGateway : action !== "decline") return;
+      const label = this.$t(received ? "process_center.bills.cash_received" : "process_center.bills.cash_decline");
+      const message = this.$t(received ? "process_center.bills.cash_verify" : "process_center.bills.cash_decline_verify",
+        { bill: report.bill_id, amount: report.price, currency: report.currency });
+      NotificationService.openConfirmationAlert(label, message, label, async () => {
+        // A refresh, a different order or a lost permission invalidates this confirmation.
+        if (context !== this.billContext || this.cashReceipt !== report || !this.canReviewCash || this.busy_fetch || this.cash_action ||
+            (received && !this.cashGateway)) return;
+        this.cash_action = action;
+        try {
+          // A decline also uses the bill's CASH route, without requiring an active gateway.
+          const gateway = received ? this.cashGateway : `cash_${report.currency.toLowerCase()}`;
+          const url = window.API.POST_CONFIRM_CASH_PAYMENT_FOR_BILL_MANUALLY(
+            this.shop.id, this.basket.id, report.bill_id, gateway);
+          const { data } = await axios.post(url, {
+            vendor_cash_action: action,
+            vendor_cash_receipt_id: report.receipt_id,
+          });
+          if (context !== this.billContext || this.cashReceipt?.receipt_id !== report.receipt_id) return;
+          if (data.error || !data.success || (received ? data.status !== "Payed" : data.cash_receipt_status !== "declined")) {
+            NotificationService.showErrorAlert(null, data.error_msg || this.$t("process_center.bills.cash_failed"));
+            return;
+          }
+          this.vendor_cash_receipt = null;
+          NotificationService.showSuccessAlert(null, this.$t(received
+            ? "process_center.notifications.set_payment_in_cash_success" : "process_center.bills.cash_declined"));
+          this.refreshBills();
+          this.$emit("fetch-order");
+        } catch (error) {
+          if (this.cashReceipt?.receipt_id === report.receipt_id) NotificationService.showLaravelError(error);
+        } finally {
+          if (context === this.billContext) this.cash_action = null;
+        }
+      });
+    },
     billRowProps({ item }) {
       if (!this.isModern) return { class: 'row-hover' };
       return {
@@ -651,6 +744,7 @@ export default {
         .then(({ data }) => {
           if (!isCurrent()) return;
           if (modern_request && data.error) {
+            this.vendor_cash_receipt = null;
             this.fetch_error = true;
             this.bills = [];
             this.totalItems = 0;
@@ -659,6 +753,7 @@ export default {
           }
           this.totalItems = data.total;
           this.bills = data.bills;
+          this.vendor_cash_receipt = modern_request && this.isService ? data.vendor_cash_receipt ?? null : null;
           this.emptyStateLoaded = Array.isArray(data.bills);
           if (modern_request && selected_id && this.selected_bill?.id === selected_id) {
             const current_bill = data.bills.find((bill) => bill.id === selected_id);
@@ -668,6 +763,7 @@ export default {
         .catch((e) => {
           if (!isCurrent()) return;
           if (modern_request) {
+            this.vendor_cash_receipt = null;
             this.fetch_error = true;
             this.bills = [];
             this.totalItems = 0;
@@ -740,6 +836,25 @@ export default {
   font-size: 13px;
   line-height: 20px;
   text-align: start;
+
+  &__cash {
+    padding: 20px;
+    margin-block-end: 16px;
+  }
+  &__cash-amount, &__cash-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-block: 6px;
+  }
+  &__cash-actions {
+    justify-content: flex-end;
+    margin-block: 12px 0;
+  }
+  &__cash-actions .sd-modern-button {
+    min-height: 44px;
+  }
 
   &__header {
     align-items: flex-start;

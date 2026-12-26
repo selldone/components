@@ -35,6 +35,25 @@ export function getServiceClock(timezone, now = Date.now()) {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 
+// Calendar controls use decimal hours, while the cart protocol stores integer clock parts.
+export function appointmentSlots(hours, duration = 60) {
+  if (!Array.isArray(hours) || ![15, 20, 30, 45, 60].includes(duration)) return [];
+  const slots = [];
+  let next = 0;
+  for (let hour = 0; hour < 24; hour++) {
+    const end = (hour + 1) * 60;
+    if (!hours.includes(hour || 24)) {
+      next = end;
+      continue;
+    }
+    while (next + duration <= end) {
+      slots.push((Math.floor(next / 60) || 24) + (next % 60) / 60);
+      next += duration;
+    }
+  }
+  return slots;
+}
+
 export function getAppointmentHours(outputs, date, now = Date.now()) {
   const timezone = getServiceTimezone(outputs);
   date = getAppointmentDate(date);
@@ -44,6 +63,7 @@ export function getAppointmentHours(outputs, date, now = Date.now()) {
   )) return [];
   const clock = getServiceClock(timezone, now);
   if (date < clock.date) return [];
+  if (outputs.max_days_ahead != null && Date.parse(date) - Date.parse(clock.date) > outputs.max_days_ahead * 86400000) return [];
   const weekday = WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
   const hours = outputs.days?.[weekday];
   if (!Array.isArray(hours)) return [];
@@ -59,17 +79,22 @@ export function getAppointmentHours(outputs, date, now = Date.now()) {
     const local = localParts(instant);
     return Date.UTC(Number(local.year), Number(local.month) - 1, Number(local.day), Number(local.hour), Number(local.minute)) - instant;
   }));
-  const isAvailable = (hour) => {
-    if (!Number.isInteger(hour) || hour < 1 || hour > 24) return false;
-    const wallTime = Date.parse(`${date}T${String(hour % 24).padStart(2, "0")}:00:00Z`);
+  const isAvailable = (slot) => {
+    const hour = Math.floor(slot) % 24;
+    const minute = Math.round(slot * 60) % 60;
+    const wallTime = Date.parse(date) + (hour * 60 + minute) * 60000;
     const matches = [...offsets].map((offset) => wallTime - offset).filter((instant) => {
       const local = localParts(instant);
-      return `${local.year}-${local.month}-${local.day}` === date && Number(local.hour) === hour % 24 && Number(local.minute) === 0;
+      return `${local.year}-${local.month}-${local.day}` === date && Number(local.hour) === hour && Number(local.minute) === minute;
     });
-    // Skip nonexistent or ambiguous DST hours; the server remains authoritative.
-    return matches.length === 1 && matches[0] > now;
+    if (matches.length !== 1 || matches[0] <= now || matches[0] < now + (outputs.min_notice_minutes ?? 0) * 60000) return false;
+    if (offsets.size === 1) return true;
+    // Keep a slot ending exactly at a clock change, but skip any that cross it.
+    const elapsed = (outputs.slot_minutes ?? 60) - 1;
+    const last = localParts(matches[0] + elapsed * 60000);
+    return Number(last.hour) * 60 + Number(last.minute) === hour * 60 + minute + elapsed;
   };
-  return [...new Set(hours.filter(isAvailable))].sort((a, b) => a % 24 - b % 24);
+  return appointmentSlots(hours, outputs.slot_minutes).filter(isAvailable);
 }
 
 /** Whether the requested local time is over; the server refuses such a request at checkout. */
@@ -78,7 +103,8 @@ export function isAppointmentPast(appointment, timezone, now = Date.now()) {
   if (!timezone || !date || !Number.isInteger(appointment.hour)) return false;
   const clock = getServiceClock(timezone, now);
   // Native hour 24 is midnight at the start of the selected date.
-  return date < clock.date || (date === clock.date && appointment.hour % 24 <= clock.hour);
+  const minute = Number(new Intl.DateTimeFormat("en", { timeZone: timezone, minute: "numeric" }).format(now));
+  return date < clock.date || (date === clock.date && (appointment.hour % 24) * 60 + (appointment.minute ?? 0) <= clock.hour * 60 + minute);
 }
 
 export function formatAppointmentRequest(appointment, locale) {
@@ -86,7 +112,9 @@ export function formatAppointmentRequest(appointment, locale) {
   const hour = appointment?.hour;
   if (!date || !Number.isInteger(hour) || hour < 1 || hour > 24) return null;
   // Native hour 24 is midnight on the selected date, not the following date.
-  const instant = new Date(`${date}T${String(hour % 24).padStart(2, "0")}:00:00Z`);
+  const minute = appointment.minute ?? 0;
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return null;
+  const instant = new Date(Date.parse(date) + ((hour % 24) * 60 + minute) * 60000);
   return new Intl.DateTimeFormat(locale, {
     timeZone: "UTC", year: "numeric", month: "short", day: "numeric",
     hour: "2-digit", minute: "2-digit", hourCycle: "h23",

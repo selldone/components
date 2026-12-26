@@ -43,6 +43,7 @@
             @time="setTime"
             @weekly="$emit('navigate', 'weekly')"
           />
+          <b-product-service-slots v-if="has_reserve && outputs.timezone" :outputs="outputs" :disabled="readOnly" :locked="upcoming > 0" @change="setSlotRule" />
           <section v-if="isRental" class="sd-modern-widget b-svc-card">
             <header class="b-svc-head">
               <div class="b-svc-head__title">
@@ -135,6 +136,7 @@
               <header class="b-service-config__heading"><v-icon size="19" aria-hidden="true">{{ has_reserve ? 'schedule' : 'date_range' }}</v-icon><div><h3>{{ tr(has_reserve ? 'weekly_title' : 'dates_title') }}</h3><p>{{ tr(has_reserve ? 'weekly_help' : 'dates_help') }}</p></div></header>
               <v-autocomplete ref="timezoneSelect" v-model="outputs.timezone" :items="timezones" :disabled="readOnly" :label="tr('timezone')" :hint="tr(has_booking ? 'dates_timezone_help' : 'timezone_help')" persistent-hint clearable variant="underlined" class="sd-modern-underlined-field b-service-config__timezone" />
               <template v-if="has_reserve">
+                <b-product-service-slots v-if="outputs.timezone" :outputs="outputs" :disabled="readOnly" :locked="upcoming > 0" @change="setSlotRule" />
                 <u-time-week-picker v-model="outputs.days" modern editable :class="{ 'disabled-no-filter': readOnly }" />
                 <p class="sd-modern-notice b-service-config__notice"><v-icon class="sd-modern-notice__icon" size="16">info_outline</v-icon><span class="sd-modern-notice__content">{{ tr(outputs.timezone ? 'request_help' : 'legacy_weekly_help') }}</span></p>
               </template>
@@ -258,6 +260,8 @@
         weekdays.
       </v-list-subheader>
 
+      <v-autocomplete v-model="outputs.timezone" :disabled="readOnly" :items="timezones" :label="tr('timezone')" clearable />
+      <b-product-service-slots v-if="outputs.timezone" :outputs="outputs" :disabled="readOnly" :locked="upcoming > 0" @change="setSlotRule" />
       <u-time-week-picker
         v-model="outputs.days"
         class="my-2 max-width-field-large mx-auto"
@@ -415,6 +419,7 @@ import BProductServiceRentalTerms from "./BProductServiceRentalTerms.vue";
 import { compactRentalTerms, rentalTermsError } from "./rental-terms";
 import BProductServiceModelCard from "./BProductServiceModelCard.vue";
 import BProductServiceRulesCard from "./BProductServiceRulesCard.vue";
+import BProductServiceSlots from "./BProductServiceSlots.vue";
 import BProductServiceConfirmCard from "./BProductServiceConfirmCard.vue";
 import BProductServiceChecklist from "./BProductServiceChecklist.vue";
 import BProductServiceDurationCard from "./BProductServiceDurationCard.vue";
@@ -435,6 +440,7 @@ export default {
     BProductServiceRentalTerms,
     BProductServiceModelCard,
     BProductServiceRulesCard,
+    BProductServiceSlots,
     BProductServiceConfirmCard,
     BProductServiceChecklist,
     BProductServiceDurationCard,
@@ -640,7 +646,12 @@ export default {
       }
       const legacyDuration = this.numberValue(next.days);
       if (form.includes('reserve')) next.days = next.days && typeof next.days === 'object' && !Array.isArray(next.days) ? next.days : {};
-      else delete next.days;
+      else {
+        delete next.days;
+        delete next.slot_minutes;
+        delete next.min_notice_minutes;
+        delete next.max_days_ahead;
+      }
       if (form.includes('subscription')) next.subscription = next.subscription ?? (Number.isFinite(legacyDuration) ? legacyDuration : 30);
       else delete next.subscription;
       if (form.includes('tasks')) next.tasks = Array.isArray(next.tasks) ? next.tasks : [];
@@ -669,6 +680,11 @@ export default {
       this.modelPickerOpen = this.workspace;
       this.validationMessage = '';
       this.previewRevision++;
+    },
+    setSlotRule(key, value) {
+      if (this.readOnly || (key === 'slot_minutes' && this.upcoming > 0)) return;
+      if (value == null) delete this.outputs[key];
+      else this.outputs[key] = value;
     },
     numberValue(value) {
       if (typeof value === 'number') return value;
@@ -735,6 +751,13 @@ export default {
       }
       if (!error && this.has_reserve && this.outputs.capacity && Object.hasOwn(this.outputs.capacity, 'hourly') && !this.outputs.timezone)
         error = 'invalid_timezone';
+      if (this.has_reserve && !this.outputs.timezone && !error) {
+        delete this.outputs.slot_minutes;
+        delete this.outputs.min_notice_minutes;
+        delete this.outputs.max_days_ahead;
+      }
+      if (!error && this.has_reserve && [['min_notice_minutes', 5270400], ['max_days_ahead', 3660]].some(([field, max]) =>
+        this.outputs[field] != null && (!Number.isInteger(this.outputs[field]) || this.outputs[field] < 0 || this.outputs[field] > max))) error = 'invalid_slot_window';
       const credit = this.numberValue(this.outputs.charge);
       const tasks = this.outputs.tasks;
       if (!error && this.has_subscription && (!Number.isInteger(this.duration) || this.duration < 1 || this.duration > 36500)) error = 'invalid_duration';

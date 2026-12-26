@@ -99,7 +99,7 @@
               :aria-pressed="isAppointmentHourSelected(hour)"
               :disabled="busy || (hourlyCapacity && !(hourRemaining(hour) >= requestedCount))"
               @click="selectAppointmentHour(hour)"
-            ><bdi>{{ String(hour % 24).padStart(2, '0') }}:00</bdi>
+            ><bdi>{{ bookingTimeLabel({ HH: Math.floor(hour) % 24, mm: Math.round(hour * 60) % 60 }) }}</bdi>
               <v-icon v-if="cartView && isAppointmentHourSelected(hour)" size="15" aria-hidden="true">check</v-icon>
               <small v-if="hourlyCapacity && hourRemaining(hour) != null" class="ms-1">{{ $t('global.service.capacity.left', { count: hourRemaining(hour) }) }}</small>
             </v-btn>
@@ -108,7 +108,7 @@
         <p v-if="!appointmentHours.length" class="s-product-service-form__help" role="status">{{ $t('global.service.availability.request_no_times') }}</p>
         <p v-if="!hourlyCapacity" class="s-product-service-form__help">{{ $t('global.service.availability.request_help') }}</p>
         <div v-if="appointmentRequestLabel" class="s-product-service-form__request">
-          <span :class="{ 'd-sr-only': cartView && appointmentHours.includes(preferences.appointment?.hour) && isAppointmentHourSelected(preferences.appointment.hour) }">{{ $t('global.service.availability.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi>
+          <span :class="{ 'd-sr-only': cartView && appointmentHours.includes(selectedSlot) && isAppointmentHourSelected(selectedSlot) }">{{ $t('global.service.availability.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi>
             <strong v-if="appointmentPast" class="text-error" role="status"> · {{ $t('global.commons.not_available') }}</strong></span>
           <v-btn variant="text" :disabled="busy" @click="clearAppointmentRequest">{{ $t('global.service.availability.request_clear') }}</v-btn>
         </div>
@@ -445,7 +445,7 @@ export default {
     capacityLimit() {
       if (this.rooms.length) return this.stayAvailable;
       if (!this.hourlyCapacity) return null;
-      const hour = this.preferences.appointment?.hour;
+      const hour = this.selectedSlot;
       if (this.cartView && this.preferences.appointment?.date !== this.appointmentDate) return this.savedHourLimit;
       if (!this.appointmentHours.includes(hour) || !this.isAppointmentHourSelected(hour)) return null;
       const remaining = this.hourRemaining(hour);
@@ -459,6 +459,10 @@ export default {
       return timezone
         ? getServiceClock(timezone, this.appointmentNow).date
         : null;
+    },
+    selectedSlot() {
+      const appointment = this.preferences.appointment;
+      return appointment?.hour + (appointment?.minute ?? 0) / 60;
     },
     appointmentHours() {
       return getAppointmentHours(this.outputs, this.appointmentDate, this.appointmentNow);
@@ -704,8 +708,10 @@ export default {
       this.onChange();
     },
     hourRemaining(hour) {
-      const key = this.appointmentDate + ':' + String(hour).padStart(2, '0');
-      return this.liveCapacity ? this.remaining[key] : this.outputs.capacity?.overrides?.[key] ?? this.outputs.capacity?.hourly;
+      const key = this.appointmentDate + ':' + String(Math.floor(hour)).padStart(2, '0');
+      const exact = key + ':' + String(Math.round(hour * 60) % 60).padStart(2, '0');
+      return this.liveCapacity ? this.remaining[Number.isInteger(hour) ? key : exact]
+        : this.outputs.capacity?.overrides?.[exact] ?? this.outputs.capacity?.overrides?.[key] ?? this.outputs.capacity?.hourly;
     },
     refreshAppointmentTimer() {
       clearInterval(this.appointmentTimer);
@@ -716,7 +722,7 @@ export default {
     isAppointmentHourSelected(hour) {
       return this.appointmentRequestTimezone === this.appointmentTimezone &&
         this.preferences.appointment?.date === this.appointmentDate &&
-        this.preferences.appointment?.hour === hour;
+        this.selectedSlot === hour;
     },
     bookingTimeLabel(value) {
       return `${String(value.HH).padStart(2, '0')}:${String(value.mm).padStart(2, '0')}`;
@@ -919,7 +925,8 @@ export default {
       if (this.busy || !this.appointmentTimezone ||
           (this.hourlyCapacity && !(this.hourRemaining(hour) >= this.requestedCount)) ||
           !getAppointmentHours(this.outputs, this.appointmentDate, Date.now()).includes(hour)) return;
-      this.preferences.appointment = { date: this.appointmentDate, hour };
+      this.preferences.appointment = { date: this.appointmentDate, hour: Math.floor(hour),
+        ...((this.outputs.slot_minutes ?? 60) < 60 ? { minute: Math.round(hour * 60) % 60 } : {}) };
       this.onChange();
     },
     clearAppointmentRequest() {

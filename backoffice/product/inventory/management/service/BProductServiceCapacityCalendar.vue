@@ -464,8 +464,9 @@
 import { WeekDays } from "@selldone/core-js/enums/logistic/WeekDays";
 import { addServiceDays, serviceCalendarMonth, serviceDateRange } from "../../../../../ui/date/service-availability/service-calendar";
 import BProductServiceStepper from "./BProductServiceStepper.vue";
+import { appointmentSlots } from "../../../../../storefront/product/service/service-appointment";
 import {
-  cellKind, hourLimit, hourOrder, MAX_UNITS, rentalSlots, roomLimit, slotDate, slotKey, TIMELINE_DAYS, typeColor,
+  cellKind, hourLimit, hourOrder, MAX_UNITS, rentalSlots, roomLimit, slotDate, slotKey, slotHour, TIMELINE_DAYS, typeColor,
   type OverrideMap, type RoomType,
 } from "./service-capacity-planner";
 
@@ -495,6 +496,7 @@ export default {
     savedCapacity: { type: Object, default: null },
     blocked: { type: Array, default: () => [] },
     weekly: { type: Object, default: null },
+    slotMinutes: { type: Number, default: 60 },
     rentalHours: { type: Array, default: null },
     used: { type: Object, default: () => ({}) },
     /** idle, loading, ready or failed. */
@@ -628,7 +630,7 @@ export default {
     },
     weekHours() {
       const hours = new Set<number>();
-      for (const value of Object.values(this.weekly ?? {})) if (Array.isArray(value)) value.forEach((hour) => hours.add(hour));
+      for (const value of Object.values(this.weekly ?? {})) appointmentSlots(value, this.slotMinutes).forEach((hour) => hours.add(hour));
       return [...hours].sort((first, second) => hourOrder(first, true) - hourOrder(second, true));
     },
     hourRows() {
@@ -671,7 +673,7 @@ export default {
     selectionKeys() {
       const selection = this.selection;
       if (!selection) return [];
-      if (selection.type === "hours") return this.selectionHours.map((hour) => slotKey(selection.date, hour));
+      if (selection.type === "hours") return this.selectionHours.map((hour) => slotKey(selection.date, hour, selection.room === null && this.slotMinutes < 60));
       return this.selectionDates;
     },
     selectionOverrides(): OverrideMap {
@@ -727,7 +729,7 @@ export default {
         const hours = this.selectionHours;
         const appointment = selection.room === null;
         const from = appointment ? hours[0] : hours[0] - 1;
-        const to = appointment ? hours.at(-1) + 1 : hours.at(-1);
+        const to = appointment ? hours.at(-1) + this.slotMinutes / 60 : hours.at(-1);
         return `${this.shortDate(selection.date)} · ${this.clock(from)}–${this.clock(to)}`;
       }
       return this.rangeLabel(selection.first, selection.last, true);
@@ -738,8 +740,9 @@ export default {
       if (selection.type === "dates") return this.p("dates", { count: this.n(this.selectionDates.length) }, this.selectionDates.length);
       if (selection.type === "hours") {
         if (selection.room === null && this.selectionHours.length === 1) {
-          return this.p("booked", { count: this.n(this.used?.[""]?.[this.selectionKeys[0]] ?? 0) });
+          return this.p("booked", { count: this.n(this.used?.[""]?.[slotKey(selection.date, this.selectionHours[0])] ?? 0) });
         }
+        if (selection.room === null && this.slotMinutes < 60) return this.$t("service_design.refined.slot_count", { count: this.n(this.selectionHours.length) });
         return this.p("hours", { count: this.n(this.selectionHours.length) }, this.selectionHours.length);
       }
       const count = this.selectionDates.length;
@@ -804,7 +807,7 @@ export default {
       if (!arrow) return `${this.shortDay(first)} – ${this.shortDay(last)}`;
       return `${this.shortDate(first)} ${this.rtl ? "←" : "→"} ${this.shortDate(last)}`;
     },
-    clock(hour: number) { return `${this.twoDigits.format(hour % 24)}:${this.twoDigits.format(0)}`; },
+    clock(hour: number) { return `${this.twoDigits.format(Math.floor(hour) % 24)}:${this.twoDigits.format(Math.round(hour * 60) % 60)}`; },
     slotLabel(hour: number) { return `${this.twoDigits.format(hour - 1)}–${this.twoDigits.format(hour)}`; },
     weekend(date: string) {
       const day = new Date(`${date}T12:00:00Z`).getUTCDay();
@@ -877,18 +880,20 @@ export default {
     },
     offered(date: string) {
       const hours = this.weekly?.[weekdayKeys[new Date(`${date}T12:00:00Z`).getUTCDay()]];
-      return Array.isArray(hours) ? [...hours].sort((first, second) => hourOrder(first, true) - hourOrder(second, true)) : [];
+      return appointmentSlots(hours, this.slotMinutes);
     },
     openOn(date: string) { return this.kind !== "schedule" || !this.weekly || this.offered(date).length > 0; },
     slotCell(date: string, hour: number) {
       if (!this.offered(date).includes(hour)) return { off: true };
       const key = slotKey(date, hour);
       const limit = hourLimit(this.capacity ?? {}, date, hour);
+      const exact = slotKey(date, hour, true);
+      const whole = slotKey(date, Math.floor(hour));
       const left = Math.max(0, limit - (this.used?.[""]?.[key] ?? 0));
       return {
         hour, limit, left, blocked: this.blockedSet.has(date),
-        exc: Object.hasOwn(this.capacity?.overrides ?? {}, key),
-        draft: this.capacity?.overrides?.[key] !== this.savedCapacity?.overrides?.[key],
+        exc: [whole, exact].some((k) => Object.hasOwn(this.capacity?.overrides ?? {}, k)),
+        draft: [whole, exact].some((k) => this.capacity?.overrides?.[k] !== this.savedCapacity?.overrides?.[k]),
         kind: cellKind(limit, left),
       };
     },
@@ -912,7 +917,7 @@ export default {
     },
     effective(key: string) {
       const selection = this.selection;
-      if (selection?.type === "hours" && selection.room === null) return hourLimit(this.capacity ?? {}, slotDate(key), Number(key.slice(11)));
+      if (selection?.type === "hours" && selection.room === null) return hourLimit(this.capacity ?? {}, slotDate(key), slotHour(key));
       const room = this.selectionRoom;
       if (!room) return 0;
       return key.length > 10 ? roomLimit(room, slotDate(key), Number(key.slice(11))) : units(room.overrides?.[key] ?? room.capacity);

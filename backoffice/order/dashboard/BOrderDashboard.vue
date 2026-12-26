@@ -77,7 +77,7 @@
         </v-tooltip>
       </v-btn-toggle>
       <v-btn
-        v-if="!isHyper && basket.delivery_state !== PhysicalOrderStates.ToCustomer.code && (isCOD || isPayed || isReserved) && !(modernVendorPanel && rejected)"
+        v-if="!isHyper && !vendorNoShow && basket.delivery_state !== PhysicalOrderStates.ToCustomer.code && (isCOD || isPayed || isReserved) && !(modernVendorPanel && rejected)"
         class="sd-modern-button sd-modern-button--compact sd-modern-button--inline b-order-dashboard__cancel"
         variant="text"
         color="error"
@@ -184,7 +184,7 @@
 
     <!-- ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ Vendor panel > Progress ⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬⬬ -->
     <!-- Outside the container below: "Keep the order" stays usable while a cancellation is pending. -->
-    <div v-if="modernVendorPanel && basket && !isOpen" class="sd-modern-content">
+    <div v-if="modernVendorPanel && basket && !isOpen && !vendorNoShow" class="sd-modern-content">
       <b-order-vendor-progress :shop="shop" :vendor="vendor" :basket="basket" :reject-end="basket.reject_at ? endOfRejectPeriod : null" :readonly="vendorReadOnly" :busy="busy_delete_reject" @keep="clearRejectOrder()" />
     </div>
 
@@ -251,7 +251,7 @@
           :modern="modern"
           :class="{ disabled: !modern && !is_active_OrderBasketListWidget }"
           :is-fulfillment="isFulfillment"
-          :readonly="isHyper || (modernVendorPanel && (vendorReadOnly || rejected || !is_active_OrderBasketListWidget))"
+          :readonly="isHyper || (modernVendorPanel && (vendorReadOnly || vendorNoShow || rejected || !is_active_OrderBasketListWidget))"
           :shop="shop"
           @confirm-order="
             ({ list, callback }) =>
@@ -675,6 +675,9 @@ export default {
         typeof this.writeVendorAccess !== 'function' ||
         !this.writeVendorAccess(this.vendor, VendorMemberTypes.VendorMemberRegionCode.ORDERS));
     },
+    vendorNoShow() {
+      return this.IS_VENDOR_PANEL && this.basket?.type === "SERVICE" && this.basket.service_outcome?.state === "CustomerNoShow";
+    },
     isModernSubscription() {
       return this.modern && this.type === ProductType.SUBSCRIPTION.code &&
         !this.IS_VENDOR_PANEL && !this.isFulfillment && !this.isAvocado;
@@ -865,8 +868,12 @@ export default {
         items: BasketItem[] | AvocadoItem[],
       ) => void = null,
       delivery_info = null,
+      outcome_id: number | null = null,
     ) {
-      if (this.vendorReadOnly) {
+      const service = this.IS_VENDOR_PANEL && this.basket?.type === "SERVICE";
+      const order = this.basket;
+      if (this.vendorReadOnly || (service && (this.busy_update_state || (this.vendorNoShow && state !== "Undo") ||
+        order.vendor_id != this.$route.params.vendor_id || order.id != this.$route.params.vendor_order_id))) {
         if (callback) callback(false);
         return;
       }
@@ -896,9 +903,14 @@ export default {
             state: state,
             list: list,
             delivery_info: delivery_info,
+            ...(service && state === "Undo" ? { outcome_id } : {}),
           },
         )
         .then(({ data }) => {
+          if (service && order !== this.basket) {
+            if (callback) callback(false);
+            return;
+          }
           if (data.error) {
             NotificationService.showErrorAlert(null, data.error_msg);
             if (callback) callback(false);
@@ -911,6 +923,7 @@ export default {
             );
 
             this.basket.delivery_state = data.delivery_state;
+            if (service && "service_outcome" in data) this.basket.service_outcome = data.service_outcome;
             this.basket.delivery_at = data.delivery_at; // If existed!
             this.$emit("fetch-order"); //optional!
 

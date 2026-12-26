@@ -24,12 +24,12 @@
     :variant="variant"
     item-title="title"
     item-value="code"
-    label="Model"
+    :label="$t('ai.model')"
     @update:model-value="(val) => $emit('update:modelValue', val)"
   >
     <template v-slot:item="{ internalItem: item, props }">
       <v-list-item
-        :title="$t(item.raw.title)"
+        :title="item.raw.title"
         class="text-start"
         v-bind="props"
       >
@@ -45,7 +45,7 @@
       <v-avatar rounded="lg" size="24" start>
         <img :src="item.raw.image" />
       </v-avatar>
-      <b class="ms-2">{{ $t(item.raw.title) }}</b>
+      <b class="ms-2" dir="ltr">{{ item.raw.title }}</b>
     </template>
   </v-select>
 </template>
@@ -72,7 +72,7 @@ export default {
     ai_models: [
       {
         code: "chatgpt",
-        title: "GPT 5.2",
+        title: "GPT-6 Luna",
         image: require("./asset/chatgpt.svg"),
       },
     ],

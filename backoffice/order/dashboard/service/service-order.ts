@@ -79,7 +79,7 @@ export function requestedTimes(item: Item, today: number): Pick<ScheduleEntry, "
   const clock = (value: any) => (value?.HH != null ? Number(value.HH) + Number(value.mm ?? 0) / 60 : null);
   // Native hour 24 is midnight at the start of the selected date.
   if (getAppointmentDate(appointment?.date))
-    return { from: { day: dayIndex(appointment.date), hour: Number(appointment.hour) % 24 }, to: null, weekly: [] };
+    return { from: { day: dayIndex(appointment.date), hour: Number(appointment.hour) % 24 + (appointment.minute ?? 0) / 60 }, to: null, weekly: [] };
   if (dates?.[0])
     return {
       from: { day: dayIndex(dates[0]), hour: times?.[0] ?? clock(checkin) },

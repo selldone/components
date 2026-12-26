@@ -286,6 +286,22 @@ test("canceling a pending range check prevents a late apply and browsing appoint
   assert.equal(appointment.state.capacityLimit, 2);
 });
 
+test("a visit uses the selected minute, capacity and booking window", () => {
+  const { state } = fixture({ outputs: { slot_minutes: 15, min_notice_minutes: 15, max_days_ahead: 0,
+    capacity: { hourly: 1, overrides: { '2026-11-02:13:15': 0 } } } });
+  assert.equal(state.appointmentHours[0], 12.75);
+  assert.equal(state.isAppointmentDateAllowed("2026-11-03"), false);
+  state.selectAppointmentHour(13.25);
+  assert.equal(state.preferences.appointment, undefined);
+  state.selectAppointmentHour(12.75);
+  assert.deepEqual(plain(state.preferences.appointment), { date: '2026-11-02', hour: 12, minute: 45 });
+  assert.match(state.appointmentRequestLabel, /12:45/);
+  assert.equal(state.appointmentPast, false);
+  assert.equal(state.capacityLimit, 1);
+  assert.deepEqual(plain(helpers.appointmentSlots([9, 10, 14], 45)), [9, 9.75, 14]);
+  assert.deepEqual(plain(helpers.appointmentSlots([24], 20)), [24, 24 + 1 / 3, 24 + 2 / 3]);
+});
+
 test("appointment capacity respects zero, midnight, basket quantity and lookup failures", async () => {
   const { state, requests } = fixture({ outputs: { capacity: { hourly: 2, overrides: { '2026-11-03:24': 0 } } } });
   state.selectAppointmentDate('2026-11-03');
@@ -332,6 +348,9 @@ test("timezone clock, weekday selection and midnight preserve the native service
   assert.equal(isAppointmentPast(null, "Asia/Dubai", NOW), false);
   const dst = { timezone: "Europe/Berlin", days: { Sunday: [1, 2, 3] } };
   assert.deepEqual(plain(getAppointmentHours(dst, "2027-03-28", NOW)), [1, 3]);
+  const spring = { ...dst, days: { Sunday: [24, 1, 2, 3] } };
+  assert.deepEqual(plain(getAppointmentHours({ ...spring, slot_minutes: 45 }, "2027-03-28", NOW)), [24, 24.75, 3]);
+  assert.ok(getAppointmentHours({ ...spring, slot_minutes: 30 }, "2027-03-28", NOW).includes(1.5));
   assert.deepEqual(plain(getAppointmentHours(dst, "2027-10-31", NOW)), [1, 3]);
 });
 
@@ -573,6 +592,37 @@ test("existing cart requests send the additive nullable preference without confi
   assert.match(notices[0][1], /success/);
 });
 
+test("the order page escapes service messages and labels their item in both languages and fallback", async () => {
+  const filename = "SShopServiceTasks.vue";
+  const { descriptor, errors } = parse(readFileSync(new URL("./SShopServiceTasks.vue", import.meta.url), "utf8"));
+  assert.deepEqual(errors, []);
+  const template = compileTemplate({ source: descriptor.template.content, filename, id: "service-tasks" });
+  assert.deepEqual(template.errors, []);
+  const component = evaluate(descriptor.script.content, {
+    "@selldone/core-js": { Basket: { Status: { Payed: { code: "Payed" } }, ServiceOrderStates: { ToCustomer: { code: "ToCustomer" } } } },
+  }).default;
+  component.components = { SOrderCard: pass, ServiceBillingItem: pass };
+  component.render = evaluate(template.code, { vue: Vue }).render;
+  const { createI18n } = require("vue-i18n");
+  const messages = Object.fromEntries(["en", "fa"].map((locale) => [locale, {
+    global: globalMessages[locale],
+    order_page: evaluate(readFileSync(new URL(`../../../../translate/shop/${locale}.ts`, import.meta.url), "utf8")).default.order_page,
+  }]));
+  for (const locale of ["en", "fa", "de"]) {
+    const app = Vue.createSSRApp(component, {
+      basket: { status: "Reserved", service_messages: [{ item_id: 7, sent_at: "2027-01-01T10:00:00Z", text: "<b>Room 2</b>" }] },
+      items: [{ id: 7, product: { title: "Consultation" } }],
+    });
+    app.use(createI18n({ legacy: false, messages, locale, fallbackLocale: "en", missingWarn: false, fallbackWarn: false }));
+    const html = await renderToString(app);
+    const language = locale === "fa" ? "fa" : "en";
+    assert.ok(html.includes(storefrontTranslation(language, "global.commons.messages")));
+    assert.ok(html.includes(storefrontTranslation(language, "global.commons.vendor") + " · Consultation"));
+    assert.match(html, /&lt;b&gt;Room 2&lt;\/b&gt;/);
+    assert.doesNotMatch(html, /<b>Room 2<\/b>/);
+  }
+});
+
 test("actual customer template renders compact dated choices, Persian labels and the legacy grid", async () => {
   async function render(outputs, locale = "en-US", modern = true, cart = null) {
     const component = componentFor();
@@ -596,6 +646,12 @@ test("actual customer template renders compact dated choices, Persian labels and
   const outputs = { type: "APPOINTMENT", timezone: "Asia/Dubai", days: { Monday: [13, 14] } };
   const html = await render(outputs);
   assert.match(html, /13:00/);
+  const quarter = await render({ ...outputs, slot_minutes: 15 });
+  assert.match(quarter, /13:15/);
+  assert.match(quarter, /14:45/);
+  const longer = await render({ ...outputs, slot_minutes: 45 });
+  assert.match(longer, /13:45/);
+  assert.doesNotMatch(longer, /14:00/);
   assert.match(html, /14:00/);
   assert.match(html, /The merchant confirms your appointment/);
   assert.doesNotMatch(html, /data-weekly/);

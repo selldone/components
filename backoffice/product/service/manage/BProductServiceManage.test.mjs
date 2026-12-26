@@ -100,6 +100,7 @@ const cards = {
     "./BProductServiceModelPicto.vue": { default: compile("./BProductServiceModelPicto.vue") },
   }),
   "./BProductServiceRulesCard.vue": () => compile("./BProductServiceRulesCard.vue"),
+  "./BProductServiceSlots.vue": () => compile("./BProductServiceSlots.vue"),
   "./BProductServiceConfirmCard.vue": () => compile("./BProductServiceConfirmCard.vue"),
   "./BProductServiceChecklist.vue": () => compile("./BProductServiceChecklist.vue", { "../../../../ui/sortable/USortableList.ts": { default: sortableStub } }),
   "./BProductServiceDurationCard.vue": () => compile("./BProductServiceDurationCard.vue"),
@@ -410,12 +411,34 @@ async function renderConfiguration(language, workspace, product) {
   for (const name of ["VIcon", "VListSubheader", "VRow", "VDatePicker", "VChip", "VBtnToggle", "VTooltip", "VMenu", "VCard", "VSelect", "VSlider", "UWidgetHeader", "ULoadingProgress", "Flag"]) app.component(name, slotStub);
   app.component("VBtn", buttonStub);
   app.component("VAutocomplete", controlStub("timezone"));
+  app.component("VTextField", controlStub("window"));
   const warnings = [];
   app.config.warnHandler = (warning) => warnings.push(warning);
   const html = await renderToString(app);
   assert.deepEqual(warnings, [], `${language}/${product.outputs.type}`);
   return html;
 }
+
+test("visit duration and booking limits are independent per service in both languages", async () => {
+  const state = fixture({ type: "APPOINTMENT", timezone: "UTC", days: { Monday: [9, 10] } }, { workspace: true });
+  state.setSlotRule("slot_minutes", 15);
+  state.setSlotRule("min_notice_minutes", 90);
+  state.setSlotRule("max_days_ahead", 0);
+  assert.equal(state.prepareSave(), true);
+  assert.equal(state.product.outputs.max_days_ahead, 0);
+  for (const language of ["en", "fa"]) {
+    const html = await renderConfiguration(language, true, state.product);
+    for (const key of ["slot_minutes", "min_notice_minutes", "max_days_ahead"])
+      assert.ok(html.includes(translate(language, "service_design.refined." + key)), key);
+  }
+  state.upcoming = 1;
+  state.setSlotRule("slot_minutes", 30);
+  assert.equal(state.product.outputs.slot_minutes, 15);
+  state.setSlotRule("max_days_ahead", -1);
+  assert.equal(state.prepareSave(), false);
+  state.setSlotRule("max_days_ahead", null);
+  assert.equal(Object.hasOwn(state.product.outputs, "max_days_ahead"), false);
+});
 
 test("a checklist row keeps its list key while its task is typed or its progress dragged, so the input keeps focus", () => {
   const checklist = cards["./BProductServiceChecklist.vue"]();

@@ -248,6 +248,21 @@ test("hourly rentals edit hour exceptions as Y-m-d:HH keys from the hour-by-hour
   assert.deepEqual(f.saved().at(-1)[1].capacity.rooms[0].overrides, { [`${date}:10`]: 0, [`${date}:11`]: 0 });
 });
 
+test("the capacity editor follows visit lengths and keeps a whole-hour override distinct from an exact start", async (t) => {
+  const f = await mount(t, { product: { id: 27, quantity: 9, outputs: {
+    type: "APPOINTMENT", timezone: "UTC", days: { Monday: [10, 11] }, slot_minutes: 15,
+    capacity: { approval: "automatic", hourly: 2, overrides: { "2031-01-06:10": 3 } },
+  } } });
+  const calendar = f.vm.$refs.calendar;
+  assert.deepEqual(plain(calendar.offered("2031-01-06")), [10, 10.25, 10.5, 10.75, 11, 11.25, 11.5, 11.75]);
+  assert.equal(calendar.clock(10.25), "10:15");
+  assert.equal(calendar.slotCell("2031-01-06", 10.25).limit, 3);
+  f.vm.applyExceptions({ room: null, keys: ["2031-01-06:10:00"], value: 0 });
+  await Vue.nextTick();
+  assert.equal(calendar.slotCell("2031-01-06", 10).limit, 0);
+  assert.equal(calendar.slotCell("2031-01-06", 10.25).limit, 3);
+});
+
 test("appointments save places per hour, dated hour exceptions and weekly hours together", async (t) => {
   const f = await mount(t, { product: { id: 27, quantity: 9, outputs: {
     type: "APPOINTMENT", timezone: "UTC", days: { Monday: [10, 11] }, capacity: { approval: "automatic", hourly: 2 },

@@ -39,9 +39,14 @@ export const TIMELINE_DAYS = 28;
 const TYPE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#9342c1", "#d4a106", "#0f9fb5", "#d6457a", "#6b7a8c"];
 export const typeColor = (index: number) => TYPE_COLORS[index % TYPE_COLORS.length];
 
-export const slotKey = (date: string, hour = 0) => (hour ? `${date}:${String(hour).padStart(2, "0")}` : date);
+export const slotKey = (date: string, hour = 0, exact = false) => {
+  if (!hour) return date;
+  const key = `${date}:${String(Math.floor(hour)).padStart(2, "0")}`;
+  const minute = Math.round(hour * 60) % 60;
+  return minute || exact ? `${key}:${String(minute).padStart(2, "0")}` : key;
+};
 export const slotDate = (key: string) => key.slice(0, 10);
-export const slotHour = (key: string) => (key.length > 10 ? Number(key.slice(11)) : 0);
+export const slotHour = (key: string) => (key.length > 10 ? Number(key.slice(11, 13)) + Number(key.slice(14)) / 60 : 0);
 /** Clock order of an appointment start hour: midnight (24) comes first. */
 export const hourOrder = (hour: number, appointment = false) => (appointment ? hour % 24 : hour);
 
@@ -57,7 +62,7 @@ export function roomLimit(room: RoomType, date: string, hour = 0): number {
 }
 
 export function hourLimit(capacity: Capacity, date: string, hour: number): number {
-  return units(capacity.overrides?.[slotKey(date, hour)] ?? capacity.hourly);
+  return units(capacity.overrides?.[slotKey(date, hour, true)] ?? capacity.overrides?.[slotKey(date, Math.floor(hour))] ?? capacity.hourly);
 }
 
 /** Opening hours `[open, close]` offer the rental slots open+1 … close. */

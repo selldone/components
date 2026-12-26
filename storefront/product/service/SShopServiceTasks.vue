@@ -18,6 +18,14 @@
     class="s--shop-service-tasks"
     icon="checklist"
   >
+    <section v-if="basket.service_messages?.length" class="mb-4">
+      <h3 class="text-subtitle-1 font-weight-bold">{{ $t('global.commons.messages') }}</h3>
+      <article v-for="(message, index) in basket.service_messages" :key="index" class="mt-2">
+        <strong>{{ $t('global.commons.vendor') }} · {{ items.find(item => item.id === message.item_id)?.product?.title }}</strong>
+        <time class="ms-2 text-caption" :datetime="message.sent_at">{{ $d(new Date(message.sent_at)) }}</time>
+        <p dir="auto" class="s--shop-service-tasks__message">{{ message.text }}</p>
+      </article>
+    </section>
     <service-billing-item
       v-for="item in items"
       :key="item.id"
@@ -75,6 +83,10 @@ export default {
 <style lang="scss" scoped>
 // The shared service item keeps its own structure; here it takes the flat look and type scale of the order card.
 .s--shop-service-tasks {
+  &__message {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   &__item + &__item {
     margin-block-start: 16px;
     padding-block-start: 16px;

@@ -217,6 +217,7 @@
       :saved-capacity="savedCapacity"
       :blocked="blockedDraft"
       :weekly="hasWeekly ? (weeklyDraft || storedHours) : null"
+      :slot-minutes="outputs.slot_minutes ?? 60"
       :rental-hours="outputs.rental?.hours"
       :used="calendar.used"
       :state="calendarState"
@@ -775,7 +776,7 @@ export default {
       const end = dates.at(-1) ?? first;
       return first === end ? this.shortDate(first) : `${this.shortDate(first)} – ${this.shortDate(end)}`;
     },
-    hourLabel(hour: number) { return `${this.twoDigits.format(hour % 24)}:${this.twoDigits.format(0)}`; },
+    hourLabel(hour: number) { return `${this.twoDigits.format(Math.floor(hour) % 24)}:${this.twoDigits.format(Math.round(hour * 60) % 60)}`; },
     /**
      * One appointment hour reads as its start; longer runs read from the first start to the last hour's end,
      * as the selection bar shows them ("14:00–17:00 · 3 hours"). Rental slot `h` covers the hour ending at `h`.
@@ -786,7 +787,7 @@ export default {
       const last = slotHour(keys.at(-1));
       const from = appointment ? first : first - 1;
       if (appointment && keys.length === 1) return `${this.shortDate(date)} · ${this.hourLabel(from)}`;
-      return `${this.shortDate(date)} · ${this.hourLabel(from)}–${this.hourLabel(appointment ? last + 1 : last)}`;
+      return `${this.shortDate(date)} · ${this.hourLabel(from)}–${this.hourLabel(appointment ? last + (this.outputs.slot_minutes ?? 60) / 60 : last)}`;
     },
     unitCount(value: number) {
       if (this.capacityMode === "appointment") return this.p("places_count", { count: this.n(value) }, value);

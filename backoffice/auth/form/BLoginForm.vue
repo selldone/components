@@ -1360,9 +1360,8 @@ export default {
 
       this.loadLanguageByUserPreferences(); // Load preferences language!
 
-      if (this.window.back_url) {
-        console.log("window.back_url = " + window.back_url);
-        location.href = this.window.back_url;
+      if (window.back_url) {
+        window.location.href = window.back_url;
       } else {
         if (!this.noRedirect) {
           this.$router.push({ name: "BPageShuttleShops" });

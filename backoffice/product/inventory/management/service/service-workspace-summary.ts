@@ -29,6 +29,9 @@ export function configurationChanges(saved: Outputs, draft: Outputs, t: Translat
   const parts: string[] = [];
   const rental = draft.type === "RENTAL";
   if (!same(saved.timezone || null, draft.timezone || null)) parts.push(refined(t, "timezone"));
+  for (const key of ["slot_minutes", "min_notice_minutes", "max_days_ahead"]) {
+    if (!same(saved[key], draft[key])) parts.push(refined(t, key));
+  }
   for (const field of ["checkin", "checkout"]) {
     if (!same(saved[field], draft[field])) parts.push(refined(t, rental ? (field === "checkin" ? "pickup" : "return") : field));
   }

@@ -36,10 +36,10 @@
           <strong>{{ meter.text }}</strong>
         </div>
       </div>
-      <v-btn v-if="stage === 'ready'" variant="flat" color="primary" class="sd-modern-button sd-modern-button--primary sd-modern-button--x-large" :loading="busy" :disabled="busy" @click="start">
+      <v-btn v-if="stage === 'ready' && !readonly" variant="flat" color="primary" class="sd-modern-button sd-modern-button--primary sd-modern-button--x-large" :loading="busy" :disabled="busy" @click="start">
         <template #prepend><b-order-processing-icon name="play" :size="20" class="service-turn" /></template>{{ $t("order_service.progress.start") }}
       </v-btn>
-      <v-btn v-else :variant="open_works.length ? 'outlined' : 'flat'" :color="open_works.length ? undefined : 'primary'" class="sd-modern-button sd-modern-button--x-large" :class="{ 'sd-modern-button--primary': !open_works.length }" :loading="busy" :disabled="busy" @click="finish_dialog = true">
+      <v-btn v-if="canFinish" :variant="stage === 'ready' || open_works.length ? 'outlined' : 'flat'" :color="stage === 'active' && !open_works.length ? 'primary' : undefined" class="sd-modern-button" :class="{ 'sd-modern-button--x-large': stage === 'active', 'sd-modern-button--primary': stage === 'active' && !open_works.length }" :loading="busy" :disabled="busy" @click="finish_dialog = true">
         <template #prepend><b-order-processing-icon name="flag" :size="20" /></template>{{ $t("order_service.progress.finish") }}
       </v-btn>
     </div>
@@ -148,6 +148,7 @@ export default {
     basket: { type: Object, required: true },
     /** The vendor panel: the vendor's own order and services. */
     vendor: { type: Boolean, default: false },
+    readonly: { type: Boolean, default: false },
   },
   data: () => ({
     ServiceOrderStates: Basket.ServiceOrderStates,
@@ -188,11 +189,15 @@ export default {
       const state = this.basket.delivery_state;
       if (state === ToCustomer.code) return "completed";
       if (state === PreparingOrder.code) return "active";
-      return state === OrderConfirm.code && this.paid && !this.waiting.length ? "ready" : "steps";
+      const onSite = this.vendor && this.basket.status === "Reserved";
+      return state === OrderConfirm.code && (this.paid || onSite) && !this.waiting.length ? "ready" : "steps";
+    },
+    canFinish() {
+      return !this.readonly && (this.stage === "active" || (this.vendor && this.stage === "ready"));
     },
     /** Tasks are updated from the payment on, also after the service is finished. */
     trackable() {
-      return this.paid && !this.basket.reject && (this.vendor || this.writeShopAccess("ORDERS"));
+      return !this.readonly && this.paid && !this.basket.reject && (this.vendor || this.writeShopAccess("ORDERS"));
     },
 
     works() {
@@ -234,6 +239,7 @@ export default {
 
     subtitle() {
       if (this.stage === "completed" && this.basket.delivery_at) return this.$t("order_service.progress.sub_finished", { date: this.format.moment(this.here(this.basket.delivery_at)) });
+      if (this.vendor && this.basket.status === "Reserved") return this.$t("order_service.progress.sub_reserved");
       return this.$t("order_service.progress." + (this.vendor ? "sub_vendor" : "sub"));
     },
     end_status() {
@@ -249,10 +255,10 @@ export default {
     },
     stage_text() {
       const t = (key) => this.$t("order_service.progress." + key);
-      if (this.stage === "active" && this.open_works.length) return t(this.vendor ? "active_text_vendor" : "active_text");
+      if (this.stage === "active" && this.open_works.length) return t(this.vendor && this.trackable ? "active_text_vendor" : "active_text");
       if (this.stage === "active") return [this.total.tasks && t("tasks_complete"), this.total.rentals && t("rentals_back"), t("all_done_text")].filter(Boolean).join(" ");
       const first = this.schedule.find((entry) => entry.state === "confirmed" && entry.from);
-      return this.$t("order_service.progress.ready_text") + (first
+      return t(this.paid ? "ready_text" : "ready_reserved") + (first
         ? " " + this.$t("order_service.progress.first", { service: first.item.product?.title, date: this.format.moment(first.from) }) : "");
     },
     results() {
@@ -353,13 +359,13 @@ export default {
     },
 
     start() {
-      if (this.busy || this.stage !== "ready") return;
+      if (this.readonly || this.busy || this.stage !== "ready") return;
       this.busy = true;
       this.$emit("confirm-preparing", { callback: () => (this.busy = false) });
     },
     finish() {
       // The order may have changed while the dialog was open.
-      if (this.busy || this.stage !== "active") return;
+      if (this.busy || !this.canFinish) return;
       this.busy = true;
       this.$emit("confirm-finish", { callback: () => (this.busy = false) });
     },

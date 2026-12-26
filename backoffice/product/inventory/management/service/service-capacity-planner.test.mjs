@@ -19,6 +19,10 @@ test("slot keys cover a date, or one clock hour as Y-m-d:HH", () => {
   assert.equal(planner.slotKey("2031-01-06", 9), "2031-01-06:09");
   assert.equal(planner.slotDate("2031-01-06:24"), "2031-01-06");
   assert.equal(planner.slotHour("2031-01-06:24"), 24);
+  assert.equal(planner.slotHour("2031-01-06:24:15"), 24.25);
+  assert.equal(planner.slotKey("2031-01-06", 10 + 1 / 3), "2031-01-06:10:20");
+  assert.equal(planner.hourLimit({ hourly: 2, overrides: { "2031-01-06:10": 3, "2031-01-06:10:00": 0 } }, "2031-01-06", 10), 0);
+  assert.equal(planner.hourLimit({ hourly: 2, overrides: { "2031-01-06:10": 3 } }, "2031-01-06", 10.25), 3);
   assert.equal(planner.slotHour("2031-01-06"), 0);
 });
 

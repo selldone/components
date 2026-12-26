@@ -72,7 +72,10 @@ assert.deepEqual(vendorOrderProgress(service("OrderConfirm"), 1).next, { key: "s
 assert.equal(vendorOrderProgress(service("CheckQueue"), 1).next.key, "service_review");
 assert.equal(vendorOrderProgress(service("PreparingOrder"), 1).next.key, "service_active");
 assert.equal(vendorOrderProgress(order("OrderConfirm"), 1).next.key, "confirmed", "goods never wait for a reservation");
-// Unlike goods, a service cannot start before it is paid.
+// Pay-on-site reservations are actionable and still respect the shop's reservation approval.
+assert.equal(vendorOrderProgress(service("OrderConfirm", { status: "Reserved" })).next.key, "service_ready");
+assert.equal(vendorOrderProgress(service("CheckQueue", { status: "Reserved" })).next.target, "booking");
+assert.equal(vendorOrderProgress(service("OrderConfirm", { status: "Reserved" }), 1).next.key, "service_approval");
 assert.equal(vendorOrderProgress(service("OrderConfirm", { status: "COD" })).next.key, "waiting");
 assert.equal(vendorOrderProgress(service("OrderConfirm", { reject: "OutOfStock" }), 1).next.key, "rejected");
 
@@ -149,7 +152,7 @@ const keys = new Set([
   "next_virtual_confirmed_missing_body",
   ...["next", "now", "done", "stopped"].map((key) => "eyebrow_" + key),
   ...nextKeys.flatMap((key) => [`next_${key}_title`, `next_${key}_body`]),
-  ...["items", "preparation", "delivery", "schedule", "progress"].map((key) => "go_" + key),
+  ...["items", "preparation", "delivery", "schedule", "progress", "booking"].map((key) => "go_" + key),
   ...["pending", "released", "ask", "confirmed"].map((key) => "schedule_" + key),
 ]);
 assert.ok(keys.size > 50, "the card reads its copy from vendor_fulfillment.progress");
