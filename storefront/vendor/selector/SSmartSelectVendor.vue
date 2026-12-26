@@ -34,8 +34,10 @@
         :key="product_vendor.id"
         :class="{
           'bg-dark': dark,
-          'bg-white': !dark,
-          's--shadow-no-padding z1 my-2': product_vendor.id === modelValue,
+          'bg-white': !dark && !service,
+          's--shadow-no-padding z1 my-2': !service && product_vendor.id === modelValue,
+          'service-offer': service,
+          'service-offer--selected': service && product_vendor.id === modelValue,
         }"
         class="s--smart-select-vendor-item row-hover usn border"
         @click="
@@ -58,7 +60,7 @@
         "
       >
         <div class="s--smart-select-vendor-content">
-          <div class="flex-grow-0 me-2">
+          <div v-if="!service" class="flex-grow-0 me-2">
             <v-icon
               :size="product_vendor.id === modelValue ? 'large' : undefined"
               color="primary"
@@ -70,23 +72,26 @@
             </v-icon>
           </div>
           <div class="flex-grow-1">
+            <button v-if="service" type="button" class="service-offer__pick"
+              :aria-pressed="product_vendor.id === modelValue" :disabled="disabled">
+              <v-icon size="18" aria-hidden="true">{{ product_vendor.id === modelValue ? 'check_circle' : 'radio_button_unchecked' }}</v-icon>
+              <bdi>{{ product_vendor.vendor.name }}</bdi>
+            </button>
             <a
-              v-if="true"
               :href="getVendorLink(product_vendor.vendor)"
               class="s--smart-select-vendor-link tnt"
               target="_blank"
-              title="Go to the store page."
+              rel="noopener noreferrer"
+              :aria-label="$t('select_vendor.item_title', { vendor: product_vendor.vendor.name })"
+              @click.stop
             >
-              {{
+              <template v-if="!service">{{
                 $t("select_vendor.item_title", {
                   vendor: product_vendor.vendor.name,
                 })
-              }}
+              }}</template>
               <v-icon class="ms-1" size="small">launch</v-icon>
             </a>
-            <b v-else>
-              {{ product_vendor.vendor.name }}
-            </b>
             <div class="text-subtitle-2" style="height: auto">
               {{
                 product_vendor.vendor.description?.limitWords(
@@ -173,6 +178,7 @@ export default {
   props: {
     modelValue: {},
     vendorProducts: { type: Array },
+    service: Boolean,
 
     itemIcon: {},
     label: {},
@@ -271,6 +277,20 @@ export default {
     cursor: pointer;
     margin-bottom: 4px;
     overflow: hidden;
+    &.service-offer {
+      border-radius: 13px;
+      color: var(--visit-ink);
+      margin-block: 6px;
+      &--selected { background: var(--visit-tint); color: var(--visit-accent); border-color: currentColor !important; }
+      .service-offer__pick, .s--smart-select-vendor-link {
+        display: inline-flex; align-items: center; gap: 7px; color: inherit; font: inherit;
+        font-weight: 600; min-height: 44px; cursor: pointer; text-align: start; vertical-align: middle;
+        &:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: 6px; }
+      }
+      .s--smart-select-vendor-link { width: 40px; justify-content: center; }
+      .service-offer__pick { max-width: calc(100% - 44px); overflow-wrap: anywhere; }
+      .flex-grow-1 { min-width: 0; overflow-wrap: anywhere; }
+    }
 
     .s--smart-select-vendor-content {
       display: flex;

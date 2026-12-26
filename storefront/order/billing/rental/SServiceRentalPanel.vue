@@ -11,14 +11,14 @@
       <div>
         <dt>{{ $t('global.service.cart.pickup') }}</dt>
         <dd>
-          <bdi>{{ formatTime(startAt) }}</bdi>
+          <bdi>{{ formatTime(startAt, requestedTimes?.[0]) }}</bdi>
           <small v-if="rental.picked_up_at">{{ g('picked_up') }} · <bdi>{{ formatTime(parseServerTime(rental.picked_up_at)) }}</bdi></small>
         </dd>
       </div>
       <div>
         <dt>{{ $t('global.service.cart.return') }}</dt>
         <dd>
-          <bdi>{{ formatTime(endAt) }}</bdi>
+          <bdi>{{ formatTime(endAt, requestedTimes?.[1]) }}</bdi>
           <small v-if="rental.returned_at">{{ g('returned') }} · <bdi>{{ formatTime(parseServerTime(rental.returned_at)) }}</bdi></small>
           <small v-if="extensions.length">{{ g('extended') }}</small>
         </dd>
@@ -43,6 +43,7 @@
 import { computed, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { parseServerTime } from "../../../product/service/service-rental";
+import { getServiceTimezone } from "../../../product/service/service-appointment";
 
 type Deposit = { status: "requested" | "collected" | "returned"; amount: number; currency?: string; bill_id?: number; returned?: number; kept?: number; note?: string };
 type Rental = { picked_up_at?: string; returned_at?: string; extensions?: unknown[]; deposit?: Deposit };
@@ -52,6 +53,7 @@ const props = defineProps<{
   item: Record<string, any>;
   product: Record<string, any>;
   serviceItem?: Record<string, any> | null;
+  requestedTimes?: (string | null)[];
 }>();
 const { t, locale } = useI18n({ useScope: "global" });
 const g = (key: string, values: Record<string, unknown> = {}) => t("global.service.rental." + key, values);
@@ -61,8 +63,11 @@ const outputs = computed(() => props.product?.outputs ?? {});
 const preferences = computed(() => props.item?.preferences ?? {});
 const reservation = computed(() => props.item?.service_reservation ?? null);
 const rental = computed<Rental>(() => props.serviceItem?.rental ?? {});
-const zone = computed<string | null>(() => reservation.value?.timezone || outputs.value.timezone || null);
-const location = computed(() => (typeof preferences.value.location === "object" ? preferences.value.location : null));
+const zone = computed(() => getServiceTimezone(reservation.value) || getServiceTimezone(outputs.value) || "UTC");
+const location = computed(() => {
+  const place = preferences.value.location;
+  return typeof place === "string" ? outputs.value.rental?.locations?.find((row) => row.id === place) : place;
+});
 const extensions = computed(() => rental.value.extensions ?? []);
 const deposit = computed(() => rental.value.deposit ?? null);
 
@@ -83,7 +88,8 @@ const depositState = computed(() => {
 });
 
 const dateTime = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: "medium", timeStyle: "short", timeZone: zone.value || undefined }));
-const formatTime = (date: Date | null) => (date ? dateTime.value.format(date) : t("global.commons.not_selected"));
+const formatTime = (date: Date | null, requested?: string | null) =>
+  date ? dateTime.value.format(date) : requested || t("global.commons.not_selected");
 function money(amount: number, currency?: string) {
   try {
     return currency ? new Intl.NumberFormat(locale.value, { style: "currency", currency }).format(amount) : new Intl.NumberFormat(locale.value).format(amount);
@@ -97,28 +103,28 @@ function money(amount: number, currency?: string) {
 .s-service-rental {
   display: grid;
   gap: 12px;
-  padding-block: 14px;
-  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 14px;
+  line-height: 22px;
 
-  h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 500; > .v-icon { color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.6)); } }
-  p { margin: 0; color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.6)); font-size: 12px; line-height: 19px; }
+  h3 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 14px; font-weight: 600; }
+  h3 .v-icon, p, dt, small { color: var(--order-muted); }
+  p { margin: 0; font-size: 13px; line-height: 20px; }
 
   &__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   &__state {
     display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: 999px;
-    border: 1px solid rgba(var(--v-theme-on-surface), 0.16); font-size: 12px; font-weight: 500;
-    &--overdue { border-color: rgb(var(--v-theme-error)); color: rgb(var(--v-theme-error)); }
-    &--returned { color: rgb(var(--v-theme-success)); border-color: currentColor; }
+    background: var(--order-soft); font-size: 13px; font-weight: 500;
+    &--overdue .v-icon { color: rgb(var(--v-theme-error)); }
+    &--returned .v-icon { color: rgb(var(--v-theme-success)); }
   }
 
   &__facts {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px 18px; margin: 0;
-    dt { color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.6)); font-size: 12px; }
-    dd { display: grid; gap: 2px; margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
-    small { color: var(--sd-modern-muted, rgba(var(--v-theme-on-surface), 0.6)); font-size: 12px; font-weight: 400; }
+    margin: 0;
+    > div { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
+    > div + div { border-block-start: 1px solid var(--order-line); margin-block-start: 9px; padding-block-start: 9px; }
+    dt { font-weight: 400; }
+    dd { display: grid; gap: 2px; margin: 0; margin-inline-start: auto; font-weight: 500; text-align: end; overflow-wrap: anywhere; }
+    small { font-size: 13px; font-weight: 400; }
   }
-  &__zone { font-size: 11px !important; }
 }
 </style>

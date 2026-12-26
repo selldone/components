@@ -131,3 +131,41 @@ test("projected attachments retain native download permission and read-only dele
   assert.match(omitted.html, /s-basket-product-inputs__field--empty/);
   assert.doesNotMatch(omitted.html, /download|Not provided/);
 });
+
+test("service questions use merchant labels, optional choices, multiple selects, notes and real attachment errors", async () => {
+  const product = { type: "SERVICE", inputs: [
+    { name: "brief", title: "Brand <name>", hint: "Your brand" },
+    { name: "style", type: "select", title: "Style", selects: ["Formal", "Casual"] },
+    { name: "two", type: "switch", title: "Two concepts", default: false, hint_false: "Single concept" },
+    { name: "colors", type: "select", title: "Colors", multiple: true, selects: ["Black", "Red"] },
+    { name: "note", type: "note", title: "Optional <details>" },
+    { name: "art", type: "file", title: "Art", multiple: true },
+  ] };
+  const modelValue = { style: "Formal", colors: ["Red"] };
+  const result = await render({
+    product, modelValue, readonly: false, serviceForm: true,
+    fileRules: { art: { accept: ".pdf", hint: "PDF", error: "Select a PDF" } },
+  });
+  assert.match(result.html, /service-fields/);
+  assert.match(result.html, /Brand &lt;name&gt;/);
+  assert.match(result.html, /<input[^>]*type="text"[^>]*placeholder="Your brand"/);
+  assert.match(result.html, /aria-label="Style"/);
+  assert.match(result.html, /aria-pressed="true"[^>]*><bdi>Formal/);
+  assert.match(result.html, /Single concept/);
+  assert.match(result.html, /Optional &lt;details/);
+  assert.equal(modelValue.two, false);
+  assert.deepEqual(result.fields.map(field => field.name), ["v-select", "v-file-input"]);
+  const [select, file] = result.fields;
+  assert.equal(select.attrs.multiple, true);
+  assert.equal(file.attrs.multiple, true);
+  assert.equal(file.attrs.accept, ".pdf");
+  assert.equal(file.attrs["error-messages"], "Select a PDF");
+  const state = { message: modelValue, $emit: (event, value) => {
+    assert.equal(event, "update:modelValue");
+    assert.equal(value, modelValue);
+  } };
+  component.methods.choose.call(state, product.inputs[1], "Formal");
+  assert.equal(modelValue.style, null);
+  component.methods.choose.call(state, product.inputs[2], true);
+  assert.equal(modelValue.two, true);
+});

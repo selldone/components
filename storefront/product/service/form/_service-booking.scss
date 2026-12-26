@@ -1,0 +1,112 @@
+.s-product-service-form--modern .service-booking {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+
+  &__heading, &__duration, &__zone {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  &__heading, &__duration { justify-content: space-between; }
+  &__heading strong, &__duration strong { font-size: 15px; font-weight: 680; }
+  &__zone, &__intro, &__when {
+    color: var(--sub);
+    font-size: 12.5px;
+    line-height: 1.65;
+  }
+  &__intro { margin: 3px 0 0; }
+  &__zone { gap: 5px; }
+  &__duration {
+    padding: 11px 14px;
+    background: var(--soft);
+    border-radius: 13px;
+  }
+  &__dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+    list-style: none;
+  }
+  &__endpoint { display: grid; grid-template-rows: auto 1fr; gap: 6px; }
+  &__endpoint > b { font-size: 13px; font-weight: 600; }
+  &__value {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 46px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--paper);
+    padding: 9px 12px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  &__value time { font-size: 16px; font-weight: 650; }
+  &__value .v-icon { color: var(--sub); flex: none; }
+  &__when { display: block; }
+  summary { cursor: pointer; border-radius: 13px; }
+  summary::-webkit-details-marker { display: none; }
+  summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+  summary:focus-visible .service-booking__value,
+  details[open] .service-booking__value { border-color: var(--brand); }
+  details[open] .service-booking__value .v-icon { transform: rotate(180deg); color: var(--brand); }
+  @media (hover: hover) {
+    summary:hover .service-booking__value { border-color: var(--brand); }
+  }
+  &__calendar {
+    max-inline-size: 390px;
+    margin: 16px auto 0;
+    :deep(.u-service-date-availability__navigation) {
+      inline-size: 44px;
+      block-size: 44px;
+      border: 1px solid var(--hair);
+      border-radius: 50%;
+    }
+    :deep(.u-service-date-availability__calendar > button) { min-height: 44px; }
+    :deep(.u-service-date-availability__calendar > button[aria-pressed=true]) {
+      background: var(--brand);
+      color: var(--on-brand);
+    }
+    :deep(.u-service-date-availability__calendar > button[aria-pressed=true][data-range-edge=false]) {
+      background: var(--tone);
+      color: var(--brand);
+    }
+  }
+  &__saved {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    gap: 7px;
+    list-style: none;
+    color: var(--sub);
+    font-size: 13px;
+    line-height: 1.65;
+    li { display: flex; align-items: flex-start; gap: 8px; }
+    .v-icon { flex: none; margin-block-start: 3px; }
+    small { display: block; font-size: 12px; }
+    [role=status] { color: rgb(var(--v-theme-error)); }
+  }
+  &__actions { flex-wrap: wrap; gap: 6px 10px; }
+  &__actions > span { flex: 1 1 120px; }
+  &__actions > .v-btn, &__heading > .v-btn {
+    min-height: 44px;
+    height: auto;
+    max-width: 100%;
+    text-transform: none;
+    letter-spacing: normal;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 13px;
+    :deep(.v-btn__content) { white-space: normal; }
+  }
+  &__heading > .v-btn { color: var(--brand); }
+  @container service-form (max-width: 350px) {
+    &__dates { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  }
+}

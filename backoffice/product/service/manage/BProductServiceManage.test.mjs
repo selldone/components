@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import vm from "node:vm";
 import { parse, compileScript, compileTemplate, compileStyle } from "@vue/compiler-sfc";
@@ -43,17 +44,16 @@ function controlStub(name) {
   });
 }
 function compile(relative, dependencies = {}) {
-  const { descriptor, errors } = parse(read(relative));
+  const filename = fileURLToPath(new URL(relative, import.meta.url));
+  const { descriptor, errors } = parse(read(relative), { filename });
   assert.deepEqual(errors, []);
+  for (const style of descriptor.styles)
+    assert.deepEqual(compileStyle({ source: style.content, filename, id: relative, preprocessLang: style.lang }).errors, []);
   if (descriptor.scriptSetup) {
-    for (const style of descriptor.styles)
-      assert.deepEqual(compileStyle({ source: style.content, filename: relative, id: relative, preprocessLang: style.lang }).errors, []);
     return evaluate(compileScript(descriptor, { id: relative, inlineTemplate: true }).content, dependencies).default;
   }
-  const template = compileTemplate({ source: descriptor.template.content, filename: relative, id: relative });
+  const template = compileTemplate({ source: descriptor.template.content, filename, id: relative });
   assert.deepEqual(template.errors, []);
-  for (const style of descriptor.styles)
-    assert.deepEqual(compileStyle({ source: style.content, filename: relative, id: relative, preprocessLang: style.lang }).errors, []);
   const component = evaluate(descriptor.script.content, dependencies).default;
   component.render = evaluate(template.code).render;
   return component;

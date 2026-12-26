@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
 import { JSDOM } from "jsdom";
-import { parse, compileScript, compileStyle } from "@vue/compiler-sfc";
+import { parse, compileScript, compileTemplate, compileStyle } from "@vue/compiler-sfc";
 import ts from "typescript";
 
 // Vue's DOM renderer reads `document` when it loads, so the DOM comes first.
@@ -233,7 +233,179 @@ test("the storefront picker reads in Persian and shows daily terms without hours
   assert.deepEqual([...persian.warnings, ...daily.warnings], []);
 });
 
-const panel = compileSetup("../../order/billing/rental/SServiceRentalPanel.vue", { "../../../product/service/service-rental": rental });
+test("modern rental fields wait for dates, preserve the draft while saving and omit empty terms", async () => {
+  const props = Vue.reactive({ modern: true, outputs: hourlyOutputs, dates: [], times: [10, 13], location: "loc-a" });
+  const { host, warnings, app } = mount(options, props);
+  const controls = () => [...host.querySelectorAll("select")].map((select) => [select.disabled, select.value]);
+  assert.deepEqual(controls(), [[true, "10"], [true, "13"], [false, "loc-a"]]);
+  props.dates = ["2026-11-05"];
+  await flush();
+  assert.deepEqual(controls(), [[false, "10"], [false, "13"], [false, "loc-a"]]);
+  props.disabled = true;
+  await flush();
+  assert.deepEqual(controls(), [[true, "10"], [true, "13"], [true, "loc-a"]]);
+  props.outputs = { type: "RENTAL" };
+  await flush();
+  assert.equal(host.childElementCount, 0);
+  assert.deepEqual(warnings, []);
+  app.unmount();
+});
+
+const appointment = evaluate(read("./service-appointment.ts"));
+const panel = compileSetup("../../order/billing/rental/SServiceRentalPanel.vue", {
+  "../../../product/service/service-rental": rental,
+  "../../../product/service/service-appointment": appointment,
+});
+
+function orderComponent(filename, imports) {
+  const { descriptor, errors } = parse(read(filename), { filename });
+  assert.deepEqual(errors, []);
+  const id = "data-v-" + filename.split("/").at(-1).split(".")[0].toLowerCase();
+  for (const style of descriptor.styles) {
+    const result = compileStyle({ source: style.content, filename, id, scoped: style.scoped, preprocessLang: style.lang });
+    assert.deepEqual(result.errors, []);
+    document.head.appendChild(document.createElement("style")).textContent = result.code;
+  }
+  const template = compileTemplate({ source: descriptor.template.content, filename, id });
+  assert.deepEqual(template.errors, []);
+  return { ...evaluate(descriptor.script.content, imports).default, __scopeId: id,
+    render: evaluate(template.code, { vue: Vue }).render };
+}
+const customerItem = orderComponent("../../order/billing/ServiceBillingItem.vue", {
+  "../../product/service/service-rental": rental, "../../product/service/service-appointment": appointment,
+  "@selldone/core-js/enums/product/ServiceTypes": evaluate(read("../../../../core-js/enums/product/ServiceTypes.ts")),
+  "./rental/SServiceRentalPanel.vue": { default: panel },
+});
+const customerCard = orderComponent("./SShopServiceTasks.vue", {
+  "../../../storefront/order/billing/ServiceBillingItem.vue": { default: customerItem },
+  "../../order/card/SOrderCard.vue": { default: orderComponent("../../order/card/SOrderCard.vue", { "./order-card.scss": {} }) },
+  "@selldone/core-js": { Basket: { Status: { Payed: { code: "Payed" } }, ServiceOrderStates: {
+    ToCustomer: { code: "ToCustomer" }, PreparingOrder: { code: "PreparingOrder" },
+  } } },
+});
+const shopMessages = Object.fromEntries(["en", "fa"].map(language => [language, {
+  ...evaluate(read(`../../../../translate/shop/${language}.ts`)).default,
+  global: catalogs[language].global,
+}]));
+function orderView(items, locale = "en") {
+  const props = Vue.reactive({ items, basket: { id: 21, status: "Reserved" } });
+  const app = Vue.createApp({ render: () => Vue.h(customerCard, { ...props }) });
+  app.use(createI18n({ legacy: false, messages: shopMessages, locale, fallbackLocale: "en", fallbackWarn: false, missingWarn: false }));
+  Object.assign(app.config.globalProperties, {
+    getProductImage: id => "/fixture/" + id, IMAGE_SIZE_SMALL: 64,
+    getCurrentLanguage: () => ({ full_locale: locale === "fa" ? "fa-IR" : "en-US" }),
+  });
+  for (const name of ["v-icon", "v-img", "v-expand-transition"]) app.component(name, pass);
+  app.component("u-price", price);
+  app.config.warnHandler = warning => assert.fail(warning);
+  const host = document.body.appendChild(document.createElement("div"));
+  app.mount(host);
+  return { host, props };
+}
+const serviceLine = (type, options = {}) => ({
+  id: 5, product: { id: 8, title: "Work", outputs: { type } }, ...options,
+});
+
+test("customer service progress stays read-only and follows a refreshed order", async () => {
+  const { host, props } = orderView([]);
+  assert.equal(host.querySelector("article"), null);
+  props.items = [{ id: 5, product: null }];
+  await Vue.nextTick();
+  assert.equal(host.querySelector("article"), null);
+  props.items = [serviceLine("DEMAND", { preferences: { days: { Monday: [14, 24] } },
+    service_item: { price: 0, currency: "USD", tasks: [null, { title: "<i>Windows</i>", progress: 35 }] } })];
+  await Vue.nextTick();
+  const summary = host.querySelector("button");
+  assert.equal(summary.getAttribute("aria-expanded"), "true");
+  assert.equal(window.getComputedStyle(summary).display, "grid");
+  assert.match(host.textContent, /Monday.*00:00.*14:00/s);
+  assert.match(host.textContent, /<i>Windows<\/i>.*35%/s);
+  assert.equal(host.querySelector("i, input, textarea, select, [role=slider]"), null);
+  assert.equal(host.querySelector("[data-price]").dataset.price, "0 USD");
+  summary.click();
+  await Vue.nextTick();
+  assert.equal(summary.getAttribute("aria-expanded"), "false");
+  assert.equal(host.querySelector("#" + summary.getAttribute("aria-controls")).style.display, "none");
+  summary.click();
+  props.items[0].service_item = { tasks: [{ title: "Polish", progress: 100 }] };
+  await Vue.nextTick();
+  assert.match(host.textContent, /1 \/ 1.*Polish.*Done/s);
+  assert.doesNotMatch(host.textContent, /Windows/);
+  props.items = [serviceLine("CUSTOM", { service_item: { tasks: [] } })];
+  await Vue.nextTick();
+  assert.equal(host.querySelector("button, ol"), null);
+  props.items = [];
+  await Vue.nextTick();
+  assert.equal(host.querySelector("article"), null);
+});
+
+test("each service line shows its seller's progress and refreshes after a correction", async () => {
+  for (const locale of ["en", "fa", "de"]) {
+    const { host, props } = orderView([
+      serviceLine("APPOINTMENT", { vendor_service_state: "CustomerNoShow", service_reservation: { status: "confirmed" } }),
+      serviceLine("CUSTOM", { id: 8, vendor_service_state: "ToCustomer" }),
+    ], locale);
+    const [visit, other] = host.querySelectorAll(".s-service-review__reservation");
+    const noShow = locale === "fa" ? "عدم حضور مشتری" : "Customer did not attend";
+    const messages = shopMessages[locale] ?? shopMessages.en;
+    assert.ok(visit.textContent.includes(noShow));
+    assert.equal(visit.querySelectorAll('[role="status"]').length, 1);
+    assert.ok(other.textContent.includes(messages.global.commons.completed));
+    props.items[0].vendor_service_state = "OrderConfirm";
+    await Vue.nextTick();
+    assert.ok(visit.textContent.includes(messages.order_page.hero.confirmed.title));
+    assert.equal(host.textContent.includes(messages.global.commons.waiting_review), false);
+    assert.equal(visit.querySelectorAll('[role="status"]').length, 2);
+    assert.equal(host.textContent.includes(noShow), false);
+    assert.ok(other.textContent.includes(messages.global.commons.completed));
+    props.basket.delivery_state = "ToCustomer";
+    await Vue.nextTick();
+    assert.equal(visit.textContent.includes(messages.order_page.hero.confirmed.title), false);
+    assert.ok(other.textContent.includes(messages.global.commons.completed));
+    props.basket.status = "Canceled";
+    await Vue.nextTick();
+    assert.equal(host.textContent.includes(messages.global.commons.vendor + " ·"), false);
+    assert.doesNotMatch(host.textContent, /global\.|order_page\./);
+  }
+});
+
+test("stored dates, capacity and appointment times use the correct service zone in both languages and fallback", () => {
+  const item = serviceLine("APPOINTMENT", {
+    preferences: { appointment: { date: "2026-11-03", hour: 10, minute: 15, timezone: "Asia/Dubai", slot_minutes: 15 } },
+    service_reservation: { status: "pending", timezone: "Asia/Dubai", quantity: 1,
+      requested_start_at: "2026-11-03 06:15:00", requested_end_at: "2026-11-03 06:30:00" },
+  });
+  for (const locale of ["en", "fa", "de"]) {
+    const { host } = orderView([item], locale);
+    assert.match(host.textContent, locale === "fa" ? /در انتظار تأیید فروشنده.*۱۰:۱۵.*۱۰:۳۰/s : /Awaiting seller confirmation.*10:15.*10:30/s);
+    assert.match(host.textContent, /Asia\/Dubai/);
+    assert.doesNotMatch(host.textContent, /global\.|service_bill\.|order_page\./);
+  }
+  const moved = orderView([{ ...item, service_item: { reserved_at: "2026-11-03T08:30:00Z" } }]);
+  assert.match(moved.host.textContent, /12:30.*Requested appointment.*10:15/s);
+  assert.doesNotMatch(moved.host.textContent, /10:30/);
+  const requested = orderView([serviceLine("APPOINTMENT", { preferences: item.preferences })]);
+  assert.match(requested.host.textContent, /Requested appointment.*10:15.*15 minutes/s);
+  assert.doesNotMatch(requested.host.textContent, /Reservation confirmed/);
+});
+
+test("customers see changed checkout, request-only rental times and zero subscription or charge amounts", () => {
+  const { host } = orderView([serviceLine("BOOKING", {
+    preferences: { dates: ["2026-11-02", "2026-11-05"] },
+    service_item: { start_at: "2026-11-02 15:00:00", end_at: "2026-11-06 09:00:00" },
+  })]);
+  assert.match(host.textContent, /Check-in.*Nov 2.*Check-out.*Nov 5.*Nov 6.*4 nights/s);
+  assert.match(host.querySelector("del").textContent, /Nov 5/);
+  const requested = orderView([serviceLine("RENTAL", {
+    preferences: { dates: ["2026-11-03", "2026-11-03"], times: [16, 24] },
+  })]);
+  assert.match(requested.host.textContent, /Pick-up.*Nov 3.*Return.*Nov 4/s);
+  for (const type of ["SUBSCRIPTION", "CHARGE"]) {
+    const { host } = orderView([serviceLine(type, { service_item: { subscription: 0, charge: 0 } })]);
+    assert.match(host.textContent, type === "SUBSCRIPTION" ? /Access period.*0 days/s : /Balance.*0 units/s);
+    assert.equal(host.querySelector("input"), null);
+  }
+});
 function panelProps(rentalState = {}, extra = {}) {
   return {
     basket: { id: 8, shop_id: 1, currency: "USD", status: "Reserved", bills: [{ id: 4, status: "PAYED" }] },

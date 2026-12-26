@@ -515,14 +515,20 @@ export default {
       const t = (key, values = {}) => this.$t("order_vendor_payment.modern." + key, values);
       const date = (value) => (value ? this.getLocalTimeString(value, true) : null);
       const paid = this.vendorOrder.status === "Payed";
-      const cod = this.vendorOrder.status === "COD";
+      const cashReview = !paid && this.vendorOrder.type === "SERVICE" &&
+        this.vendorOrder.service_billing?.cash_status === "pending";
+      const cod = this.vendorOrder.status === "COD" && !cashReview;
+      const customerStep = paid ? "step_customer_paid"
+        : cashReview ? "step_cash_review"
+        : cod ? "step_customer_cod"
+        : "step_customer_waiting";
       const credited = this.credited > 0;
       const paidOut = this.paidOut > 0;
       return [
         {
           key: "customer",
           done: paid,
-          title: t(paid ? "step_customer_paid" : cod ? "step_customer_cod" : "step_customer_waiting", { shop: this.shop.title }),
+          title: t(customerStep, { shop: this.shop.title }),
           note: paid ? date(this.vendorOrder.payment_at) : cod ? t("step_customer_cod_note") : null,
         },
         {

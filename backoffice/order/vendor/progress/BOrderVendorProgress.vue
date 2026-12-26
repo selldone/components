@@ -243,7 +243,7 @@ export default {
     schedule() {
       return this.service ? serviceSchedule(this.basket) : [];
     },
-    /** Reservations the shop has not approved yet. */
+    /** Reservations awaiting confirmation. */
     pending() {
       return this.schedule.filter((entry) => entry.state === "pending");
     },

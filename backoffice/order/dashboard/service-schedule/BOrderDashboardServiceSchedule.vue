@@ -142,7 +142,7 @@ export default {
   props: {
     shop: { type: Object, required: true },
     basket: { type: Object, required: true },
-    /** The vendor panel shows the vendor's own times; the shop decides them. */
+    /** Vendors confirm their times with the booking. Only shop staff edit the schedule here. */
     vendor: { type: Boolean, default: false },
   },
   data: () => ({

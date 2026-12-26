@@ -14,23 +14,29 @@
 
 <template>
   <s-order-card
+    v-if="basket && (services.length || basket.service_messages?.length)"
     :title="$t('order_page.service.title')"
     class="s--shop-service-tasks"
     icon="checklist"
   >
-    <section v-if="basket.service_messages?.length" class="mb-4">
-      <h3 class="text-subtitle-1 font-weight-bold">{{ $t('global.commons.messages') }}</h3>
-      <article v-for="(message, index) in basket.service_messages" :key="index" class="mt-2">
-        <strong>{{ $t('global.commons.vendor') }} · {{ items.find(item => item.id === message.item_id)?.product?.title }}</strong>
-        <time class="ms-2 text-caption" :datetime="message.sent_at">{{ $d(new Date(message.sent_at)) }}</time>
-        <p dir="auto" class="s--shop-service-tasks__message">{{ message.text }}</p>
+    <section v-if="basket.service_messages?.length" class="s--shop-service-tasks__messages s-order-inset">
+      <h3>{{ $t("global.commons.messages") }}</h3>
+      <article v-for="(message, index) in basket.service_messages" :key="index">
+        <header>
+          <strong>{{ [$t("global.commons.vendor"), serviceTitles[message.item_id]].filter(Boolean).join(" · ") }}</strong>
+          <time v-if="message.sent_at && Number.isFinite(Date.parse(message.sent_at))" class="s-order-muted" :datetime="message.sent_at">{{ $d(new Date(message.sent_at), { dateStyle: "medium", timeStyle: "short" }) }}</time>
+        </header>
+        <p dir="auto">{{ message.text }}</p>
       </article>
     </section>
     <service-billing-item
-      v-for="item in items"
-      :key="item.id"
+      v-for="item in services"
+      :key="basket.id + '-' + item.id"
       :basket="basket"
       :initial-expand="
+        services.length === 1 ||
+        !!item.service_reservation ||
+        ['RENTAL', 'BOOKING'].includes(item.product.outputs?.type) ||
         in_this_step ||
         basket.delivery_state === ServiceOrderStates.ToCustomer.code
       "
@@ -51,7 +57,7 @@ export default {
   components: { SOrderCard, ServiceBillingItem },
   props: {
     basket: {
-      require: true,
+      required: true,
       type: Object,
     },
     items: {
@@ -67,6 +73,12 @@ export default {
   },
 
   computed: {
+    services() {
+      return this.items?.filter((item) => item?.product) ?? [];
+    },
+    serviceTitles() {
+      return Object.fromEntries(this.services.map((item) => [item.id, item.product.title]));
+    },
     in_this_step() {
       return (
         this.basket.status === Basket.Status.Payed.code &&
@@ -75,56 +87,25 @@ export default {
       );
     },
   },
-  methods: {},
-  created() {},
 };
 </script>
 
 <style lang="scss" scoped>
-// The shared service item keeps its own structure; here it takes the flat look and type scale of the order card.
 .s--shop-service-tasks {
-  &__message {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
+  &__messages {
+    display: grid;
+    gap: 12px;
+    margin-block-end: 18px;
+
+    h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+    p { white-space: pre-wrap; overflow-wrap: anywhere; }
+    article + article { padding-block-start: 10px; border-block-start: 1px solid var(--order-line); }
   }
   &__item + &__item {
     margin-block-start: 16px;
     padding-block-start: 16px;
     border-block-start: 1px solid var(--order-line);
-  }
-  &__item :deep(.text-subtitle-2),
-  &__item :deep(.v-list-subheader) {
-    min-height: 0;
-    padding-inline: 0;
-    font-size: 13px;
-    line-height: 20px;
-    font-weight: 400;
-    letter-spacing: 0;
-    color: var(--order-muted);
-  }
-  // Sections of one service: tasks, appointment, booking, charges.
-  &__item :deep(.widget-box) {
-    margin: 12px 0 0 !important;
-    padding: 14px;
-    border: 0;
-    border-radius: 14px;
-    background: var(--order-soft);
-    box-shadow: none;
-  }
-  // The legacy widget title size is forced, so the override has to be forced too.
-  &__item :deep(.widget-box h2) {
-    font-size: 14px !important;
-    line-height: 22px;
-    font-weight: 600;
-    letter-spacing: 0;
-  }
-  &__item :deep(.widget-box h2 .v-icon) {
-    font-size: 18px;
-  }
-  &__item :deep(.task-title) {
-    margin: 0;
-    font-size: 14px;
-    line-height: 22px;
   }
 }
 </style>

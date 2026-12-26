@@ -39,7 +39,7 @@ const exports = {};
 vm.runInContext("(function(exports, require) {" + compiled + "})", context)(exports, name =>
   name.includes("/ProductMixin") ? productMixin :
   name.includes("/AuthMixin") ? authMixin :
-    { ProductType, ExtraPricingHelper, NumberHelper, ShopOptionsHelper, BusinessModel: { MARKETPLACE: { code: "MARKETPLACE" } }, debounce: fn => fn });
+    { ProductType, ExtraPricingHelper, NumberHelper, ShopOptionsHelper, BusinessModel: { MARKETPLACE: { code: "MARKETPLACE" } }, debounce: fn => fn, delay: () => {} });
 const component = exports.default;
 
 function fixture(mode, measurement, sizes, line = null) {
@@ -163,4 +163,69 @@ test("volume, equal-area edits, legacy dimensions and custom prices remain disti
   legacy.state.dim_2 = 3;
   legacy.state.buyAddAction();
   assert.equal(legacy.calls[0][3], 6);
+});
+
+test("the product quantity stepper updates an existing service without resubmitting its answers", () => {
+  const { state, calls } = fixture("default", undefined, {}, { id: 7, count: 1 });
+  state.product.type = "SERVICE";
+  state.prepareServiceInputs = () => assert.fail("quantity is not a new order");
+  state.product.outputs = { capacity: { hourly: 2 } };
+  state.preferences = { appointment: { date: "2026-11-02", hour: 13 } };
+  assert.equal(state.awaitingSlotCapacity, true);
+  state.changeServiceCount(2);
+  assert.equal(calls.length, 0);
+  state.serviceCapacityLimit = 2;
+  assert.equal(state.awaitingSlotCapacity, false);
+  state.lock = true;
+  state.changeServiceCount(2);
+  assert.equal(calls.length, 0);
+  state.lock = false;
+  state.changeServiceCount(2);
+  assert.equal(calls[0][3], 2);
+  state.changeServiceCount(3);
+  assert.equal(calls.length, 1);
+});
+
+test("quick buy waits for the explicit service answers before opening the cart", async () => {
+  const { state, calls } = fixture("default");
+  state.product.type = "SERVICE";
+  state.quickBuyMode = true;
+  const events = [];
+  state.OpenCartSideMenu = (show, type) => events.push([show, type]);
+  const basket = { type: "SERVICE", id: 7 };
+  let settle;
+  state.prepareServiceInputs = () => (result) => {
+    events.push(result);
+    return new Promise((resolve) => { settle = resolve; });
+  };
+  state.physicalBuyAction(1, true);
+  const saved = calls[0][5](basket);
+  assert.deepEqual(events, [basket]);
+  assert.equal(state.busy, true);
+  settle(true);
+  await saved;
+  assert.deepEqual(events, [basket, [true, "SERVICE"]]);
+  assert.equal(state.busy, false);
+
+  state.physicalBuyAction(1, true);
+  const failed = calls[1][5](basket);
+  settle(false);
+  await failed;
+  assert.equal(state.busy, false);
+  assert.deepEqual(events, [basket, [true, "SERVICE"], basket]);
+});
+
+test("an invalid service draft blocks a direct add, never runs on vendor updates, quantity or other products", () => {
+  const { state, calls } = fixture("default");
+  let attempts = 0;
+  state.prepareServiceInputs = () => { attempts++; return false; };
+  state.product.type = "SERVICE";
+  state.physicalBuyAction(1, true);
+  assert.equal(calls.length, 0);
+  state.physicalBuyAction(1);
+  state.buyAddAction();
+  state.product.type = "PHYSICAL";
+  state.physicalBuyAction(1, true);
+  assert.equal(calls.length, 3);
+  assert.equal(attempts, 1);
 });

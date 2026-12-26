@@ -96,7 +96,7 @@ const FILE = {
 };
 
 /**
- * `pending`: what the shop still has to do, as a count. A service cannot start before its reservations are approved;
+ * `pending`: count of unresolved reservations or missing codes. A service cannot start before its reservations are approved;
  * a virtual order can be prepared while codes are missing, but the customer does not have them all.
  */
 export function vendorOrderProgress(order, pending = 0) {

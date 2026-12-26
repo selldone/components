@@ -61,9 +61,13 @@
             <u-price :amount="cashReceipt.price" :currency="cashReceipt.currency" />
             <time :datetime="cashReceipt.created_at">{{ getLocalTimeStringSmall(cashReceipt.created_at) }}</time>
           </div>
-          <p>{{ $t('process_center.bills.cash_guidance') }}</p>
-          <p v-if="canReviewCash && !vendorBillingEnabled">{{ $t('process_center.bills.cash_billing_disabled') }}</p>
-          <p v-else-if="canReviewCash && !cashGateway">{{ $t('process_center.bills.cash_gateway_needed', { currency: cashReceipt.currency }) }}</p>
+          <p v-if="cashReceipt.reported_by_me === true">{{ $t('process_center.bills.cash_self_report') }}</p>
+          <p v-else-if="cashReceipt.reported_by_me !== false">{{ $t('process_center.bills.cash_refresh_report') }}</p>
+          <template v-else>
+            <p>{{ $t('process_center.bills.cash_guidance') }}</p>
+            <p v-if="canReviewCash && !vendorBillingEnabled">{{ $t('process_center.bills.cash_billing_disabled') }}</p>
+            <p v-else-if="canReviewCash && !cashGateway">{{ $t('process_center.bills.cash_gateway_needed', { currency: cashReceipt.currency }) }}</p>
+          </template>
         </div>
       </div>
       <div v-if="canReviewCash" class="b-order-bills-modern__cash-actions">
@@ -72,7 +76,7 @@
           <v-icon start size="17" aria-hidden="true">close</v-icon>{{ $t('process_center.bills.cash_decline') }}
         </v-btn>
         <v-btn class="sd-modern-button" variant="flat" color="primary" :loading="cash_action === 'received'"
-               :disabled="busy_fetch || !!cash_action || !cashGateway" @click="reviewCash('received')">
+               :disabled="busy_fetch || !!cash_action || !canConfirmCash" @click="reviewCash('received')">
           <v-icon start size="17" aria-hidden="true">done</v-icon>{{ $t('process_center.bills.cash_received') }}
         </v-btn>
       </div>
@@ -505,7 +509,7 @@ export default {
       return !!this.$route?.params?.vendor_id || this.$route?.matched?.some((record) => record.meta.vendor);
     },
     billContext() {
-      return `${this.shop.id}:${this.basket.type}:${this.basket.id}`;
+      return `${this.shop.id}:${this.basket.type}:${this.basket.id}:${this.USER?.()?.id}`;
     },
     cashReceipt() {
       const report = this.vendor_cash_receipt;
@@ -523,6 +527,9 @@ export default {
     canReviewCash() {
       return !!this.cashReceipt && !!this.USER()?.id && this.getShop()?.id === this.shop.id &&
         this.basket.status !== "Canceled" && !!this.writeShopAccess("ORDERS");
+    },
+    canConfirmCash() {
+      return this.canReviewCash && this.cashReceipt.reported_by_me === false && !!this.cashGateway;
     },
     vendorBillingEnabled() {
       return this.shop.marketplace?.enable && this.shop.marketplace.vendor_service_billing === true;
@@ -637,7 +644,7 @@ export default {
       const actor = this.USER().id;
       const context = this.billContext;
       const received = action === "received";
-      if (received ? !this.cashGateway : action !== "decline") return;
+      if (received ? !this.canConfirmCash : action !== "decline") return;
       const label = this.$t(received ? "process_center.bills.cash_received" : "process_center.bills.cash_decline");
       const message = this.$t(received ? "process_center.bills.cash_verify" : "process_center.bills.cash_decline_verify",
         { bill: report.bill_id, amount: report.price, currency: report.currency });
@@ -645,7 +652,7 @@ export default {
         // A refresh, a different order or a lost permission invalidates this confirmation.
         if (context !== this.billContext || actor !== this.USER()?.id || this.cashReceipt !== report ||
             !this.canReviewCash || this.busy_fetch || this.cash_action ||
-            (received && !this.cashGateway)) return;
+            (received && !this.canConfirmCash)) return;
         this.cash_action = action;
         try {
           // A decline also uses the bill's CASH route, without requiring an active gateway.

@@ -17,7 +17,7 @@ const template = compileTemplate({
 });
 assert.deepEqual(template.errors, []);
 
-function evaluate(source, require) {
+function evaluate(source, require, context = {}) {
   const result = ts.transpileModule(source, {
     compilerOptions: {
       esModuleInterop: false,
@@ -35,6 +35,7 @@ function evaluate(source, require) {
     axios: new Proxy({}, {
       get: () => () => assert.fail("Read-only input rendering must not call HTTP"),
     }),
+    ...context,
   });
   return exports;
 }
@@ -100,7 +101,7 @@ async function renderItem(item, props = {}) {
   assert.equal(fieldCalls.length, 1);
   assert.equal(fieldCalls[0].readonly, props.readonly ?? true);
   assert.equal(fieldCalls[0].modern, props.modern ?? false);
-  assert.equal(fieldCalls[0]["is-admin"], true);
+  assert.equal(fieldCalls[0]["is-admin"], props.isAdmin ?? true);
   assert.deepEqual({ ...fieldCalls[0].modelValue }, item.message);
   assert.doesNotMatch(html, /global\.basket_item_message\.save_actions/);
   return { ...state, html };
@@ -196,4 +197,205 @@ test("modern read-only form forwards its opt-in without legacy forced-view paddi
   assert.equal(fieldCalls[0].class, "max-w-640 mx-auto py-5");
   assert.match(legacy.html, /py-3 px-2/);
   assert.match(legacy.html, /widget-buttons/);
+});
+
+test("the editable service form is available before a cart exists and saves edits only after add", async () => {
+  const product = { id: 8, type: "SERVICE", inputs: [{ name: "brief", title: "Brief" }] };
+  const item = { id: 27, product_id: 8, product, message: {} };
+  const props = { readonly: false, isAdmin: false, forceShow: false, serviceDraft: true };
+  const draft = await renderItem(item, { ...props, basket: null });
+  assert.match(draft.html, /service-answers__heading/);
+  assert.match(draft.html, /aria-expanded="true"/);
+  assert.doesNotMatch(draft.html, /service-answers__save|preview_message/);
+  const cart = await renderItem(item, { ...props, serviceDraft: false, basketItemId: 27 });
+  assert.match(cart.html, /service-answers__save/);
+});
+
+function draft() {
+  const posts = [];
+  const basket = {
+    id: 10, shop_id: 4, type: "SERVICE",
+    items: [{ id: 21, product_id: 8, variant_id: 6, vendor_product_id: 9 }],
+  };
+  const responses = [];
+  const form = evaluate(descriptor.script.content, () => ({
+    default: { showSuccessAlert() {}, showErrorAlert() {}, showLaravelError(error) { throw error; } },
+  }), {
+    FormData,
+    window: { XAPI: { POST_BASKET_ITEM_MESSAGE: (shop, product) => [shop, product] } },
+    axios: { async post(url, data) {
+      posts.push({ url, data });
+      return { data: responses.shift() ?? { item: { ...basket.items[0], message: JSON.parse(data.get("message")), files: [] } } };
+    } },
+  }).default;
+  const state = Vue.reactive({
+    ...form.data(), serviceDraft: true, vendorProductId: 9, variantId: 6, basket: null,
+    product: { id: 8, type: "SERVICE", inputs: [
+      { type: "switch", name: "gift" },
+      { type: "file", name: "images", multiple: true, types: ["*.JPEG", " .PDF "] },
+      { type: "file", name: "optional", multiple: true },
+    ] },
+    $t: key => key, $refs: {}, $nextTick: Vue.nextTick,
+    getShop: () => ({ id: 4, name: "demo" }), USER: () => null,
+  });
+  for (const [name, method] of Object.entries(form.methods)) state[name] = method.bind(state);
+  for (const [name, get] of Object.entries(form.computed)) {
+    Object.defineProperty(state, name, { get: get.bind(state) });
+  }
+  form.created.call(state);
+  Vue.watch(() => state.savedMessage, form.watch.savedMessage.bind(state));
+  Vue.watch(() => state.lineIdentity, form.watch.lineIdentity.bind(state));
+  return { state, basket, responses, posts, leave: () => form.beforeUnmount.call(state) };
+}
+
+test("only the Add callback may attach the explicit answers and all files to the exact returned line", async () => {
+  const { state, basket, posts } = draft();
+  assert.equal(state.prepareForAdd(), undefined);
+  state.message.gift = false;
+  state.files = { images: [new File(["one"], "a.jpg"), new File(["two"], "b.PDF")], optional: null };
+  assert.equal(state.answered, 2);
+  const finish = state.prepareForAdd();
+  assert.equal(state.prepareForAdd(), false);
+  state.basket = structuredClone(basket);
+  await Vue.nextTick();
+  assert.equal(posts.length, 0);
+  assert.equal(await finish(basket), true);
+  assert.equal(await finish(null), false);
+  assert.equal(posts.length, 1);
+  const [{ url, data }] = posts;
+  assert.deepEqual(url, ["demo", 8]);
+  assert.deepEqual(["basket_id", "basket_item_id", "variant_id", "vendor_product_id"].map(key => data.get(key)), ["10", "21", "6", "9"]);
+  assert.deepEqual(JSON.parse(data.get("message")), { gift: false });
+  assert.deepEqual(data.getAll("files-images[]").map(file => file.name), ["a.jpg", "b.PDF"]);
+  assert.equal(data.has("files-optional[]"), false);
+  assert.equal(state.basket.items[0].message.gift, false);
+  assert.equal(state.prepareForAdd(), undefined);
+});
+
+test("stale, ambiguous, unmounted, substituted or previously filled service lines never receive a draft", async () => {
+  for (const change of [
+    ({ basket }) => basket.items.push({ ...basket.items[0], id: 22 }),
+    ({ basket }) => basket.items[0].vendor_product_id++,
+    ({ basket }) => basket.items[0].product_id++,
+    ({ basket }) => basket.items[0].variant_id++,
+    ({ basket }) => basket.shop_id++,
+    ({ basket }) => basket.items[0].message = { gift: true },
+    ({ state }) => state.basket.id++,
+    ({ state }) => state.basket.items[0].id++,
+    ({ state }) => state.basket.items[0].files = [{ id: 8 }],
+    ({ state }) => state.vendorProductId++,
+    ({ state }) => state.USER = () => ({ id: 8 }),
+    ({ leave }) => leave(),
+  ]) {
+    const fixture = draft();
+    const { state, basket, posts } = fixture;
+    state.message = { gift: false };
+    const finish = state.prepareForAdd();
+    state.basket = structuredClone(basket);
+    change(fixture);
+    assert.equal(await finish(basket), false);
+    assert.equal(posts.length, 0);
+  }
+});
+
+test("saved service answers sync in place from product to drawer and checkout while preserving local edits", async () => {
+  const { state: product, basket, posts } = draft();
+  const { state: drawer, posts: drawerPosts } = draft();
+  const { state: checkout, posts: checkoutPosts } = draft();
+  product.product.inputs = [
+    { type: "text", name: "brief" },
+    { type: "switch", name: "gift", default: true },
+    { type: "select", name: "extras", multiple: true },
+    { type: "text", name: "time" },
+  ];
+  product.message = { brief: "Trim", gift: false, extras: ["wash"], time: "15:00" };
+  const finish = product.prepareForAdd();
+  product.basket = basket;
+  for (const form of [drawer, checkout]) {
+    form.product = product.product;
+    form.serviceDraft = false;
+    form.basketItemId = 21;
+    form.basket = basket;
+  }
+  await Vue.nextTick();
+  assert.equal(drawer.answered, 0);
+  drawer.message.gift = true;
+  checkout.message.brief = "My draft";
+  assert.equal(await finish(basket), true);
+  await Vue.nextTick();
+  for (const form of [product, drawer, checkout]) {
+    assert.equal(form.answered, 4);
+    assert.equal(form.fill_percent, 100);
+    assert.equal(form.message.gift, false);
+  }
+  assert.equal(drawer.message.brief, "Trim");
+  assert.equal(checkout.message.brief, "My draft");
+  drawer.message.time = "15:30";
+  checkout.message.extras = ["style"];
+  await drawer.saveBasketItemMessage(8, 6);
+  await Vue.nextTick();
+  assert.equal(product.message.time, "15:30");
+  assert.equal(checkout.message.time, "15:30");
+  assert.equal(checkout.message.brief, "My draft");
+  assert.deepEqual([...checkout.message.extras], ["style"]);
+  assert.deepEqual([posts.length, drawerPosts.length, checkoutPosts.length], [1, 1, 0]);
+});
+
+test("regular service cart refresh preserves unsaved edits and a late response cannot update another offer", async () => {
+  const { state, basket, posts } = draft();
+  state.basket = basket;
+  await Vue.nextTick();
+  state.message.gift = false;
+  state.basket = structuredClone(basket);
+  await Vue.nextTick();
+  assert.equal(state.message.gift, false);
+  assert.equal(posts.length, 0);
+  const saved = state.saveBasketItemMessage(8, 6);
+  state.basket.items[0].vendor_product_id = 12;
+  assert.equal(await saved, false);
+  assert.equal(state.basket.items[0].message, undefined);
+});
+
+test("reusing a cart row for a different seller clears unsaved files and answers", async () => {
+  const { state, basket, posts } = draft();
+  state.serviceDraft = false;
+  state.basketItemId = 21;
+  state.basket = basket;
+  await Vue.nextTick();
+  state.message.gift = true;
+  state.files = { images: [new File(["one"], "image.jpg")] };
+  state.basket.items[0].vendor_product_id = 12;
+  await Vue.nextTick();
+  assert.equal(state.message.gift, undefined);
+  assert.equal(state.files.images, undefined);
+  assert.equal(posts.length, 0);
+});
+
+test("file validation checks each attachment and lets a buyer retry after an add or save fails", async () => {
+  const { state, basket, posts, responses } = draft();
+  state.files = { images: [{ name: "photo.jpeg", size: 20 * 1024 * 1024 }, { name: "not-an-image", size: 1 }] };
+  assert.match(state.fileRules.images.error, /file_type_input/);
+  assert.equal(state.prepareForAdd(), false);
+  state.files.images[1] = { name: "large.pdf", size: 20 * 1024 * 1024 + 1 };
+  assert.match(state.fileRules.images.error, /file_max_size/);
+  assert.equal(state.prepareForAdd(), false);
+  state.product.inputs[1].types = ["image/*", "application/pdf"];
+  state.files.images = [new File(["one"], "image", { type: "image/png" }), new File(["two"], "doc", { type: "application/pdf" })];
+  assert.equal(state.invalidFileKey, undefined);
+  state.files.images.push(new File(["three"], "no.txt", { type: "text/plain" }));
+  assert.equal(state.invalidFileKey, "images");
+  state.product.inputs[1].types = ["*.*"];
+  assert.equal(state.invalidFileKey, undefined);
+  state.files = { images: [new File(["one"], "image.jpg")] };
+  assert.equal(await state.prepareForAdd()(null), false);
+  assert.equal(posts.length, 0);
+  const finish = state.prepareForAdd();
+  responses.push({ error: true, error_msg: "Try again" });
+  state.basket = basket;
+  assert.ok(!await finish(basket));
+  assert.equal(state.files.images.length, 1);
+  assert.equal(state.busy, false);
+  assert.equal(await state.saveBasketItemMessage(8, 6), true);
+  assert.equal(posts.length, 2);
+  assert.equal(state.files.images, undefined);
 });

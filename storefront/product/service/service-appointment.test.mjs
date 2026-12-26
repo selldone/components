@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
@@ -83,7 +84,7 @@ assert.deepEqual(errors, []);
 const template = compileTemplate({ source: descriptor.template.content, filename: "SProductServiceForm.vue", id: "service-request" });
 assert.deepEqual(template.errors, []);
 for (const style of descriptor.styles)
-  assert.deepEqual(compileStyle({ source: style.content, filename: "SProductServiceForm.vue", id: "service-request", preprocessLang: style.lang }).errors, []);
+  assert.deepEqual(compileStyle({ source: style.content, filename: fileURLToPath(new URL("./form/SProductServiceForm.vue", import.meta.url)), id: "service-request", preprocessLang: style.lang, scoped: style.scoped }).errors, []);
 
 function componentFor({ requests = [], notices = [], timers } = {}) {
   const component = evaluate(descriptor.script.content, {
@@ -300,6 +301,54 @@ test("a visit uses the selected minute, capacity and booking window", () => {
   assert.equal(state.capacityLimit, 1);
   assert.deepEqual(plain(helpers.appointmentSlots([9, 10, 14], 45)), [9, 9.75, 14]);
   assert.deepEqual(plain(helpers.appointmentSlots([24], 20)), [24, 24 + 1 / 3, 24 + 2 / 3]);
+});
+
+test("the day strip opens on a working day without choosing a time, and paging never shows stale slots", () => {
+  const { state, requests } = fixture({ modern: true, outputs: {
+    days: { Tuesday: [9], Wednesday: [13], Saturday: [8] }, disabled: ["2026-11-03"],
+    max_days_ahead: 8, slot_minutes: 15, capacity: { hourly: 1, overrides: { "2026-11-04:13:15": 0 } },
+  } });
+  assert.equal(state.appointmentDate, "2026-11-04");
+  assert.equal(state.preferences.appointment, undefined);
+  assert.deepEqual(plain(state.appointmentDays.filter(day => day.enabled).map(day => day.date)), ["2026-11-04", "2026-11-07"]);
+  const group = state.appointmentGroups[0];
+  assert.equal(group.slots[1].full, true);
+  assert.equal(group.slots[2].time, "13:30");
+  state.selectAppointmentHour(13.75);
+  assert.equal(state.appointmentEnd, "14:00");
+  state.shiftDays(1);
+  assert.equal(state.canShiftForward, false);
+  assert.equal(state.appointmentDate, "2026-11-10");
+  assert.deepEqual(plain(state.capacityWindow), { start: "2026-11-10", end: "2026-11-10" });
+  assert.equal(state.appointmentGroups[0].slots[0].time, "09:00");
+  assert.equal(state.capacityLimit, 1);
+  state.shiftDays(-1);
+  assert.equal(state.isAppointmentHourSelected(13.75), true);
+  assert.equal(requests.length, 0);
+});
+
+test("product and drawer keep the persisted time until a different slot is chosen on the matching variant", async () => {
+  const first = { id: 8, product_id: 7, variant_id: 1, preferences: {} };
+  const second = { id: 9, product_id: 7, variant_id: 2, preferences: { appointment: { date: "2026-11-02", hour: 13 } } };
+  const { state, component, requests } = fixture({ basket: { id: 10, items: [first, second] }, modern: true });
+  assert.equal(state.basket_item, undefined);
+  state.variantId = 2;
+  state.refreshPreferences();
+  state.selectAppointmentDate("2026-11-03");
+  assert.equal(requests.length, 0);
+  assert.equal(state.preferences.appointment.hour, 13);
+  state.selectAppointmentHour(8);
+  assert.equal(requests[0].payload.basket_item_id, 9);
+  assert.equal(requests[0].payload.variant_id, 2);
+  requests[0].resolve({ data: { item: { ...second, preferences: requests[0].payload.preferences } } });
+  await new Promise(setImmediate);
+  assert.equal(state.busy, false);
+  assert.equal(first.preferences.appointment, undefined);
+  const previous = second.preferences;
+  second.preferences = { appointment: { date: "2026-11-02", hour: 14 } };
+  component.watch["basket_item.preferences"].handler.call(state, second.preferences, previous);
+  assert.equal(state.selectedSlot, 14);
+  assert.equal(state.appointmentDate, "2026-11-02");
 });
 
 test("appointment capacity respects zero, midnight, basket quantity and lookup failures", async () => {
@@ -666,6 +715,8 @@ test("actual customer template renders compact dated choices, Persian labels and
   const tasks = await render({ type: "CUSTOM", tasks: [null, { title: "Keep me" }] });
   assert.match(tasks, /Keep me/);
   const booking = await render({ type: "BOOKING" });
+  assert.match(booking, /<details[^>]*>\s*<summary[^>]*>.*Check-in.*Check-out.*<\/summary>.*data-date=.*<\/details>/s);
+  assert.equal(booking.split(globalMessages.en.placeholders.select_date).length - 1, 2);
   assert.match(booking, /data-date=/);
   assert.doesNotMatch(booking, /data-legacy-range/);
   assert.match(await render({ type: "BOOKING" }, "en-US", false), /data-legacy-range/);
@@ -683,6 +734,9 @@ test("actual customer template renders compact dated choices, Persian labels and
   const bookingConfig = { type: 'BOOKING', capacity: { rooms: [{id:'garden',title:'Garden',capacity:2}] } };
   const compact = await render(bookingConfig, 'en-US', false, basket);
   assert.match(compact, /Edit stay/);
+  assert.match(compact, /Check-in.*<time datetime="2026-11-03">Nov 3<\/time>.*Check-out.*<time datetime="2026-11-05">Nov 5<\/time>/s);
+  const savedRental = await render({ ...rental, timezone: "Asia/Dubai", checkin: { HH: 9, mm: 30 }, checkout: { HH: 17, mm: 0 } }, "en-US", true, basket);
+  assert.match(savedRental, /Pick-up.*09:30.*Return.*17:00.*2 days.*Asia\/Dubai/s);
   assert.match(compact, /Garden/);
   assert.match(compact, /2 nights/);
   assert.doesNotMatch(compact, /data-date=|data-legacy-range/);
@@ -725,4 +779,29 @@ test("readonly order request uses the stored timezone and never replaces merchan
   assert.equal(state.reserved_at, "2026-11-03T09:00:00Z");
   state.preferences.appointment = null;
   assert.equal(component.computed.requestedAppointmentLabel.call(state), null);
+});
+
+test("linked dates keep cart edits local and allow a single date for hourly rentals", async () => {
+  const start = "2026-11-03", end = "2026-11-05";
+  const { state, requests } = fixture({
+    outputs: { type: "BOOKING" }, preferences: { dates: [start, end] }, modern: true, cartView: true,
+  });
+  assert.deepEqual(plain(state.bookingEndpoints), [start, end]);
+  state.toggleBookingEditor();
+  state.draftBookingDates([end]);
+  assert.equal(state.bookingEndpoints[0], end);
+  assert.equal(state.bookingEndpoints[1], undefined);
+  state.draftBookingDates([end, "2026-11-06", "2026-11-07"]);
+  assert.deepEqual(plain(state.bookingEndpoints), [end, "2026-11-07"]);
+  state.closeBookingEditor();
+  assert.deepEqual(plain(state.bookingEndpoints), [start, end]);
+  assert.equal(requests.length, 0);
+
+  const hourly = fixture({ modern: true, outputs: { type: "RENTAL", rental: { unit: "hour", hours: [9, 18] } } }).state;
+  await hourly.selectBookingDates([start]);
+  assert.deepEqual(plain(hourly.bookingEndpoints), [start, start]);
+  assert.deepEqual(plain(hourly.getPreferences().dates), []);
+  hourly.setRentalTimes([10, 13]);
+  assert.deepEqual(plain(hourly.getPreferences().dates), [start, start]);
+  assert.equal(hourly.savedRentalHours, 3);
 });

@@ -17,7 +17,9 @@
 
   <div v-if="isService" class="flex-grow-0" style="min-height: 1rem">
     <s-product-service-form
+      :key="variantId"
       :basket="basket"
+      :variant-id="variantId"
       :product="$product"
       live-capacity
       modern
@@ -40,6 +42,7 @@ export default {
   inject: ["$shop", "$product"],
   props: {
     preferences: {},
+    variantId: [Number, String],
   },
 
   data: () => ({}),

@@ -13,400 +13,246 @@
   -->
 
 <template>
-  <div class="text-start">
-    <div class="d-flex align-items-center pp" @click="expand = !expand">
+  <article class="s-service-review">
+    <component
+      :is="hasDetails ? 'button' : 'div'"
+      :type="hasDetails ? 'button' : undefined"
+      class="s-service-review__summary"
+      :aria-expanded="hasDetails ? expand : undefined"
+      :aria-controls="hasDetails ? 'service-details-' + item.id : undefined"
+      @click="hasDetails && (expand = !expand)"
+    >
       <v-img
         :src="getProductImage(product.id, IMAGE_SIZE_SMALL)"
-        class="rounded-18px flex-grow-0"
-        height="64"
-        width="64"
-      >
-      </v-img>
-      <div class="flex-grow-1 ps-3">
-        <div class="mb-1 d-flex align-center">
-          <b>{{ product.title }}</b>
-          <v-chip
-            v-if="type"
-            :title="$t(type.desc)"
-            class="ms-2"
-            label
-            size="x-small"
-            >{{ $t(type.title) }}
-          </v-chip>
-        </div>
-        <div class="text-subtitle-2 m-0">
+        class="s-service-review__image"
+        cover
+        alt=""
+      />
+      <span class="s-service-review__subject">
+        <strong>{{ product.title }}</strong>
+        <span v-if="product.title_en && product.title_en !== product.title" class="s-order-muted" dir="auto">
           {{ product.title_en }}
-        </div>
+        </span>
+        <span class="s-service-review__line">
+          <span v-if="type" class="s-service-review__tag">{{ $t(type.title) }}</span>
+          <bdi v-if="item.vendor?.name" class="s-order-muted">{{ item.vendor.name }}</bdi>
+          <span v-if="tasks.length" class="s-service-review__count">
+            {{ $t("global.commons.completed") }}
+            <bdi dir="ltr">{{ number(done) }} / {{ number(tasks.length) }}</bdi>
+          </span>
+        </span>
+      </span>
+      <span class="s-service-review__amount">
+        <u-price
+          v-if="service_item?.price != null"
+          :amount="service_item.price"
+          :currency="service_item.currency"
+        />
+        <!-- A fixed price is known before the seller confirms the order. -->
+        <u-price
+          v-else-if="product.pricing === 'FIX' && item.price != null"
+          :amount="item.price * item.count - (item.offer_amount || 0)"
+          :currency="item.currency"
+        />
+        <span v-else-if="!vendorStep && !basket.reject && basket.status !== 'Canceled'" class="s-order-status s-order-status--amber">
+          {{ $t("global.commons.waiting_review") }}
+        </span>
+      </span>
+      <v-icon v-if="hasDetails" class="s-service-review__toggle" size="20" aria-hidden="true">
+        {{ expand ? "expand_less" : "expand_more" }}
+      </v-icon>
+    </component>
 
-        <v-row align="center" no-gutters>
-          <u-price
-            v-if="service_item?.price"
-            :amount="service_item.price"
-            :currency="service_item.currency"
-            class="me-2"
-            title="Pricing of this item by seller."
-          ></u-price>
-          <!-- A fixed price is known before the seller confirms the order. -->
-          <u-price
-            v-else-if="product.pricing === 'FIX' && item.price"
-            :amount="item.price * item.count - (item.offer_amount || 0)"
-            :currency="item.currency"
-            class="me-2"
-          ></u-price>
-          <v-chip
-            v-else
-            class="me-2"
-            color="#FFA000"
-            variant="elevated"
-            size="small"
-            prepend-icon="hourglass_top"
-            >{{ $t("global.commons.waiting_review") }}
-          </v-chip>
-
-          <div
-            v-if="start_at"
-            class="ma-1 text-subtitle-2"
-            :title="$t(isRental ? 'global.service.cart.pickup' : 'global.service.cart.checkin')"
-          >
-            <v-icon class="mx-1" size="small">login</v-icon>
-            {{ getLocalDateString(start_at) }}
-          </div>
-          <div
-            v-if="end_at"
-            class="ma-1 text-subtitle-2"
-            :title="$t(isRental ? 'global.service.cart.return' : 'global.service.cart.checkout')"
-          >
-            <v-icon class="mx-1" size="small">logout</v-icon>
-            {{ getLocalDateString(end_at) }}
-          </div>
-
-          <v-chip
-            v-for="task in tasks"
-            size="x-small"
-            class="ma-1"
-            variant="flat"
-            color="#000"
-            prepend-icon="add_task"
-          >
-            {{ task.title?.limitWords(3) }}
-            <v-progress-circular
-              :model-value="task.progress"
-              class="me-n1 ms-2"
-              size="16"
-              color="#fff"
-              bg-color="#aaa"
-            ></v-progress-circular>
-          </v-chip>
-        </v-row>
-      </div>
-
-      <v-icon :class="{ 'rotate-180': expand }">expand_more</v-icon>
+    <div v-if="reservation || vendorStep" class="s-service-review__reservation" role="group" :aria-label="$t('order_page.service.title')">
+      <span v-if="vendorStep" class="s-order-status" :class="'s-order-status--' + vendorStep.tone" role="status">
+        {{ $t("global.commons.vendor") }} · {{ $t(vendorStep.label) }}
+      </span>
+      <span v-if="statusTone && !vendorStep?.terminal" class="s-order-status" :class="'s-order-status--' + statusTone" role="status">
+        <v-icon size="17" aria-hidden="true">{{ statusTone === 'green' ? 'check_circle_outline' : statusTone === 'red' ? 'event_busy' : 'schedule' }}</v-icon>
+        {{ $t("global.service.capacity.status_" + reservation.status) }}
+      </span>
+      <bdi v-if="reservation?.room_title">{{ reservation.room_title }}</bdi>
+      <span v-if="reservation?.quantity != null" class="s-order-muted">
+        {{ $t("global.service.capacity.reserved_units", { count: number(reservation.quantity) }) }}
+      </span>
     </div>
 
-    <div v-if="reservation" class="s-service-reservation text-start" role="group" :aria-label="$t('global.service.capacity.reservation')">
-      <strong>{{ $t('global.service.capacity.status_' + reservation.status) }}</strong>
-      <span v-if="reservation.room_title">{{ reservation.room_title }}</span>
-      <bdi v-if="reservationPeriod">{{ reservationPeriod }}</bdi>
-      <span>{{ $t('global.service.capacity.reserved_units', { count: reservation.quantity }) }}</span>
-    </div>
-    <!-- 🚚 Rental: pickup, return, extensions and deposit. -->
-    <s-service-rental-panel
-      v-if="isRental"
-      :basket="basket"
-      :item="item"
-      :product="product"
-      :service-item="service_item"
-    />
     <v-expand-transition>
-      <div v-if="expand">
-        <v-list-subheader></v-list-subheader>
-        <!-- ----------------------- Tasks ----------------------- -->
-        <div v-if="has_tasks" class="widget-box -large mb-5">
-          <u-widget-header :title="$t('service_bill.task.title')" icon="rule">
-          </u-widget-header>
-
-          <v-list-subheader>
-            {{ $t("service_bill.task.message") }}
-          </v-list-subheader>
-
-          <u-tasks-editor v-model="tasks" view-only-progress />
-        </div>
-        <!-- ----------------------- Date ----------------------- -->
-        <div v-if="has_reserve && !reservation" class="widget-box -large mb-5">
-          <u-widget-header
-            :title="$t('global.service.appointment.title')"
-            icon="event_available"
-          >
-          </u-widget-header>
-
-          <div v-if="requestedAppointmentLabel" class="s-service-appointment-request">
-            <span>{{ $t('global.service.availability.request_summary') }}</span>
-            <strong><bdi>{{ requestedAppointmentLabel }}</bdi></strong>
-            <small>{{ $t('global.service.availability.request_timezone', { timezone: requestedAppointmentTimezone }) }}</small>
-          </div>
-
-          <u-date-input
-            v-model="reserved_at"
-            :jump-minute="15"
-            :min="new Date().toISOString()"
-            class="max-width-field mx-auto mb-3"
-            color="#2196f3"
-            label="Appointment"
-            rounded
-            return-utc
-          >
-          </u-date-input>
-
-          <u-time-week-picker
-            v-model="preferences.days"
-            :pointed-time-utc="reserved_at"
-            :restrictions="outputs.days"
-            class="my-2 max-width-field-large mx-auto"
-            dis-color="#ddd"
-          ></u-time-week-picker>
-        </div>
-
-        <!-- ----------------------- Booking ----------------------- -->
-        <div v-if="has_booking && !reservation" class="widget-box -large mb-5">
-          <u-widget-header
-            :title="$t('service_bill.booking.title')"
-            icon="date_range"
-          >
-          </u-widget-header>
-          <v-list-subheader>
-            {{ $t("service_bill.booking.message") }}
-          </v-list-subheader>
-
-          <div
-            class="text-subtitle-2 d-flex text-center border-between checks justify-center"
-          >
-            <!-- Checkin Date -->
-
-            <div class="flex-grow-1">
-              <v-icon class="me-1" color="#111" size="small">login</v-icon>
-              {{ $t("service_bill.booking.selected_checkin") }}:
-              <div
-                v-if="preferences.dates && preferences.dates[0]"
-                class="mt-1"
-              >
-                <div>
-                  <div
-                    v-if="
-                      getLocalDateString(start_at) !==
-                      getLocalDateString(preferences.dates[0])
-                    "
-                    style="text-decoration-line: line-through"
-                    title="User selected this date but you change it!"
-                  >
-                    {{
-                      getLocalTimeString(
-                        preferences.dates[0],
-                        false,
-                        false,
-                        true,
-                      )
-                    }}
-                  </div>
-
-                  <div class="font-weight-bold">
-                    {{ getLocalTimeString(start_at, false, false, true) }}
-
-                    <span class="ms-5">
-                      {{ $t("global.commons.time") }}:
-                      <b v-if="outputs.checkin" dir="ltr"
-                        >{{ outputs.checkin["HH"] }} :
-                        {{ outputs.checkin["mm"] }}</b
-                      >
-                    </span>
-                  </div>
+      <div v-if="hasDetails" v-show="expand" :id="'service-details-' + item.id">
+        <div class="s-service-review__details">
+          <!-- Appointment and weekly preferences are requests, never editable calendar controls. -->
+          <section v-if="has_reserve">
+            <h4><v-icon size="18" aria-hidden="true">event_available</v-icon>{{ $t("global.service.appointment.title") }}</h4>
+            <dl class="s-service-review__facts">
+              <div v-if="appointmentTime">
+                <dt>{{ $t("global.service.cart.appointment_time") }}</dt>
+                <dd><bdi>{{ appointmentTime }}</bdi></dd>
+              </div>
+              <div v-if="requestedAppointmentLabel && requestedAppointmentLabel !== appointmentStart">
+                <dt>{{ $t("global.service.availability.request_summary") }}</dt>
+                <dd><bdi>{{ requestedAppointmentLabel }}</bdi></dd>
+              </div>
+              <div v-if="appointmentDuration">
+                <dt>{{ $t("global.commons.duration") }}</dt>
+                <dd>{{ appointmentDuration }}</dd>
+              </div>
+              <div v-if="!appointmentTime && !requestedAppointmentLabel && !weekly.length">
+                <dt>{{ $t("global.service.cart.appointment_time") }}</dt>
+                <dd>{{ $t("global.commons.not_selected") }}</dd>
+              </div>
+            </dl>
+            <template v-if="weekly.length">
+              <h4>{{ $t("global.service.cart.weekly_times") }}</h4>
+              <dl class="s-service-review__facts">
+                <div v-for="row in weekly" :key="row.day">
+                  <dt>{{ row.day }}</dt><dd><bdi dir="ltr">{{ row.times }}</bdi></dd>
                 </div>
-              </div>
-              <div v-else class="mt-1">
-                <v-icon class="me-1" color="#111" size="small"
-                  >help_center
-                </v-icon>
+              </dl>
+            </template>
+            <p v-if="appointmentTime || requestedAppointmentLabel" class="s-order-muted">
+              {{ $t("global.service.availability.request_timezone", { timezone: zone }) }}
+            </p>
+          </section>
 
-                {{ $t("global.commons.not_selected") }}
-              </div>
-            </div>
-
-            <!-- Checkout Date -->
-            <div class="flex-grow-1">
-              <v-icon class="me-1" color="#111" size="small">logout</v-icon>
-
-              {{ $t("service_bill.booking.selected_checkout") }}:
-
-              <div v-if="preferences.date && preferences.dates[1]" class="mt-1">
-                <div>
-                  <div
-                    v-if="
-                      getLocalDateString(end_at) !==
-                      getLocalDateString(preferences.dates[1])
-                    "
-                    style="text-decoration-line: line-through"
-                    title="User selected this date but you change it!"
-                  >
-                    {{
-                      getLocalTimeString(
-                        preferences.dates[1],
-                        false,
-                        false,
-                        true,
-                      )
-                    }}
-                  </div>
-
-                  <div class="font-weight-bold">
-                    {{ getLocalTimeString(end_at, false, false, true) }}
-
-                    <span class="ms-5">
-                      {{ $t("global.commons.time") }}:
-                      <b v-if="outputs.checkout" dir="ltr"
-                        >{{ outputs.checkout["HH"] }} :
-                        {{ outputs.checkout["mm"] }}</b
-                      >
-                    </span>
-                  </div>
+          <!-- Stay or rental -->
+          <section v-if="has_booking" :aria-label="$t('service_bill.booking.title')">
+            <s-service-rental-panel
+              v-if="isRental"
+              :basket="basket"
+              :item="item"
+              :product="product"
+              :service-item="service_item"
+              :requested-times="requestedDates"
+            />
+            <template v-else>
+              <h4><v-icon size="18" aria-hidden="true">date_range</v-icon>{{ $t("service_bill.booking.title") }}</h4>
+              <dl class="s-service-review__facts">
+                <div v-for="(row, index) in stay" :key="index">
+                  <dt>{{ $t(index ? "global.service.cart.checkout" : "global.service.cart.checkin") }}</dt>
+                  <dd>
+                    <del v-if="row.changed"><bdi>{{ requestedDates[index] }}</bdi></del>
+                    <bdi>{{ row.value || $t("global.commons.not_selected") }}</bdi>
+                  </dd>
                 </div>
+                <div v-if="nights > 0">
+                  <dt>{{ $t("global.commons.duration") }}</dt>
+                  <dd>{{ $t("global.service.cart.nights", { count: number(nights) }, nights) }}</dd>
+                </div>
+              </dl>
+              <p class="s-order-muted">{{ $t("global.service.availability.request_timezone", { timezone: zone }) }}</p>
+            </template>
+          </section>
+
+          <!-- Subscription and charge -->
+          <section v-if="has_subscription || has_charge">
+            <h4>
+              <v-icon size="18" aria-hidden="true">{{ has_subscription ? "event_repeat" : "account_balance_wallet" }}</v-icon>
+              {{ $t(has_subscription ? "service_bill.subscription.title" : "service_bill.charge.title") }}
+            </h4>
+            <dl class="s-service-review__facts">
+              <div v-if="has_subscription">
+                <dt>{{ $t("global.service.cart.access_period") }}</dt>
+                <dd>{{ subscription == null ? $t("global.commons.not_selected") : $t("global.service.cart.days", { count: number(subscription) }, subscription) }}</dd>
               </div>
-              <div v-else class="mt-1">
-                <v-icon class="me-1" color="#111" size="small"
-                  >help_center
-                </v-icon>
-                {{ $t("global.commons.not_selected") }}
+              <div v-else>
+                <dt>{{ $t("global.commons.balance") }}</dt>
+                <dd>{{ charge == null ? $t("global.commons.not_selected") : number(charge) + " " + $t("global.service.availability.units") }}</dd>
               </div>
-            </div>
-            <!-- Days -->
+            </dl>
+          </section>
 
-            <div class="flex-grow-0 p-3">
-              <h2 class="text-h4">{{ Math.round(diff_days) }}</h2>
-              <small>{{ $t("global.commons.days") }}</small>
-            </div>
-          </div>
-        </div>
-        <!-- ----------------------- Subscription duration ----------------------- -->
-        <div v-if="has_subscription" class="widget-box -large mb-5">
-          <u-widget-header :title="$t('service_bill.subscription.title')" icon="extension">
-          </u-widget-header>
-          <v-list-subheader>
-            {{ $t("service_bill.subscription.message") }}
-          </v-list-subheader>
-
-          <u-number-input
-            v-model="subscription"
-            :decimal="0"
-            :label="$t('service_bill.subscription.duration')"
-            :min="0"
-            :suffix="$t('global.commons.days')"
-            class="max-width-field mx-auto"
-            filled
-            placeholder="Ex. 90 days"
-            rounded
-          >
-          </u-number-input>
-        </div>
-
-        <!-- ----------------------- Charge ----------------------- -->
-        <div v-if="has_charge" class="widget-box -large mb-5">
-          <u-widget-header :title="$t('service_bill.charge.title')" icon="generating_tokens">
-          </u-widget-header>
-          <v-list-subheader>
-            {{ $t("service_bill.charge.message") }}
-          </v-list-subheader>
-
-          <u-number-input
-            v-model="charge"
-            :decimal="0"
-            :label="$t('service_bill.subscription.charge')"
-            :min="0"
-            :suffix="$t('global.commons.units')"
-            class="max-width-field mx-auto"
-            filled
-            placeholder="Ex. 2000 units"
-            rounded
-          >
-          </u-number-input>
+          <!-- Seller tasks -->
+          <section v-if="tasks.length" class="s-order-inset">
+            <h4><v-icon size="18" aria-hidden="true">task_alt</v-icon>{{ $t("service_bill.task.title") }}</h4>
+            <ol class="s-service-review__tasks">
+              <li v-for="(task, index) in tasks" :key="index">
+                <span class="s-service-review__step" :class="{ 'is-active': task.progress > 0 && task.progress < 100 }">
+                  <v-icon v-if="task.progress === 100" size="11" aria-hidden="true">check</v-icon>
+                </span>
+                <bdi>{{ task.title }}</bdi>
+                <span>{{ task.progress === 100 ? $t("global.commons.done") : percent.format(task.progress / 100) }}</span>
+              </li>
+            </ol>
+          </section>
         </div>
       </div>
     </v-expand-transition>
-  </div>
+  </article>
 </template>
 
 <script lang="ts">
-import UDateInput from "../../../ui/date/input/UDateInput.vue";
-import UTasksEditor from "../../../ui/task/editor/UTasksEditor.vue";
-import UNumberInput from "../../../ui/number/input/UNumberInput.vue";
-import UTimeWeekPicker from "../../../ui/time/week-picker/UTimeWeekPicker.vue";
 import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
-import DateMixin from "@selldone/components-vue/mixin/date/DateMixin.ts";
-import { formatAppointmentRequest, getServiceTimezone } from "../../product/service/service-appointment";
+import { formatAppointmentRequest, getAppointmentDate, getServiceTimezone } from "../../product/service/service-appointment";
+import { parseServerTime, rentalClock, zonedParts } from "../../product/service/service-rental";
 import SServiceRentalPanel from "./rental/SServiceRentalPanel.vue";
 
 export default {
   name: "ServiceBillingItem",
-  mixins: [DateMixin],
-
-  components: {
-    UTimeWeekPicker,
-    UNumberInput,
-    UTasksEditor,
-    UDateInput,
-    SServiceRentalPanel,
-  },
+  components: { SServiceRentalPanel },
   props: {
-    basket: {
-      require: true,
-      type: Object,
-    },
-    item: {
-      require: true,
-      type: Object,
-    },
-    product: {
-      require: true,
-      type: Object,
-    },
-    initialExpand: {
-      default: false,
-      type: Boolean,
-    },
+    basket: { required: true, type: Object },
+    item: { required: true, type: Object },
+    product: { required: true, type: Object },
+    initialExpand: Boolean,
   },
-
-  data: function () {
-    return {
-      expand: false,
-
-      // Set by buyer (inputs of basket item)
-
-      // Set by seller:
-      tasks: {},
-      reserved_at: null,
-      subscription: null,
-      charge: null,
-      start_at: null,
-      end_at: null,
-
-      service_item: null,
-    };
+  data() {
+    return { expand: this.initialExpand };
   },
-
   watch: {
-    initialExpand(val) {
-      this.expand = val;
-    },
+    initialExpand(value) { this.expand = value; },
   },
-
   computed: {
-    reservation() { return this.item?.service_reservation; },
-    isRental() { return this.outputs?.type === "RENTAL"; },
-    reservationPeriod() {
-      if (!this.reservation) return null;
-      if (this.preferences?.appointment) return [this.requestedAppointmentLabel, this.requestedAppointmentTimezone].filter(Boolean).join(' · ');
-      const [start, end] = this.preferences?.dates ?? [];
-      if (!start || !end) return null;
-      const format = new Intl.DateTimeFormat(this.getCurrentLanguage().full_locale, { dateStyle: 'medium', timeZone: 'UTC' });
-      return format.formatRange(new Date(start.slice(0, 10) + 'T12:00:00Z'), new Date(end.slice(0, 10) + 'T12:00:00Z'));
+    outputs() { return this.product.outputs ?? {}; },
+    preferences() { return this.item.preferences ?? {}; },
+    service_item() { return this.item.service_item; },
+    reservation() { return this.item.service_reservation; },
+    type() {
+      return ServiceTypes[this.service_item?.type] ?? ServiceTypes[this.outputs.type] ??
+        (this.service_item?.tasks || this.outputs.tasks ? ServiceTypes.CUSTOM : null);
     },
+    has_tasks() { return this.type?.form?.includes("tasks"); },
+    has_reserve() { return this.type?.form?.includes("reserve"); },
+    has_booking() { return this.type?.form?.includes("booking"); },
+    has_subscription() { return this.type?.form?.includes("subscription"); },
+    has_charge() { return this.type?.form?.includes("charge"); },
+    isRental() { return this.type?.code === "RENTAL"; },
+    hasDetails() {
+      return this.has_reserve || this.has_booking || this.has_subscription || this.has_charge || this.tasks.length > 0;
+    },
+    statusTone() {
+      return { held: "amber", pending: "amber", confirmed: "green", released: "red" }[this.reservation?.status];
+    },
+    vendorStep() {
+      if (this.basket.reject || this.basket.status === "Canceled") return null;
+      if ((this.basket.delivery_state === "ToCustomer" || this.basket.delivery_at) &&
+          ["CheckQueue", "OrderConfirm", "PreparingOrder"].includes(this.item.vendor_service_state)) return null;
+      return {
+        CheckQueue: { label: "global.delivery_state.check_queue", tone: "amber" },
+        OrderConfirm: { label: "order_page.hero.confirmed.title", tone: "theme" },
+        PreparingOrder: { label: "global.delivery_state.preparing_order", tone: "theme" },
+        ToCustomer: { label: "global.commons.completed", tone: "green", terminal: true },
+        CustomerNoShow: { label: "order_page.service.no_show", tone: "amber", terminal: true },
+        Canceled: { label: "global.status.canceled", tone: "red", terminal: true },
+        Rejected: { label: "global.status.rejected", tone: "red", terminal: true },
+      }[this.item.vendor_service_state];
+    },
+    tasks() {
+      if (!this.has_tasks) return [];
+      const list = this.service_item?.tasks ?? this.outputs.tasks ?? [];
+      return Object.values(list).filter((task: any) => task?.title).map((task: any) => ({
+        title: task.title,
+        progress: Math.max(0, Math.min(100, Number(task.progress) || 0)),
+      }));
+    },
+    done() { return this.tasks.filter((task) => task.progress === 100).length; },
+    subscription() {
+      return this.service_item?.subscription ?? this.outputs.subscription ??
+        (typeof this.outputs.days === "number" ? this.outputs.days : null);
+    },
+    charge() { return this.service_item?.charge ?? this.outputs.charge; },
+    locale() { return this.getCurrentLanguage().full_locale; },
+    number() { return new Intl.NumberFormat(this.locale).format; },
+    percent() { return new Intl.NumberFormat(this.locale, { style: "percent" }); },
     requestedAppointmentTimezone() {
       return getServiceTimezone(this.preferences?.appointment) || getServiceTimezone(this.outputs);
     },
@@ -415,111 +261,196 @@ export default {
         ? formatAppointmentRequest(this.preferences?.appointment, this.getCurrentLanguage().full_locale)
         : null;
     },
-    outputs() {
-      return this.product.outputs ?? {};
+    zone() {
+      return getServiceTimezone(this.reservation) ||
+        (this.has_reserve ? this.requestedAppointmentTimezone : getServiceTimezone(this.outputs)) || "UTC";
     },
-    preferences() {
-      return this.item.preferences ?? {};
+    dateTime() {
+      return new Intl.DateTimeFormat(this.locale, {
+        timeZone: this.zone, year: "numeric", month: "short", day: "numeric",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      });
     },
-    type() {
-      return (
-        this.outputs && this.outputs.type && ServiceTypes[this.outputs.type]
-      );
+    visit() {
+      const reserved = parseServerTime(this.service_item?.reserved_at);
+      const start = parseServerTime(this.reservation?.requested_start_at);
+      // A moved appointment must not inherit the old slot's end time.
+      const end = !reserved || reserved.getTime() === start?.getTime()
+        ? parseServerTime(this.reservation?.requested_end_at) : null;
+      return { start: reserved ?? start, end };
     },
-
-    has_tasks() {
-      return this.type && this.type.form.includes("tasks");
+    appointmentStart() {
+      return this.visit.start ? this.dateTime.format(this.visit.start) : null;
     },
-    has_reserve() {
-      return this.type && this.type.form.includes("reserve");
+    appointmentTime() {
+      const { start, end } = this.visit;
+      return start && end && end > start ? this.dateTime.formatRange(start, end) : this.appointmentStart;
     },
-    has_booking() {
-      return this.type && this.type.form.includes("booking");
-    },
-    has_subscription() {
-      return this.type && this.type.form.includes("subscription");
-    },
-    has_charge() {
-      return this.type && this.type.form.includes("charge");
-    },
-
-    diff_days() {
-      if (this.start_at && this.end_at) {
-        const diff_days =
-          (new Date(this.end_at).getTime() -
-            new Date(this.start_at).getTime()) /
-          (1000 * 3600 * 24);
-        return Math.abs(diff_days);
+    appointmentDuration() {
+      const { start, end } = this.visit;
+      let minutes;
+      if (start && end && end > start) minutes = (end.getTime() - start.getTime()) / 60000;
+      else if (this.requestedAppointmentLabel && (!start || this.requestedAppointmentLabel === this.appointmentStart)) {
+        minutes = this.preferences.appointment.slot_minutes;
       }
-      return 0;
+      if (!(minutes > 0)) return null;
+      return new Intl.NumberFormat(this.locale, { style: "unit", unit: "minute", unitDisplay: "long" }).format(minutes);
     },
-  },
-  created() {
-    this.expand = this.initialExpand;
-
-    this.service_item = this.item.service_item;
-    if (this.service_item) {
-      // Previously added service item:
-
-      this.tasks = Object.assign([], this.service_item.tasks);
-      this.subscription = this.service_item.subscription;
-      this.charge = this.service_item.charge;
-
-      this.reserved_at = this.service_item.reserved_at;
-      this.start_at = this.service_item.start_at;
-      this.end_at = this.service_item.end_at;
-    } else {
-      // Load initial state:
-
-      this.tasks = Object.assign([], this.outputs.tasks);
-      this.subscription = this.outputs.subscription;
-      this.charge = this.outputs.charge;
-    }
-
-    if (this.preferences.dates?.length >= 2) {
-      this.start_at = this.start_at ? this.start_at : this.preferences.dates[0];
-      this.end_at = this.end_at ? this.end_at : this.preferences.dates[1];
-    }
+    weekly() {
+      if (!this.preferences.days || this.requestedAppointmentLabel) return [];
+      return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].flatMap((key) => {
+        const hours = this.preferences.days[key];
+        if (!Array.isArray(hours)) return [];
+        const times = hours.filter((hour) => Number.isInteger(hour) && hour >= 1 && hour <= 24)
+          .map((hour) => hour % 24).sort((a, b) => a - b).map((hour) => rentalClock(hour, this.locale));
+        return times.length ? [{ day: this.$t("global.week_day." + key), times: times.join(" · ") }] : [];
+      });
+    },
+    requestedDays() {
+      return [0, 1].map((index) => {
+        const date = this.preferences.dates?.[index];
+        return typeof date === "string" ? getAppointmentDate(date.slice(0, 10)) : null;
+      });
+    },
+    requestedDates() {
+      // Customer-picked dates are civil dates, not instants in the browser's zone.
+      return this.requestedDays.map((day, index) => {
+        if (!day) return null;
+        const clock = index ? this.outputs.checkout : this.outputs.checkin;
+        const hour = this.preferences.times?.[index] ?? clock?.HH;
+        const minute = this.preferences.times?.[index] != null ? 0 : clock?.mm ?? 0;
+        const local = new Date(day + "T00:00:00Z");
+        if (hour != null) local.setUTCHours(Number(hour), Number(minute));
+        if (!Number.isFinite(local.getTime())) return null;
+        return new Intl.DateTimeFormat(this.locale, {
+          timeZone: "UTC", dateStyle: "medium", timeStyle: hour != null ? "short" : undefined,
+        }).format(local);
+      });
+    },
+    stay() {
+      return ["start_at", "end_at"].map((key, index) => {
+        const date = parseServerTime(this.service_item?.[key]) ?? parseServerTime(this.reservation?.["requested_" + key]);
+        const requested = this.requestedDays[index];
+        const day = date ? zonedParts(date, this.zone).day : requested;
+        return {
+          day,
+          value: date ? this.dateTime.format(date) : this.requestedDates[index],
+          changed: requested && requested !== day,
+        };
+      });
+    },
+    nights() {
+      const [start, end] = this.stay;
+      return start.day && end.day ? (Date.parse(end.day) - Date.parse(start.day)) / 86400000 : null;
+    },
   },
 };
 </script>
 
 <style lang="scss" scoped>
-.s-service-reservation {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 16px;
-  padding: 12px 0;
-  border-block-start: 1px solid rgba(var(--v-theme-on-surface), .12);
-  font-size: 13px;
-}
-.s-service-appointment-request {
-  display: grid;
-  gap: 3px;
-  margin-block-end: 14px;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 20px;
+.s-service-review {
+  --review-accent: light-dark(#00705e, #6addbd);
+  --review-tint: color-mix(in srgb, var(--review-accent) 8%, transparent);
+  container-type: inline-size;
+  min-width: 0;
   overflow-wrap: anywhere;
 
-  > span, > small { color: rgba(var(--v-theme-on-surface), 0.7); font-size: inherit; }
-  > strong { font-weight: 500; }
-}
+  &__summary {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 12px;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    border-radius: 12px;
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+  }
 
-@media only screen and (max-width: 600px) {
-  .checks {
-    font-size: 10px !important;
+  &__image { width: 56px; height: 56px; border-radius: 14px; }
+  &__subject { display: grid; gap: 2px; min-width: 0; }
+  &__subject strong { font-size: 16px; }
+  &__amount { font-weight: 600; }
+  &__line, &__reservation, h4 {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  &__tag {
+    display: inline-flex; padding: 3px 10px; border-radius: 20px;
+    color: var(--review-accent); background: var(--review-tint); font-size: 12px; font-weight: 550;
+  }
+  &__reservation {
+    margin-block-start: 16px;
+    background: var(--order-soft);
+    padding: 12px 14px;
+    border-radius: 13px;
+    font-variant-numeric: tabular-nums;
+    .s-order-status::before { display: none; }
+    .s-order-status--green { color: var(--review-accent); }
+    &:has(.s-order-status--green) { background: var(--review-tint); }
+    .s-order-muted { margin-inline-start: auto; }
+  }
+  &__count {
+    display: inline-flex;
+    gap: 6px;
+    padding: 1px 9px;
+    border-radius: 12px;
+    background: var(--order-soft);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  &__details { display: grid; gap: 16px; padding-block-start: 16px; }
+  h4 { margin: 0; font-size: 14px; font-weight: 600; gap: 7px; }
+  h4 .v-icon { color: var(--order-muted); }
+  p.s-order-muted { margin-block-start: 6px; }
 
-    p,
-    button {
-      font-size: 9px !important;
-
-      span,
-      i {
-        font-size: 9px !important;
-      }
+  &__facts {
+    margin: 4px 0 0;
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      column-gap: 12px;
+      padding-block: 9px;
     }
+    > div + div { border-block-start: 1px solid var(--order-line); }
+    dt { color: var(--order-muted); font-weight: 400; }
+    dd { margin: 0; margin-inline-start: auto; font-weight: 500; text-align: end; }
+    del { display: block; font-size: 13px; font-weight: 400; color: var(--order-muted); }
+  }
+  &__tasks {
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    li {
+      display: grid;
+      grid-template-columns: 16px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: baseline;
+      padding-block: 7px;
+    }
+    li > span:last-child { color: var(--order-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  }
+  &__step {
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    align-self: start;
+    margin-block-start: 3px;
+    border-radius: 50%;
+    border: 1px solid rgba(var(--v-theme-on-surface), 0.32);
+    &.is-active { background: rgb(var(--v-theme-primary)); border-color: transparent; }
+  }
+  @container (max-width: 460px) {
+    &__summary { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
+    &__image { width: 46px; height: 46px; }
+    &__amount { grid-column: 2 / -1; grid-row: 2; }
+    &__toggle { grid-column: 3; grid-row: 1; }
   }
 }
 </style>

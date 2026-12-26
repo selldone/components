@@ -13,108 +13,119 @@
   -->
 
 <template>
-  <div v-if="show" class="text-start position-relative pt-2" :class="{ 's-product-service-form--modern': modern || cartView, 'service-cart-form': cartView }">
-    <u-loading-progress v-if="busy"></u-loading-progress>
-    <!-- ----------------------- Tasks ----------------------- -->
+  <div v-if="show" class="s-product-service-form--modern text-start position-relative" :class="{ 'service-cart-form': cartView }">
+    <u-loading-progress v-if="busy" />
 
-    <!-- Without dates or hours the checklist is the main content, shown open in its own panel. -->
-    <details v-if="cartView && has_tasks" class="service-cart-tasks" :class="{ 'service-cart-panel service-cart-tasks--main': !has_reserve && !has_booking }" :open="!has_reserve && !has_booking">
+    <!-- ----------------------- Included work ----------------------- -->
+    <details v-if="has_tasks" class="service-tasks" :open="!has_reserve && !has_booking">
       <summary>
-        <v-icon icon="chevron_right" size="15" class="service-cart-tasks__chevron" aria-hidden="true" />
-        {{ $t('global.service.cart.included_work') }} · {{ $t('global.service.cart.steps', { count: taskList.length }, taskList.length) }}
+        <v-icon size="19" aria-hidden="true">playlist_add_check</v-icon>
+        {{ $t('global.service.cart.included_work') }}
+        <small>{{ $t('global.service.cart.steps', { count: taskList.length }, taskList.length) }}</small>
+        <v-icon size="18" aria-hidden="true">expand_more</v-icon>
       </summary>
-      <ul><li v-for="(task, i) in taskList" :key="i">{{ task.title }}</li></ul>
+      <ol>
+        <li v-for="(task, i) in taskList" :key="i">
+          <span>{{ formatCount(i + 1) }}</span>
+          <bdi>{{ task.title }}</bdi>
+        </li>
+      </ol>
     </details>
-    <div v-else-if="has_tasks" class="tasks mb-2">
-      <p class="font-weight-bold mb-0">
-        <v-icon :color="modern ? undefined : 'black'">playlist_add_check</v-icon>
-        {{ $t("global.service.task.title") }}
-      </p>
-      <p class="text-subtitle-2 mb-1">
-        {{ $t("global.service.task.message") }}
-      </p>
-      <p v-for="(task, i) in taskList" :key="i" class="-item">
-        {{ task.title }}
-      </p>
-    </div>
 
     <!-- ----------------------- Appointment ----------------------- -->
-    <div v-if="has_reserve" class="mb-2" :class="{ 'service-cart-panel': cartView }">
-      <p v-if="!cartView" class="font-weight-bold mb-0">
-        <v-icon :color="modern ? undefined : 'black'">date_range</v-icon>
-        <!-- A weekly request picks preferred hours, not one dated appointment. -->
-        {{ $t(appointmentTimezone ? "global.service.appointment.title" : "global.service.cart.weekly_times") }}
-      </p>
-      <p v-if="!cartView" class="text-subtitle-2 mb-1">
-        {{ $t(appointmentTimezone ? "global.service.availability.dated_request_intro" : "global.service.appointment.message") }}
-      </p>
-
-      <p v-if="cartView && !appointmentTimezone" class="service-cart-title">{{ $t('global.service.cart.weekly_times') }}</p>
-      <div v-if="appointmentTimezone" class="s-product-service-form__appointment">
-        <div class="s-product-service-form__date-row">
-          <div v-if="cartView" class="service-cart-headline">
-            <strong>{{ $t('global.service.cart.appointment_time') }}</strong>
-            <span class="service-cart-zone"><v-icon size="14" aria-hidden="true">language</v-icon><bdi>{{ appointmentTimezone }}</bdi></span>
-          </div>
+    <section v-if="has_reserve && appointmentTimezone" class="service-visit">
+      <div class="service-visit__heading">
+        <strong>{{ $t(cartView ? "global.service.cart.appointment_time" : "global.service.availability.request_date") }}</strong>
+        <span class="service-duration">
+          <v-icon size="15" aria-hidden="true">schedule</v-icon>
+          {{ slotDuration }}
+        </span>
+        <button v-if="cartView && appointmentRequestLabel" type="button" class="service-link"
+          :aria-expanded="appointmentEditing" :disabled="busy" @click="toggleAppointmentEditor">
+          {{ $t(appointmentEditing ? 'global.actions.cancel' : 'global.service.cart.change_date') }}
+        </button>
+      </div>
+      <div v-if="!cartView || !appointmentRequestLabel || appointmentEditing" class="service-visit__picker">
+        <div class="service-visit__month">
           <v-menu v-model="appointmentCalendar" :close-on-content-click="false">
             <template #activator="{ props }">
-              <v-btn
-                v-bind="props"
-                :variant="cartView ? 'text' : 'outlined'"
-                :disabled="busy"
-                :aria-label="cartView ? $t('global.service.cart.change_date') + ' · ' + appointmentDateLabel : $t('global.service.availability.request_date')"
-              >
-                <v-icon start size="18" aria-hidden="true">calendar_today</v-icon>
-                {{ cartView ? $t('global.service.cart.change_date') : appointmentDateLabel }}
-              </v-btn>
+              <button v-bind="props" type="button" class="service-calendar-trigger" :disabled="busy"
+                :aria-label="$t('global.service.availability.request_date') + ' · ' + appointmentDateLabel">
+                <v-icon size="18" aria-hidden="true">calendar_today</v-icon>
+                {{ appointmentMonth }}
+                <v-icon size="17" aria-hidden="true">expand_more</v-icon>
+              </button>
             </template>
             <v-card class="s-product-service-form__calendar text-start" :dir="getCurrentLanguage().dir">
               <u-service-date-availability
-              :model-value="outputs.disabled || []"
-              :selection="appointmentDate ? [appointmentDate] : []"
-              :min="appointmentToday"
-              :allowed-dates="isAppointmentDateAllowed"
-              :editable="false"
-              :disabled="busy"
-              selection-mode="single"
-              @update:selection="(dates) => selectAppointmentDate(dates[0])"
+                :model-value="outputs.disabled || []"
+                :selection="appointmentDate ? [appointmentDate] : []"
+                :min="appointmentToday"
+                :allowed-dates="isAppointmentDateAllowed"
+                :editable="false"
+                :disabled="busy"
+                selection-mode="single"
+                @update:selection="(dates) => selectAppointmentDate(dates[0])"
               />
             </v-card>
           </v-menu>
-          <span v-if="!cartView" class="s-product-service-form__timezone">{{
-            $t('global.service.availability.request_timezone', { timezone: appointmentTimezone })
-          }}</span>
+          <button type="button" class="service-shift" :disabled="busy || dayStart <= appointmentToday"
+            :aria-label="$t('global.actions.previous')" @click="shiftDays(-1)">
+            <v-icon size="20" aria-hidden="true">chevron_left</v-icon>
+          </button>
+          <button type="button" class="service-shift" :disabled="busy || !canShiftForward"
+            :aria-label="$t('global.actions.next')" @click="shiftDays(1)">
+            <v-icon size="20" aria-hidden="true">chevron_right</v-icon>
+          </button>
         </div>
-        <div :class="{ 'service-cart-schedule': cartView }">
-          <div v-if="cartView" class="service-cart-endpoint">
-            <strong>{{ displayDate(appointmentDate) }}</strong>
-            <span>{{ displayWeekday(appointmentDate) }}</span>
-          </div>
-          <div class="s-product-service-form__hours" role="group" :aria-label="$t('global.service.availability.request_time')">
-            <v-btn
-              v-for="hour in appointmentHours"
-              :key="hour"
-              variant="outlined"
-              :color="!cartView && isAppointmentHourSelected(hour) ? 'primary' : undefined"
-              :aria-pressed="isAppointmentHourSelected(hour)"
-              :disabled="busy || (hourlyCapacity && !(hourRemaining(hour) >= requestedCount))"
-              @click="selectAppointmentHour(hour)"
-            ><bdi>{{ bookingTimeLabel({ HH: Math.floor(hour) % 24, mm: Math.round(hour * 60) % 60 }) }}</bdi>
-              <v-icon v-if="cartView && isAppointmentHourSelected(hour)" size="15" aria-hidden="true">check</v-icon>
-              <small v-if="hourlyCapacity && hourRemaining(hour) != null" class="ms-1">{{ $t('global.service.capacity.left', { count: hourRemaining(hour) }) }}</small>
-            </v-btn>
-          </div>
+        <div class="service-days" role="group" :aria-label="$t('global.service.availability.request_date')">
+          <button v-for="day in appointmentDays" :key="day.date" type="button" class="service-choice"
+            :aria-pressed="day.date === appointmentDate" :aria-label="day.label"
+            :disabled="busy || !day.enabled" @click="selectAppointmentDate(day.date)">
+            <span>{{ day.weekday }}</span>
+            <b>{{ day.number }}</b>
+          </button>
+        </div>
+
+        <div class="service-visit__heading">
+          <strong>{{ $t('global.service.availability.request_time') }}</strong>
+          <span class="service-zone"><v-icon size="15" aria-hidden="true">language</v-icon>
+            <bdi>{{ $t('global.service.availability.request_timezone', { timezone: appointmentTimezone }) }}</bdi>
+          </span>
         </div>
         <p v-if="!appointmentHours.length" class="s-product-service-form__help" role="status">{{ $t('global.service.availability.request_no_times') }}</p>
-        <p v-if="!hourlyCapacity" class="s-product-service-form__help">{{ $t('global.service.availability.request_help') }}</p>
-        <div v-if="appointmentRequestLabel" class="s-product-service-form__request">
-          <span :class="{ 'd-sr-only': cartView && appointmentHours.includes(selectedSlot) && isAppointmentHourSelected(selectedSlot) }">{{ $t('global.service.availability.request_summary') }}: <bdi>{{ appointmentRequestLabel }} · {{ appointmentRequestTimezone }}</bdi>
-            <strong v-if="appointmentPast" class="text-error" role="status"> · {{ $t('global.commons.not_available') }}</strong></span>
-          <v-btn variant="text" :disabled="busy" @click="clearAppointmentRequest">{{ $t('global.service.availability.request_clear') }}</v-btn>
+        <div v-for="group in appointmentGroups" :key="group.period" role="group" :aria-label="group.period" class="service-times">
+          <small><v-icon size="16" aria-hidden="true">{{ group.icon }}</v-icon><span>{{ group.period }}</span></small>
+          <div class="service-times__slots">
+            <button v-for="slot in group.slots" :key="slot.hour" type="button" class="service-choice"
+              :class="{ 'service-choice--full': slot.full }"
+              :aria-pressed="isAppointmentHourSelected(slot.hour)"
+              :disabled="busy || slot.full || (hourlyCapacity && slot.remaining == null)"
+              @click="selectAppointmentHour(slot.hour)">
+              <span>
+                <v-icon v-if="isAppointmentHourSelected(slot.hour)" size="14" aria-hidden="true">check</v-icon>
+                <bdi dir="ltr">{{ slot.time }}</bdi>
+              </span>
+              <small v-if="slot.remaining != null">{{ $t('global.service.capacity.left', { count: slot.remaining }) }}</small>
+            </button>
+          </div>
         </div>
+        <p v-if="!hourlyCapacity" class="s-product-service-form__help">{{ $t('global.service.availability.request_help') }}</p>
       </div>
+      <div v-if="appointmentRequestLabel" class="service-selection" role="status">
+        <span>
+          <small>{{ $t('global.service.availability.request_summary') }}</small>
+          <bdi>{{ appointmentRequestLabel }}{{ appointmentEnd ? ' – ' + appointmentEnd : '' }} · {{ appointmentRequestTimezone }}</bdi>
+          <strong v-if="appointmentPast" class="text-error">{{ $t('global.commons.not_available') }}</strong>
+        </span>
+        <button type="button" class="service-link" :disabled="busy" @click="clearAppointmentRequest">{{ $t('global.service.availability.request_clear') }}</button>
+      </div>
+    </section>
+    <!-- Weekly requests allow more than one preferred hour. -->
+    <section v-else-if="has_reserve" class="service-week">
+      <strong>{{ $t('global.service.cart.weekly_times') }}</strong>
+      <p class="s-product-service-form__help">{{ $t('global.service.appointment.message') }}</p>
       <u-time-week-picker
-        v-else
         v-model="preferences.days"
         :inert="busy || undefined"
         :restrictions="outputs.days"
@@ -122,95 +133,96 @@
         class="my-2 max-width-field-large mx-auto"
         editable
         @change="onChange"
-      ></u-time-week-picker>
-    </div>
+      />
+    </section>
 
     <!-- ----------------------- Booking ----------------------- -->
-    <div v-if="has_booking" class="mb-2" :class="{ 'service-cart-panel': cartView }" @keydown.esc="cartView && bookingEditing && closeBookingEditor()">
-      <template v-if="cartView">
-        <div class="service-cart-bar">
-          <div class="service-cart-headline">
-            <strong>{{ savedRoom?.title || $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}</strong>
-            <span v-if="rentalHourly && savedRentalHours > 0" class="service-cart-zone">· {{ $t('global.service.rental.hours', savedRentalHours) }}</span>
-            <span v-else-if="!rentalHourly && bookingDays > 0" class="service-cart-zone">· {{ $t(outputs.type === 'RENTAL' ? 'global.service.cart.days' : 'global.service.cart.nights', bookingDays) }}</span>
-            <span class="service-cart-zone"><v-icon size="14" aria-hidden="true">language</v-icon><bdi>{{ bookingTimezone }}</bdi></span>
-          </div>
-          <v-btn ref="rangeTrigger" variant="text" size="small" :disabled="busy" :aria-expanded="bookingEditing" @click="toggleBookingEditor">
+    <div v-if="has_booking" class="service-booking" @keydown.esc="cartView && bookingEditing && closeBookingEditor()">
+      <div>
+        <div class="service-booking__heading">
+          <strong>{{ (cartView && savedRoom?.title) || $t(isRentalType ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}</strong>
+          <v-btn v-if="cartView" ref="rangeTrigger" variant="text" size="small" :disabled="busy" :aria-expanded="bookingEditing" @click="toggleBookingEditor">
             <v-icon start size="16" aria-hidden="true">tune</v-icon>
-            {{ $t('global.service.cart.' + (!hasBookingDates ? 'choose_dates' : outputs.type === 'RENTAL' ? 'edit_rental' : 'edit_stay')) }}
+            {{ $t('global.service.cart.' + (!hasBookingDates ? 'choose_dates' : isRentalType ? 'edit_rental' : 'edit_stay')) }}
           </v-btn>
         </div>
-        <div class="service-cart-route">
-          <div class="service-cart-endpoint">
-            <span>{{ $t('global.service.cart.' + (outputs.type === 'RENTAL' ? 'pickup' : 'checkin')) }}</span>
-            <strong>{{ displayDate(savedDates[0]) || '—' }}</strong>
-            <span>{{ displayWeekday(savedDates[0]) }}<template v-if="endpointTime(0)"><span v-if="savedDates[0]"> · </span><bdi>{{ endpointTime(0) }}</bdi></template></span>
-          </div>
-          <div class="service-cart-route__line" aria-hidden="true"><v-icon size="17">{{ outputs.type === 'RENTAL' ? 'more_horiz' : 'bedtime' }}</v-icon></div>
-          <div class="service-cart-endpoint">
-            <span>{{ $t('global.service.cart.' + (outputs.type === 'RENTAL' ? 'return' : 'checkout')) }}</span>
-            <strong>{{ displayDate(savedDates[1]) || '—' }}</strong>
-            <span>{{ displayWeekday(savedDates[1]) }}<template v-if="endpointTime(1)"><span v-if="savedDates[1]"> · </span><bdi>{{ endpointTime(1) }}</bdi></template></span>
-          </div>
-        </div>
-        <!-- The open editor shows the deposit and the missing choices itself. -->
-        <ul v-if="isRentalType && !bookingEditing && (savedLocation || rentalDeposit || savedRentalMissing)" class="service-cart-rental">
-          <li v-if="savedLocation"><v-icon size="15" aria-hidden="true">place</v-icon><span>{{ savedLocation.title }}<small v-if="savedLocation.address">{{ savedLocation.address }}</small></span></li>
-          <li v-if="rentalDeposit"><v-icon size="15" aria-hidden="true">savings</v-icon><span>{{ $t('global.service.rental.deposit') }}: <u-price :amount="rentalDeposit.amount" :currency="rentalDeposit.currency" /></span></li>
-          <li v-if="savedRentalMissing" class="service-cart-rental__missing" role="status"><v-icon size="15" aria-hidden="true">error_outline</v-icon><span>{{ $t('global.service.rental.' + savedRentalMissing) }}</span></li>
-        </ul>
-      </template>
-      <p v-if="!cartView" class="font-weight-bold mb-0">
-        <v-icon :color="modern ? undefined : 'black'">book_online</v-icon>
+        <p v-if="!cartView" class="service-booking__intro">
+          {{ $t(!isRentalType ? 'global.service.booking.message' : rentalHourly ? 'global.service.availability.rental_intro_hourly' : 'global.service.availability.rental_intro') }}
+        </p>
+      </div>
 
-        {{ $t(outputs.type === 'RENTAL' ? 'global.service.availability.rental_title' : 'global.service.booking.title') }}
-      </p>
-      <p v-if="!cartView" class="text-subtitle-2 mb-1">
-        {{ $t(outputs.type !== 'RENTAL' ? 'global.service.booking.message' : rentalHourly ? 'global.service.availability.rental_intro_hourly' : 'global.service.availability.rental_intro') }}
-      </p>
-
-      <div v-if="!cartView || bookingEditing" :class="{ 'service-cart-editor': cartView }">
-        <v-select
-          v-if="rooms.length"
-          :model-value="room?.id ?? null"
-          :items="rooms"
-          :item-title="roomLabel" item-value="id"
-          :label="$t(outputs.type === 'RENTAL' ? 'global.service.capacity.rental_type' : 'global.service.capacity.room_type')"
-          :hint="room ? undefined : $t('global.service.capacity.choose_type_first')"
-          persistent-hint
-          class="mb-2"
-          :disabled="busy"
-          variant="underlined"
-          @update:model-value="selectRoom"
-        />
-        <div v-if="!cartView" class="d-flex border-between text-center align-items-center my-2">
-          <div v-if="!modern" class="p-2">
-            <v-btn icon variant="text" @click="en_cal = !en_cal">
-              <flag
-                :iso="en_cal ? 'gb' : getCurrentLanguage().flag"
-                :squared="false"
-              />
-            </v-btn>
-          </div>
-          <div v-if="!rentalHourly && hasTime(outputs.checkin)" class="flex-grow-1 p-2">
-            <span class="text-muted text-uppercase text-subtitle-2">{{ bookingStartLabel }}</span
-            ><br />
-            <b dir="ltr"
-              >{{ bookingTimeLabel(outputs.checkin) }}</b
-            >
-          </div>
-          <div v-if="!rentalHourly && hasTime(outputs.checkout)" class="flex-grow-1 p-2">
-            <span class="text-muted text-uppercase text-subtitle-2"
-              >{{ bookingEndLabel }}</span
-            ><br />
-            <b dir="ltr"
-              >{{ bookingTimeLabel(outputs.checkout) }}</b
-            >
-          </div>
+      <v-select
+        v-if="rooms.length && (!cartView || bookingEditing)"
+        :model-value="room?.id ?? null"
+        :items="rooms"
+        :item-title="roomLabel" item-value="id"
+        :label="$t(isRentalType ? 'global.service.capacity.rental_type' : 'global.service.capacity.room_type')"
+        :hint="room ? undefined : $t('global.service.capacity.choose_type_first')"
+        persistent-hint
+        hide-details="auto"
+        :disabled="busy"
+        :variant="modern || cartView ? 'outlined' : 'underlined'"
+        density="comfortable"
+        rounded="lg"
+        @update:model-value="selectRoom"
+      />
+      <div v-if="!cartView && !modern" class="d-flex border-between text-center align-items-center my-2">
+        <div class="p-2">
+          <v-btn icon variant="text" @click="en_cal = !en_cal">
+            <flag
+              :iso="en_cal ? 'gb' : getCurrentLanguage().flag"
+              :squared="false"
+            />
+          </v-btn>
         </div>
-        <p v-if="!cartView" class="s-product-service-form__help">{{ $t('global.service.availability.request_timezone', { timezone: bookingTimezone }) }}</p>
+        <div v-if="!rentalHourly && hasTime(outputs.checkin)" class="flex-grow-1 p-2">
+          <span class="text-muted text-uppercase text-subtitle-2">{{ bookingStartLabel }}</span
+          ><br />
+          <b dir="ltr"
+            >{{ bookingTimeLabel(outputs.checkin) }}</b
+          >
+        </div>
+        <div v-if="!rentalHourly && hasTime(outputs.checkout)" class="flex-grow-1 p-2">
+          <span class="text-muted text-uppercase text-subtitle-2"
+            >{{ bookingEndLabel }}</span
+          ><br />
+          <b dir="ltr"
+            >{{ bookingTimeLabel(outputs.checkout) }}</b
+          >
+        </div>
+      </div>
+
+      <!-- Both endpoints open one range calendar, keeping capacity and blocked-day checks together. -->
+      <component
+        :is="modern && !cartView ? 'details' : 'div'"
+        v-if="modern || cartView || rooms.length"
+      >
+        <component
+          :is="cartView ? 'div' : 'summary'"
+          v-if="modern || cartView"
+          class="service-booking__dates"
+          :inert="busy || undefined"
+        >
+          <span v-for="(date, index) in bookingEndpoints" :key="index" class="service-booking__endpoint">
+            <b>{{ $t('global.service.cart.' + (isRentalType ? (index ? 'return' : 'pickup') : (index ? 'checkout' : 'checkin'))) }}</b>
+            <span class="service-booking__value">
+              <span>
+                <time v-if="date" :datetime="date">{{ displayDate(date) }}</time>
+                <span v-else>{{ cartView ? '—' : $t('global.placeholders.select_date') }}</span>
+                <span class="service-booking__when">
+                  {{ displayWeekday(date) }}
+                  <template v-if="(!rentalHourly || (cartView && !bookingEditing)) && endpointTime(index)">
+                    <span v-if="date"> · </span><bdi>{{ endpointTime(index) }}</bdi>
+                  </template>
+                </span>
+              </span>
+              <v-icon v-if="!cartView" size="18" aria-hidden="true">expand_more</v-icon>
+            </span>
+          </span>
+        </component>
         <u-service-date-availability
-          v-if="modern || cartView || rooms.length"
+          v-if="!cartView || bookingEditing"
+          class="service-booking__calendar"
           :model-value="outputs.disabled || []"
           :selection="bookingSelection"
           :min="appointmentToday"
@@ -223,13 +235,33 @@
           @visible-month="bookingMonth = $event"
           @update:selection="cartView ? draftBookingDates($event) : selectBookingDates($event)"
         />
+      </component>
+      <div class="service-booking__duration" role="status">
+        <template v-if="!bookingEditing && bookingEndpoints[1] && (cartView || (!bookingDraft && !checkingStay && !rentalProblem))">
+          <strong v-if="rentalHourly && savedRentalHours > 0 && rentalDraft.times[1] != null">{{ $t('global.service.rental.hours', savedRentalHours) }}</strong>
+          <strong v-else-if="!rentalHourly && bookingDays > 0">{{ $t(isRentalType ? 'global.service.cart.days' : 'global.service.cart.nights', bookingDays) }}</strong>
+        </template>
+        <span class="service-booking__zone">
+          <v-icon size="16" aria-hidden="true">language</v-icon>
+          <bdi>{{ $t('global.service.availability.request_timezone', { timezone: bookingTimezone }) }}</bdi>
+        </span>
+      </div>
+
+      <!-- The open editor shows the deposit and the missing choices itself. -->
+      <ul v-if="cartView && isRentalType && !bookingEditing && (savedLocation || rentalDeposit || savedRentalMissing)" class="service-booking__saved">
+        <li v-if="savedLocation"><v-icon size="16" aria-hidden="true">place</v-icon><span>{{ savedLocation.title }}<small v-if="savedLocation.address">{{ savedLocation.address }}</small></span></li>
+        <li v-if="rentalDeposit"><v-icon size="16" aria-hidden="true">savings</v-icon><span>{{ $t('global.service.rental.deposit') }}: <u-price :amount="rentalDeposit.amount" :currency="rentalDeposit.currency" /></span></li>
+        <li v-if="savedRentalMissing" role="status"><v-icon size="16" aria-hidden="true">error_outline</v-icon><span>{{ $t('global.service.rental.' + savedRentalMissing) }}</span></li>
+      </ul>
+      <template v-if="!cartView || bookingEditing">
         <s-product-service-rental-options
+          :modern="modern || cartView"
           v-if="isRentalType"
           :outputs="outputs"
           :shop="serviceShop"
           :product-currency="product.currency"
           :currency="shopperCurrency"
-          :dates="rentalDraftDates"
+          :dates="(modern || cartView) && !bookingSelection.length ? [] : rentalDraftDates"
           :times="rentalDraft.times"
           :location="rentalDraft.location"
           :today="appointmentToday"
@@ -240,14 +272,14 @@
           @update:times="setRentalTimes"
           @update:location="setRentalLocation"
         />
-        <div v-if="cartView" class="s-product-service-form__request service-cart-editor__actions">
+        <div v-if="cartView" class="s-product-service-form__request service-booking__actions">
           <span v-if="bookingSelection.length === 1 && !rentalHourly" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
           <span v-else-if="bookingSelection.length > 1" role="status">{{ displayDate(bookingSelection[0]) }} – {{ displayDate(bookingSelection.at(-1)) }}</span>
           <v-btn v-if="savedDates.length && bookingSelection.length" variant="text" :disabled="busy" @click="draftBookingDates([]); bookingClearPending = true">{{ $t('global.service.availability.clear_booking_dates') }}</v-btn>
           <v-btn variant="text" :disabled="busy" @click="closeBookingEditor">{{ $t('global.actions.cancel') }}</v-btn>
           <v-btn variant="flat" color="on-surface" :disabled="busy || checkingStay || (!bookingClearPending && (bookingRange(bookingSelection).length < 2 || (!!rooms.length && !room)))" @click="applyBookingEditor">{{ $t('global.actions.apply') }}</v-btn>
         </div>
-        <div v-else-if="(modern || rooms.length) && (bookingSelection.length || hasBookingDates)" class="s-product-service-form__request">
+        <div v-else-if="(modern || rooms.length) && (bookingSelection.length || hasBookingDates)" class="s-product-service-form__request service-booking__actions">
           <span v-if="bookingSelection.length === 1 && !rentalHourly" role="status">{{ $t('global.service.availability.choose_range_end') }}</span>
           <v-btn v-if="bookingDraft" variant="text" :disabled="busy" @click="cancelBookingDates">{{ $t('global.actions.cancel') }}</v-btn>
           <v-btn v-else variant="text" :disabled="busy" @click="clearBookingDates">{{ $t('global.service.availability.clear_booking_dates') }}</v-btn>
@@ -271,15 +303,15 @@
           @update:start="selectLegacyBookingDate(0, $event)"
           @update:end="selectLegacyBookingDate(1, $event)"
         ></u-date-range-picker>
-      </div>
+      </template>
       <div v-if="bookingError" class="s-product-service-form__request">
         <span role="alert">{{ $t('global.service.availability.' + bookingError) }}</span>
         <v-btn v-if="bookingError === 'stay_check_failed' && !bookingEditing && !bookingDraft && bookingSelection.length === 2"
                variant="text" :disabled="busy" @click="checkSavedStay">{{ $t('global.service.availability.retry_preferences') }}</v-btn>
       </div>
     </div>
-    <div v-if="rooms.length || hourlyCapacity" class="s-product-service-form__help" :class="{ 'service-cart-foot': cartView }" aria-live="polite">
-      <p><v-icon v-if="cartView" size="15" aria-hidden="true">{{ outputs.capacity.approval === 'automatic' ? 'check_circle_outline' : 'schedule' }}</v-icon> {{ $t('global.service.capacity.' + (outputs.capacity.approval === 'automatic' ? 'automatic' : 'manual')) }}</p>
+    <div v-if="rooms.length || hourlyCapacity" class="s-product-service-form__help service-policy" aria-live="polite">
+      <p><v-icon size="17" aria-hidden="true">{{ outputs.capacity.approval === 'automatic' ? 'check_circle_outline' : 'schedule' }}</v-icon> {{ $t('global.service.capacity.' + (outputs.capacity.approval === 'automatic' ? 'automatic' : 'manual')) }}</p>
       <span v-if="capacityLoading || checkingStay">{{ $t('global.service.capacity.loading') }}</span>
       <div v-else-if="capacityError">
         {{ $t('global.service.capacity.load_error') }}
@@ -294,14 +326,14 @@
       <span role="alert">{{ $t('global.service.availability.preferences_unsaved') }}</span>
       <v-btn variant="text" :disabled="busy || checkingStay" @click="bookingEditing ? applyBookingEditor() : saveBasketItemPreferences()">{{ $t('global.service.availability.retry_preferences') }}</v-btn>
     </div>
-    <p v-if="(modern || cartView) && has_subscription" class="s-product-service-form__help" :class="cartView ? 'service-cart-panel service-cart-value' : 's-product-service-form__term'">
-      <span>{{ $t(cartView ? 'global.service.cart.access_period' : 'global.service.subscription.title') }}</span>
-      <b>{{ $t('global.service.cart.days', Number(outputs.subscription ?? outputs.days) || 0) }}</b>
-    </p>
-    <p v-if="(modern || cartView) && has_charge" class="s-product-service-form__help" :class="cartView ? 'service-cart-panel service-cart-value' : 's-product-service-form__term'">
-      <span>{{ $t(cartView ? 'global.service.cart.starting_balance' : 'global.service.charge.title') }}</span>
-      <b>{{ formatCount(outputs.charge) }} {{ $t('global.service.availability.units') }}</b>
-    </p>
+    <div v-if="has_subscription || has_charge" class="service-selection service-term">
+      <span>
+        <small>{{ $t(has_subscription ? 'global.service.cart.access_period' : 'global.service.cart.starting_balance') }}</small>
+        <strong v-if="has_subscription">{{ $t('global.service.cart.days', Number(outputs.subscription ?? outputs.days) || 0) }}</strong>
+        <strong v-else>{{ formatCount(outputs.charge) }} {{ $t('global.service.availability.units') }}</strong>
+      </span>
+      <v-icon size="28" aria-hidden="true">{{ has_subscription ? 'event_repeat' : 'account_balance_wallet' }}</v-icon>
+    </div>
   </div>
 </template>
 
@@ -322,6 +354,11 @@ import CurrencyMixin from "@selldone/components-vue/mixin/currency/CurrencyMixin
 import SProductServiceRentalOptions from "./SProductServiceRentalOptions.vue";
 import { isHourlyRental, rentalClock, rentalHours, rentalLengthProblem, rentalUnits, serviceAmount, serviceMoney } from "../service-rental";
 
+// Offsets are civil days in the provider's calendar, independent of the browser's DST.
+function dayOffset(date, offset) {
+  return new Date(Date.parse(date) + offset * 86400000).toISOString().slice(0, 10);
+}
+
 export default {
   name: "SProductServiceForm",
   components: { UServiceDateAvailability, UDateRangePicker, UTimeWeekPicker, SProductServiceRentalOptions },
@@ -339,6 +376,7 @@ export default {
       //require: true,
     },
     basketItemId: [Number, String],
+    variantId: [Number, String],
   },
   data: function () {
     return {
@@ -352,6 +390,8 @@ export default {
       preferenceRequest: 0,
       appointmentDate: null,
       appointmentCalendar: false,
+      appointmentEditing: false,
+      dayStart: null,
       savedHourLimit: null,
       appointmentNow: Date.now(),
       appointmentTimer: null,
@@ -424,6 +464,10 @@ export default {
       if (this.hourlyCapacity && this.appointmentDate) return { start: this.appointmentDate, end: this.appointmentDate };
       return null;
     },
+    bookingEndpoints() {
+      const dates = this.cartView && !this.bookingEditing ? this.savedDates : this.bookingSelection;
+      return [dates[0], this.bookingRange(dates)[1]];
+    },
     bookingStartLabel() {
       return this.$t('global.service.availability.' + (this.outputs.type === 'RENTAL' ? 'pickup' : 'checkin'));
     },
@@ -446,7 +490,7 @@ export default {
       if (this.rooms.length) return this.stayAvailable;
       if (!this.hourlyCapacity) return null;
       const hour = this.selectedSlot;
-      if (this.cartView && this.preferences.appointment?.date !== this.appointmentDate) return this.savedHourLimit;
+      if (this.preferences.appointment?.date !== this.appointmentDate) return this.savedHourLimit;
       if (!this.appointmentHours.includes(hour) || !this.isAppointmentHourSelected(hour)) return null;
       const remaining = this.hourRemaining(hour);
       return Number.isInteger(remaining) ? remaining : null;
@@ -467,6 +511,54 @@ export default {
     appointmentHours() {
       return getAppointmentHours(this.outputs, this.appointmentDate, this.appointmentNow);
     },
+    slotDuration() {
+      return new Intl.NumberFormat(this.getCurrentLanguage().full_locale, {
+        style: "unit", unit: "minute", unitDisplay: "short",
+      }).format(this.outputs.slot_minutes ?? 60);
+    },
+    appointmentDays() {
+      if (!this.dayStart) return [];
+      return Array.from({ length: 6 }, (_, index) => {
+        const date = dayOffset(this.dayStart, index);
+        return {
+          date,
+          enabled: getAppointmentHours(this.outputs, date, this.appointmentNow).length > 0,
+          weekday: this.formatCivilDate(date, { weekday: "short" }),
+          number: this.formatCivilDate(date, { day: "numeric" }),
+          label: this.formatCivilDate(date, { dateStyle: "full" }),
+        };
+      });
+    },
+    canShiftForward() {
+      const max = this.outputs.max_days_ahead;
+      return max == null || dayOffset(this.dayStart, 6) <= dayOffset(this.appointmentToday, max);
+    },
+    appointmentMonth() {
+      if (!this.dayStart) return "";
+      const language = this.getCurrentLanguage();
+      const formatter = new Intl.DateTimeFormat(language.full_locale, {
+        timeZone: "UTC", calendar: language.calendar.calendar === "persian" ? "persian" : "gregory",
+        month: "long", year: "numeric",
+      });
+      return formatter.formatRange(new Date(this.dayStart), new Date(dayOffset(this.dayStart, 5)));
+    },
+    appointmentGroups() {
+      const locale = this.getCurrentLanguage().full_locale;
+      const periods = new Intl.DateTimeFormat(locale, { dayPeriod: "long", timeZone: "UTC" });
+      const groups = [];
+      for (const hour of this.appointmentHours) {
+        const HH = Math.floor(hour) % 24;
+        const time = this.bookingTimeLabel({ HH, mm: Math.round(hour * 60) % 60 });
+        const period = periods.format(Date.UTC(2000, 0, 1, HH, 30));
+        if (groups.at(-1)?.period !== period) {
+          const icon = HH < 6 || HH >= 18 ? "dark_mode" : HH < 12 ? "light_mode" : "wb_twilight";
+          groups.push({ period, icon, slots: [] });
+        }
+        const remaining = this.hourlyCapacity ? this.hourRemaining(hour) : null;
+        groups.at(-1).slots.push({ hour, time, remaining, full: remaining != null && remaining < this.requestedCount });
+      }
+      return groups;
+    },
     appointmentDateLabel() {
       return this.appointmentDate
         ? new Intl.DateTimeFormat(this.getCurrentLanguage().full_locale, {
@@ -476,6 +568,15 @@ export default {
     },
     appointmentRequestLabel() {
       return formatAppointmentRequest(this.preferences.appointment, this.getCurrentLanguage().full_locale);
+    },
+    appointmentEnd() {
+      const request = this.preferences.appointment;
+      const duration = request?.slot_minutes ?? this.outputs.slot_minutes;
+      if (!duration || !this.appointmentRequestLabel) return "";
+      const end = (request.hour % 24) * 60 + (request.minute ?? 0) + duration;
+      return new Intl.DateTimeFormat(this.getCurrentLanguage().full_locale, {
+        timeZone: "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).format(end * 60000);
     },
     appointmentRequestTimezone() {
       return getServiceTimezone(this.preferences.appointment) || this.appointmentTimezone;
@@ -524,8 +625,10 @@ export default {
     },
 
     basket_item() {
-      return this.basket?.items?.find((item) =>
-        item.product_id === this.product.id && (this.basketItemId == null || String(item.id) === String(this.basketItemId)));
+      return this.basket?.items?.find((item) => item.product_id === this.product.id &&
+        (this.basketItemId != null
+          ? String(item.id) === String(this.basketItemId)
+          : (item.variant_id ?? null) === (this.variantId ?? null)));
     },
     preferenceScope() {
       return this.basket_item ? `${this.product.id}:${this.basket.id}:${this.basket_item.id}` : String(this.product.id);
@@ -542,6 +645,8 @@ export default {
     appointmentTimezone() {
       this.appointmentNow = Date.now();
       this.appointmentDate = this.appointmentToday;
+      this.dayStart = this.appointmentToday;
+      this.appointmentEditing = false;
       this.appointmentCalendar = false;
       this.savedHourLimit = null;
       // Preview choices belong to the selected timezone; saved cart requests retain their snapshot.
@@ -564,10 +669,10 @@ export default {
       this.checkSavedStay();
     },
     "basket_item.preferences": {
-      // The cart drawer and the checkout can both display the same line.
+      // Product, drawer and checkout may all be displaying this line.
       flush: "sync",
       handler(value, previous) {
-        if (!this.cartView || this.busy || !this.basket_item || isEqual(value, previous)) return;
+        if (this.busy || !this.basket_item || isEqual(value, previous)) return;
         this.bookingEditing = false;
         this.saveError = false;
         this.refreshPreferences();
@@ -910,16 +1015,44 @@ export default {
     isAppointmentDateAllowed(value) {
       return getAppointmentHours(this.outputs, getAppointmentDate(value), Date.now()).length > 0;
     },
+    initialAppointmentDate() {
+      const saved = getAppointmentDate(this.preferences.appointment?.date);
+      if (saved || !this.appointmentTimezone) return saved || this.appointmentToday;
+      // Look ahead through a weekly schedule, allowing for holidays and advance notice.
+      const limit = Math.min(30, this.outputs.max_days_ahead ?? 30);
+      for (let offset = 0; offset <= limit; offset++) {
+        const date = dayOffset(this.appointmentToday, offset);
+        if (this.isAppointmentDateAllowed(date)) return date;
+      }
+      return this.appointmentToday;
+    },
+    shiftDays(direction) {
+      const next = dayOffset(this.dayStart, direction * 6);
+      this.dayStart = next < this.appointmentToday ? this.appointmentToday : next;
+      // Reload the visible week's capacity. Browsing alone never writes a new request.
+      this.savedHourLimit = this.capacityLimit;
+      const selected = this.preferences.appointment?.date;
+      const days = this.appointmentDays;
+      this.appointmentDate = days.find(day => day.date === selected && day.enabled)?.date
+        ?? days.find(day => day.enabled)?.date ?? this.dayStart;
+    },
+    toggleAppointmentEditor() {
+      this.appointmentEditing = !this.appointmentEditing;
+      this.appointmentCalendar = false;
+      this.appointmentDate = this.initialAppointmentDate();
+      this.dayStart = this.appointmentDate < this.appointmentToday ? this.appointmentToday : this.appointmentDate;
+    },
     selectAppointmentDate(value) {
       const date = getAppointmentDate(value);
       if (this.busy || !date || !this.isAppointmentDateAllowed(value)) return;
       this.appointmentCalendar = false;
+      if (date < this.dayStart || date > dayOffset(this.dayStart, 5)) this.dayStart = date;
       if (date === this.appointmentDate) return;
-      if (this.cartView) this.savedHourLimit = this.capacityLimit;
+      if (this.basket_item) this.savedHourLimit = this.capacityLimit;
       this.appointmentDate = date;
       this.appointmentNow = Date.now();
       // Browsing another date in the cart keeps the existing request until a replacement hour is chosen.
-      if (!this.cartView) this.clearAppointmentRequest();
+      if (!this.cartView && !this.basket_item) this.clearAppointmentRequest();
     },
     selectAppointmentHour(hour) {
       if (this.busy || !this.appointmentTimezone ||
@@ -927,6 +1060,7 @@ export default {
           !getAppointmentHours(this.outputs, this.appointmentDate, Date.now()).includes(hour)) return;
       this.preferences.appointment = { date: this.appointmentDate, hour: Math.floor(hour),
         ...((this.outputs.slot_minutes ?? 60) < 60 ? { minute: Math.round(hour * 60) % 60 } : {}) };
+      this.appointmentEditing = false;
       this.onChange();
     },
     clearAppointmentRequest() {
@@ -949,7 +1083,12 @@ export default {
       }
       this.bookingRoomId = this.startRoomId();
       this.bookingSelection = this.has_booking ? this.preferences.dates.map(serviceDateKey).filter(Boolean) : [];
-      this.appointmentDate = getAppointmentDate(this.preferences.appointment?.date) || this.appointmentToday;
+      this.appointmentDate = this.initialAppointmentDate();
+      this.dayStart = this.appointmentToday;
+      if (this.appointmentTimezone && this.appointmentDate > dayOffset(this.appointmentToday, 5)) {
+        this.dayStart = this.appointmentDate;
+      }
+      this.appointmentEditing = false;
       this.appointmentCalendar = false;
       this.bookingError = "";
       this.resetRentalDraft();
@@ -986,7 +1125,7 @@ export default {
           {
             basket_id: basket.id,
             basket_item_id: item.id,
-            variant_id: null,
+            variant_id: item.variant_id ?? null,
             preferences,
           },
         );
@@ -1031,141 +1170,148 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.service-cart-form {
-  --service-ink: rgb(var(--v-theme-on-surface));
-  --service-caption: rgba(var(--v-theme-on-surface), .72);
-  --service-rule: rgba(var(--v-theme-on-surface), .15);
-  color: var(--service-ink);
-  font-variant-numeric: tabular-nums;
+@use './service-booking';
+
+.s-product-service-form--modern {
+  --paper: rgb(var(--v-theme-surface));
+  --ink: light-dark(#192631, #f2f5f8);
+  --sub: light-dark(#566570, #b4c0c9);
+  --hair: light-dark(#e2e7eb, #393f46);
+  --soft: light-dark(#f4f6f7, #292e34);
+  --line: light-dark(#ced6db, #535e67);
+  --action: light-dark(#172b32, #edf4f6);
+  --reverse: light-dark(#fff, #16232a);
+  --brand: light-dark(#00705e, #6addbd);
+  --on-brand: light-dark(#fff, #102622);
+  --tone: color-mix(in srgb, var(--brand) 8%, var(--paper));
+  --gap: 21px;
+  --pad: 15px;
+  container: service-form / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
   min-width: 0;
-  container-type: inline-size;
-  .service-cart-panel {
-    background: rgba(var(--v-theme-on-surface), .038);
-    border-radius: 12px;
-    padding: 14px 18px;
-    margin-bottom: 0 !important;
-  }
-  .service-cart-tasks {
-    margin-block: 4px 10px;
-    summary { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; cursor: pointer; list-style: none; }
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  &.service-cart-form { margin-block: 14px; }
+  small { font-size: 12.5px; font-weight: 400; color: var(--sub); }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  button { font: inherit; color: inherit; cursor: pointer; min-height: 44px; }
+  button:disabled { cursor: not-allowed; }
+  .service-link { color: var(--brand); font-weight: 600; font-size: 13px; }
+  .service-link:disabled { opacity: .6; }
+  .service-tasks {
+    summary, li { display: flex; align-items: center; gap: 9px; min-height: 44px; }
+    summary { font-size: 15px; font-weight: 680; cursor: pointer; list-style: none; }
     summary::-webkit-details-marker { display: none; }
-    &__chevron { color: var(--service-caption); transition: transform .15s ease; }
-    &[open] .service-cart-tasks__chevron { transform: rotate(90deg); }
-    [dir="rtl"] & .service-cart-tasks__chevron { transform: scaleX(-1); }
-    [dir="rtl"] &[open] .service-cart-tasks__chevron { transform: rotate(90deg); }
-    ul { display: grid; gap: 5px; margin-block: 8px 2px; padding: 0; list-style: none; }
-    li { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 17px; }
-    li::before { content: ""; flex: none; inline-size: 16px; block-size: 16px; border: 1.33px solid rgba(var(--v-theme-on-surface), .3); border-radius: 50%; }
-    &--main summary { font-size: 13px; font-weight: 600; pointer-events: none; }
-    &--main .service-cart-tasks__chevron { display: none; }
+    summary > small { margin-inline-start: auto; }
+    &[open] summary > .v-icon:last-child { transform: rotate(180deg); }
+    ol { list-style: none; padding: 0; margin: 0; }
+    li { padding-block: 6px; border-block-start: 1px solid var(--hair); }
+    li span { display: grid; place-items: center; flex: none; width: 25px; aspect-ratio: 1; background: var(--tone); color: var(--brand); border-radius: 50%; font-size: 12px; font-weight: 650; }
   }
-  .service-cart-title, .service-cart-headline > strong { font-size: 15px; font-weight: 650; }
-  .service-cart-headline, .service-cart-zone, .service-cart-bar, .s-product-service-form__date-row {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 5px 9px;
+  .service-week > strong, .service-visit__heading > strong { font-size: 15px; font-weight: 680; }
+  .service-week :deep(.u-time-week-modern) {
+    .u-time-week-modern__days button, .u-time-week-modern__hours button {
+      min-height: 44px; border-radius: 12px; border: 1px solid var(--hair);
+      &:enabled:hover { border-color: var(--brand); }
+      &[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+      &:disabled { background: var(--soft); border-color: transparent; opacity: 1; color: var(--sub); text-decoration: line-through; }
+    }
+    .u-time-week-modern__tools button { color: var(--brand); font-size: 13px; min-height: 44px; }
   }
-  .service-cart-bar, .s-product-service-form__date-row { justify-content: space-between; gap: 5px 14px; }
-  .service-cart-zone, .service-cart-endpoint > span, .service-cart-value > span { color: var(--service-caption); font-size: 12px; }
-  .service-cart-zone { gap: 4px; }
-  .service-cart-bar > .v-btn, .s-product-service-form__date-row > .v-btn {
-    min-height: 34px; padding-inline: 8px; font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: normal;
+  .service-visit, .service-visit__picker { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+  .service-visit__heading, .service-visit__month, .service-selection {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
   }
-  .service-cart-route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(28px, .7fr) minmax(0, 1fr); align-items: center; gap: 10px; margin-block: 8px 2px; }
-  .service-cart-route__line {
-    display: flex; align-items: center; gap: 8px; color: var(--service-caption);
-    &::before, &::after { content: ''; height: 1px; background: var(--service-rule); flex: 1; }
+  .service-visit__heading strong { margin-inline-end: auto; }
+  .service-duration, .service-zone, .service-calendar-trigger, .service-times > small {
+    display: inline-flex; align-items: center; gap: 5px;
   }
-  .service-cart-endpoint { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-  .service-cart-route .service-cart-endpoint:last-child { text-align: end; }
-  .service-cart-endpoint strong, .service-cart-value > b {
-    font-size: clamp(20px, 4.1cqw, 29px); line-height: 1.24; font-weight: 650; color: var(--service-ink);
+  .service-duration, .service-zone { color: var(--sub); font-size: 12.5px; }
+  .service-duration { border-radius: 20px; background: var(--tone); padding: 4px 11px; color: var(--brand); font-weight: 600; }
+  .service-visit__month { gap: 5px; }
+  .service-calendar-trigger { margin-inline-end: auto; font-size: 14px; font-weight: 600; text-align: start; }
+  .service-shift { min-width: 38px; min-height: 38px; border: 1px solid var(--hair); border-radius: 50%; }
+  .service-shift:dir(rtl) .v-icon { transform: scaleX(-1); }
+  .service-shift:disabled { color: var(--sub); opacity: .45; }
+  .service-days, .service-times__slots {
+    display: grid; gap: 7px; grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .service-cart-editor { margin-block-start: 14px; border-block-start: 1px solid var(--service-rule); padding-block-start: 12px; }
-  .service-cart-editor > .u-service-date-availability { max-width: 380px; margin-inline: auto; }
-  .service-cart-editor__actions {
-    justify-content: flex-end; gap: 4px 8px;
-    > span { flex: 1 1 110px; color: var(--service-caption); }
+  .service-choice {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    line-height: 1.5;
+    padding: 7px 1px;
+    background: var(--paper);
+    border: 1px solid var(--hair);
+    border-radius: 13px;
+    min-width: 0;
+    font-weight: 550;
+    font-size: 15px;
+    transition: background-color .15s, border-color .15s;
+    &[aria-pressed=true]:not(.service-choice--full) {
+      border-color: var(--brand); background: var(--brand); color: var(--on-brand);
+      small { color: inherit; }
+    }
+    &:disabled { background: var(--soft); border-color: transparent; color: var(--sub); }
+    &--full bdi { text-decoration: line-through; }
   }
-  .s-product-service-form__appointment { padding: 0; }
-  .service-cart-schedule {
-    display: grid; grid-template-columns: minmax(115px, .75fr) minmax(0, 1.3fr); gap: 12px; align-items: center;
-    margin-block-start: 9px;
+  .service-choice:enabled:hover, .service-shift:enabled:hover { border-color: var(--brand); }
+  .service-days {
+    margin-bottom: 10px;
+    .service-choice { font-size: 12px; font-weight: 400; }
+    b { font-size: 18px; font-weight: 650; }
   }
-  .s-product-service-form__hours { margin: 0; }
-  .s-product-service-form__hours > .v-btn {
-    min-width: 80px; min-height: 53px; padding-inline: 12px; border: 1px solid var(--service-rule); border-radius: 8px;
-    background: rgb(var(--v-theme-surface)); color: var(--service-ink); text-transform: none;
-    &[aria-pressed=true] { border-color: var(--service-ink); background: var(--service-ink); color: rgb(var(--v-theme-surface)); }
-    :deep(.v-btn__content) { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 6px; text-align: start; }
-    bdi { font-size: 15px; font-weight: 650; }
-    small { grid-column: 1/-1; margin-inline-start: 0 !important; font-size: 12px; line-height: 16px; }
+  .service-times {
+    display: grid; gap: 7px; align-items: start;
+    > small { line-height: 1.5; }
+    > small span::first-letter { text-transform: uppercase; }
+    &__slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .service-choice span { display: flex; align-items: center; gap: 3px; }
+    .service-choice small { line-height: 1.35; font-size: 11.5px; }
   }
-  .s-product-service-form__appointment .s-product-service-form__request { justify-content: flex-end; margin-top: 2px; }
-  .s-product-service-form__appointment .s-product-service-form__request > .v-btn { min-height: 30px; font-size: 12px; }
-  .service-cart-rental {
-    display: grid; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--service-caption); font-size: 12px; line-height: 18px;
-    > li { display: flex; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-    > li > .v-icon { flex-shrink: 0; margin-block-start: 1px; }
-    small { display: block; }
+  .service-selection {
+    justify-content: space-between;
+    padding: 12px 15px; background: var(--soft); border-radius: 13px;
+    > span { display: grid; font-weight: 600; }
   }
-  .service-cart-rental__missing { color: rgb(var(--v-theme-error)); font-weight: 500; }
-  .service-cart-foot { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 5px 16px; margin-block-start: 9px; font-size: 12px; }
-  .service-cart-foot > p { margin: 0; }
-  .service-cart-value { display: grid; gap: 3px; }
+  .service-term { color: var(--brand); background: var(--tone); }
+  .service-term strong { font-size: 22px; font-weight: 650; }
+  .service-policy { display: grid; gap: 6px; margin: 0; }
+  .service-policy p { display: flex; align-items: baseline; gap: 6px; margin: 0; }
+  .service-policy .v-icon { align-self: flex-start; margin-block-start: 2px; color: var(--brand); }
+  .s-product-service-form__help { color: var(--sub); font-size: 12.5px; line-height: 1.65; }
+  .s-product-service-form__request { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .s-product-service-form__request > .v-btn { min-height: 44px; padding-inline: 10px; text-transform: none; letter-spacing: normal; }
 }
-@container (max-width: 380px) {
-  .service-cart-form .service-cart-panel { padding: 12px; }
-  .service-cart-form .service-cart-schedule { grid-template-columns: minmax(0, 1fr); }
+.s-product-service-form__calendar { width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; }
+@container service-form (min-width: 428px) {
+  .s-product-service-form--modern .service-times {
+    grid-template-columns: 90px minmax(0, 1fr);
+    > small { margin-top: 10px; }
+  }
+}
+@container service-form (max-width: 335px) {
+  .s-product-service-form--modern {
+    .service-days, .service-times__slots { gap: 4px; }
+    .service-days .service-choice { font-size: 11px; border-radius: 10px; }
+    .service-times .service-choice { font-size: 14px; }
+    .service-week :deep(.u-time-week-modern__hours) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}
+@container service-form (max-width: 290px) {
+  .s-product-service-form--modern {
+    .service-times__slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .service-days { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
 }
 @media (pointer: coarse) {
-  .service-cart-form .service-cart-bar > .v-btn, .service-cart-form .s-product-service-form__date-row > .v-btn,
-  .service-cart-form .s-product-service-form__appointment .s-product-service-form__request > .v-btn,
-  .service-cart-form .service-cart-tasks summary { min-height: 44px; }
-}
-.s-product-service-form {
-  &--modern { font-family: inherit; font-size: 13px; line-height: 20px; }
-  &--modern > div > .font-weight-bold { font-size: 14px; line-height: 22px; font-weight: 500 !important; }
-  &--modern .text-subtitle-2 { font-family: inherit !important; font-size: 13px !important; line-height: 20px; font-weight: 400; color: rgba(var(--v-theme-on-surface), 0.7); }
-  &--modern .tasks .-item:before { color: rgb(var(--v-theme-primary)); }
-  &__appointment { padding-block: 8px; }
-  &__calendar { width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 16px; }
-  &__date-row, &__request { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
-  &__date-row > .v-btn { min-height: 44px; font-family: inherit; text-transform: none; letter-spacing: normal; }
-  &__timezone, &__help { color: rgba(var(--v-theme-on-surface), 0.7); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-  &__hours { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
-  &__hours > .v-btn { min-height: 44px; min-width: 68px; font-family: inherit; font-size: 13px; letter-spacing: normal; }
-  &__hours > .v-btn[aria-pressed="true"] { border-width: 2px; }
-  &__help { margin: 6px 0 0; }
-  // Product page: "Subscription  30 days" on one line.
-  &__term { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-  &__term > b { color: rgb(var(--v-theme-on-surface)); }
-  &__request { margin-block-start: 10px; font-size: 13px; line-height: 20px; }
-  &__request > .v-btn { min-height: 44px; padding-inline: 10px; text-transform: none; letter-spacing: normal; }
-}
-.tasks {
-  p {
-    margin: 2px 0;
-  }
-
-  .-item {
-    &:before {
-      content: "⬤ ";
-      color: #0288d1;
-      font-family: initial;
-      font-size: 12px;
-      vertical-align: baseline;
-      margin-right: 5px;
-    }
-  }
-}
-
-.v-locale--is-rtl {
-  .tasks {
-    .-item {
-      &:before {
-        margin-right: unset;
-        margin-left: 5px;
-      }
-    }
-  }
+  .s-product-service-form--modern .service-shift { min-width: 44px; min-height: 44px; }
 }
 </style>

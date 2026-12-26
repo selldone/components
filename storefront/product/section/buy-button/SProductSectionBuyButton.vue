@@ -129,6 +129,7 @@
       :class="{ disabled: hasVariants && !currentVariant }"
       :current-variant="currentVariant"
       :preferences="preferences"
+      :prepare-service-inputs="prepareServiceInputs"
       :product="$product"
       :quick-buy-mode="quickBuyMode"
       :selected-subscription-price="selectedSubscriptionPrice"
@@ -239,6 +240,7 @@
           :class="{ disabled: hasVariants && !currentVariant }"
           :current-variant="currentVariant"
           :preferences="preferences"
+          :prepare-service-inputs="prepareServiceInputs"
           :product="$product"
           :quick-buy-mode="quickBuyMode"
           :selected-subscription-price="selectedSubscriptionPrice"
@@ -281,6 +283,7 @@ export default {
     },
 
     selectedVendorProduct: {},
+    prepareServiceInputs: Function,
 
     quickBuyMode: {
       // Show basket sidebar after add to cart

@@ -67,12 +67,12 @@ assert.deepEqual(
   vendorOrderProgress(service("ToCustomer", { reserved_at: "a", confirmed_at: "b", delivery_at: "d" })).stages.map((stage) => stage.at),
   ["a", "b", null, "d"], "a service records no start date",
 );
-// A confirmed service waits for the shop's approval; before that the vendor confirms, and a started service goes on.
+// Pending reservations can outlast the initial confirmation, for example on a partially checked order.
 assert.deepEqual(vendorOrderProgress(service("OrderConfirm"), 1).next, { key: "service_approval", target: "schedule" });
 assert.equal(vendorOrderProgress(service("CheckQueue"), 1).next.key, "service_review");
 assert.equal(vendorOrderProgress(service("PreparingOrder"), 1).next.key, "service_active");
 assert.equal(vendorOrderProgress(order("OrderConfirm"), 1).next.key, "confirmed", "goods never wait for a reservation");
-// Pay-on-site reservations are actionable and still respect the shop's reservation approval.
+// Pay-on-site reservations are actionable and still require pending reservations to be approved.
 assert.equal(vendorOrderProgress(service("OrderConfirm", { status: "Reserved" })).next.key, "service_ready");
 assert.equal(vendorOrderProgress(service("CheckQueue", { status: "Reserved" })).next.target, "booking");
 assert.equal(vendorOrderProgress(service("OrderConfirm", { status: "Reserved" }), 1).next.key, "service_approval");
@@ -159,6 +159,8 @@ assert.ok(keys.size > 50, "the card reads its copy from vendor_fulfillment.progr
 for (const locale of ["en", "fa"]) {
   const messages = dictionary(locale);
   const vendor = messages.vendor_fulfillment;
+  assert.doesNotMatch(vendor.progress.schedule_pending, /waits? for the shop|تأیید فروشگاه/i);
+  assert.match(vendor.progress.schedule_pending, /awaits? confirmation|در انتظار تأیید/i);
   for (const key of keys) {
     assert.equal(typeof vendor.progress[key], "string", `${locale}: vendor_fulfillment.progress.${key}`);
     assert.ok(vendor.progress[key].trim(), `${locale}: vendor_fulfillment.progress.${key} is not empty`);

@@ -17,16 +17,28 @@
     v-if="show_inputs"
     :class="{
       'pointer-pointer': !show,
-      'hover-bg': !readonly && !forceShow,
+      'hover-bg': !readonly && !forceShow && !serviceForm,
+      'service-answers': serviceForm,
       'is-show': show,
       'basket-item-user-message-form--modern-readonly': modern && readonly && forceShow,
-      'py-3 px-2': !(modern && readonly && forceShow),
+      'py-3 px-2': !serviceForm && !(modern && readonly && forceShow),
     }"
     :color="color"
     class="position-relative text-start"
     style="border-radius: 12px"
   >
-    <template v-if="!forceShow">
+    <button
+      v-if="serviceForm && !forceShow"
+      type="button"
+      class="service-answers__heading"
+      :aria-expanded="show"
+      @click.stop="show = !show"
+    >
+      <strong>{{ $t("global.commons.details") }}</strong>
+      <span v-if="inputs_length"><bdi>{{ answered }} / {{ inputs_length }}</bdi></span>
+      <v-icon size="20" aria-hidden="true">{{ show ? 'expand_less' : 'expand_more' }}</v-icon>
+    </button>
+    <template v-else-if="!forceShow">
       <div class="pointer-pointer" @click.stop="show = !show">
         <p class="small m-0 not-selectable">
           {{ $t("global.basket_item_message.title") }}
@@ -53,29 +65,42 @@
     </template>
 
     <div
-      v-if="forceShow && product.message"
-      :class="modern && readonly ? 'basket-item-user-message-form__instructions' : 'mb-3 me-5 typo-body'"
+      v-if="(forceShow || (serviceForm && show)) && product.message"
+      :class="serviceForm ? 'service-answers__instructions' : modern && readonly ? 'basket-item-user-message-form__instructions' : 'mb-3 me-5 typo-body'"
       v-html="convertToHtml(product.message)"
     ></div>
 
     <v-expand-transition>
-      <div v-if="show">
+      <div v-if="show || serviceForm" v-show="show">
         <s-basket-product-inputs
           ref="form"
           v-model="message"
           v-model:files="files"
           :is-admin="isAdmin"
+          :service-form="serviceForm"
+          :disabled="serviceForm && (preparing || busy)"
+          :file-rules="fileRules"
           :modern="modern"
           :product="product"
           :readonly="readonly"
           :uploadedFiles="uploaded_files"
-          :class="modern && readonly && forceShow ? undefined : 'max-w-640 mx-auto py-5'"
+          :class="serviceForm || (modern && readonly && forceShow) ? undefined : 'max-w-640 mx-auto py-5'"
           @onDeleteFile="onDeleteFile"
         ></s-basket-product-inputs>
       </div>
     </v-expand-transition>
 
-    <div v-if="!(modern && readonly && forceShow)" class="widget-buttons">
+    <button
+      v-if="serviceForm && show && has_fields && corresponding_basket_item && !preparing"
+      type="button"
+      class="service-answers__save"
+      :disabled="busy || !!invalidFileKey"
+      :aria-busy="busy"
+      @click.stop="saveBasketItemMessage(product.id, variantId)"
+    >
+      {{ $t(busy ? "global.commons.please_wait" : "global.actions.save_changes") }}
+    </button>
+    <div v-else-if="!serviceForm && !(modern && readonly && forceShow)" class="widget-buttons">
       <v-btn
         v-if="show && !readonly && has_fields"
         :loading="busy"
@@ -132,6 +157,8 @@ export default {
       require: false,
     },
     basketItemId: Number,
+    vendorProductId: Number,
+    serviceDraft: Boolean,
     basket: {
       require: true,
     },
@@ -157,11 +184,59 @@ export default {
     message: {},
     show: false,
     busy: false,
+    preparing: false,
     files: [],
     invalidate: 0,
   }),
 
   computed: {
+    serviceForm() {
+      return this.product.type === "SERVICE" && !!this.product.inputs?.length && !this.readonly && !this.isAdmin;
+    },
+    fileRules() {
+      if (!this.serviceForm) return {};
+      const rules = Object.create(null);
+      for (const field of this.product.inputs) {
+        if (field.type !== "file") continue;
+        const types = new Set<string>((Array.isArray(field.types) ? field.types : [])
+          .map((type) => String(type).trim().toLowerCase().replace(/^\*?\./, "")).filter(Boolean));
+        if (types.has("*") || types.has("*/*")) types.clear();
+        if (types.has("jpg") || types.has("jpeg")) types.add("jpg").add("jpeg");
+        const hasMime = [...types].some((type) => type.includes("/"));
+        const accept = [...types].map((type) => type.includes("/") ? type : "." + type).join(",");
+        const sizeHint = this.$t("global.commons.file_max_size") + " 20 MB";
+        const typeHint = accept && this.$t("global.form_builder.file_type_input") + " " + accept;
+        const files = [this.files[field.name]].flat().filter(Boolean);
+        const tooLarge = files.some((file) => file.size > 20 * 1024 * 1024);
+        const wrongType = types.size && files.some((file) => {
+          if (file.name.includes(".") && types.has(file.name.split(".").pop().toLowerCase())) return false;
+          if (!hasMime) return true;
+          // Browsers may omit the type. The upload endpoint verifies the content.
+          const mime = file.type?.toLowerCase();
+          return mime && !types.has(mime) && !types.has(mime.split("/")[0] + "/*");
+        });
+        rules[field.name] = {
+          accept: accept || undefined,
+          hint: [sizeHint, typeHint].filter(Boolean).join(" · "),
+          error: tooLarge ? sizeHint : wrongType ? typeHint : undefined,
+        };
+      }
+      return rules;
+    },
+    invalidFileKey() {
+      return Object.keys(this.fileRules).find((key) => this.fileRules[key].error);
+    },
+    answered() {
+      return this.product.inputs.filter((input) => {
+        if (input.type === "note") return false;
+        if (input.type === "file") {
+          return [this.files[input.name]].flat().some(Boolean) ||
+            this.uploaded_files.some((file) => file.key === input.name);
+        }
+        const answer = this.message[input.name];
+        return Array.isArray(answer) ? answer.length : String(answer ?? "").trim();
+      }).length;
+    },
     inputs_length() {
       // Just editable fields
       return this.product.inputs?.filter((i) =>
@@ -176,21 +251,23 @@ export default {
       return this.has_fields;
     },
     corresponding_basket_item() {
-      const matching = this.basket?.items?.filter(
-        (item) =>
-          item.product_id === this.product.id &&
-          (item.variant_id ?? null) === (this.variantId ?? null) &&
-          (this.basketItemId == null || item.id === this.basketItemId),
-      );
-      return matching?.length === 1 ? matching[0] : null;
+      return this.matchingItem(this.basket);
+    },
+    savedMessage() {
+      return this.corresponding_basket_item?.message;
+    },
+    lineIdentity() {
+      const item = this.corresponding_basket_item;
+      if (!this.serviceForm || !item) return item?.id;
+      return [this.basket.id, item.id, item.product_id, item.variant_id, item.vendor_product_id].join(":");
     },
 
     show_inputs() {
       return (
-        this.corresponding_basket_item &&
+        ((this.serviceForm && this.serviceDraft) || this.corresponding_basket_item) &&
         (this.product.message ||
           this.inputs_length > 0 ||
-          (this.forceShow &&
+          ((this.forceShow || this.serviceForm) &&
             this.product.inputs?.some((input) => input.type === "note")))
       );
     },
@@ -199,6 +276,7 @@ export default {
       const i = this.invalidate;
       if (!this.show_inputs || !this.product.inputs || !this.inputs_length)
         return 0;
+      if (this.serviceForm) return 100 * this.answered / this.inputs_length;
       let out = 0;
       const x = 100 / this.inputs_length;
       this.product.inputs.forEach((item) => {
@@ -218,26 +296,109 @@ export default {
   },
 
   watch: {
-    corresponding_basket_item(val) {
-      // Find current basket item:
-      if (val) this.message = Object.assign({}, val.message);
-      // After save in server update basket item user message!
-      else this.message = {};
+    savedMessage(saved, previous) {
+      if (this.preparing) return;
+      if (!this.serviceForm) {
+        this.message = { ...saved };
+        return;
+      }
+      // Product, drawer and checkout share a line. Merge a sibling's save
+      // without replacing fields the buyer is still editing in this form.
+      if (JSON.stringify(saved) === JSON.stringify(previous)) return;
+      const edits = this.product.inputs.filter(({ name, default: initial }) => {
+        if (!Object.hasOwn(this.message, name)) return false;
+        const before = previous?.[name] === undefined ? initial : previous[name];
+        return JSON.stringify(this.message[name]) !== JSON.stringify(before);
+      });
+      this.message = {
+        ...saved,
+        ...Object.fromEntries(edits.map(({ name }) => [name, this.message[name]])),
+      };
     },
-    "corresponding_basket_item.id"() {
+    lineIdentity() {
+      if (this.preparing) return;
+      this.message = { ...this.savedMessage };
+      if (this.serviceForm) this.files = {};
       this.show = this.fill_percent < 95 || this.forceShow;
     },
   },
   methods: {
+    matchingItem(basket) {
+      const matching = basket?.items?.filter(
+        (item) =>
+          item.product_id === this.product.id &&
+          (item.variant_id ?? null) === (this.variantId ?? null) &&
+          (this.basketItemId == null || item.id === this.basketItemId) &&
+          (!this.serviceDraft || (item.vendor_product_id ?? null) === (this.vendorProductId ?? null)),
+      );
+      return matching?.length === 1 ? matching[0] : null;
+    },
+
+    prepareForAdd() {
+      if (this.preparing || this.busy) return false;
+      if (!this.serviceForm || !this.serviceDraft || this.corresponding_basket_item) return;
+      if (this.invalidFileKey) {
+        this.show = true;
+        this.$nextTick(() => this.$refs.form?.$el.querySelector(".v-input--error input")?.focus());
+        return false;
+      }
+      if (!this.answered) return;
+
+      const shopId = this.getShop().id;
+      const buyerId = this.USER()?.id;
+      const basketId = this.basket?.id;
+      const productId = this.product.id;
+      const { variantId, vendorProductId } = this;
+      this.preparing = true;
+      let finished = false;
+      return async (basket) => {
+        // A stock correction can invoke both callbacks for a single add.
+        if (finished) return false;
+        finished = true;
+        await this.$nextTick();
+        if (!this.preparing) return false;
+        this.preparing = false;
+        if (!basket) return false;
+
+        // Only the newly added, unfilled line in the same cart can receive
+        // these answers. Never infer a different vendor from a fallback offer.
+        const item = this.matchingItem(basket);
+        const current = this.corresponding_basket_item;
+        const sameBuyer = this.USER()?.id === buyerId && this.getShop().id === shopId;
+        const sameOffer = this.product.id === productId && this.variantId === variantId &&
+          this.vendorProductId === vendorProductId;
+        const sameCart = basket.id && basket.type === "SERVICE" && this.basket?.id === basket.id &&
+          (basketId == null || basket.id === basketId) && (basket.shop_id == null || basket.shop_id === shopId);
+        const emptyLine = item?.id && current?.id === item.id && [item, current].every(
+          (line) => !Object.keys(line.message ?? {}).length && !line.files?.length,
+        );
+        if (!this.serviceForm || !this.serviceDraft || !sameBuyer || !sameOffer || !sameCart || !emptyLine) {
+          if (!sameBuyer || !sameOffer || !sameCart || current) {
+            this.message = { ...current?.message };
+            this.files = {};
+          }
+          this.show = true;
+          NotificationService.showErrorAlert(this.$t("global.commons.details"), this.$t("global.actions.refresh"));
+          return false;
+        }
+        return this.saveBasketItemMessage(productId, variantId);
+      };
+    },
+
     saveBasketItemMessage(product_id, variant_id) {
       const item = this.corresponding_basket_item;
-      if (!item) return;
+      if (!item || this.busy || this.preparing || this.invalidFileKey) return false;
+      const { serviceForm } = this;
+      const basketId = this.basket.id;
+      const vendorProductId = item.vendor_product_id;
       this.busy = true;
 
-      let formData = new FormData();
+      const formData = new FormData();
 
-      formData.append("basket_id", this.basket.id);
+      formData.append("basket_id", basketId);
       formData.append("basket_item_id", String(item.id));
+      if (serviceForm && vendorProductId)
+        formData.append("vendor_product_id", String(vendorProductId));
       if (variant_id) {
         formData.append("variant_id", variant_id);
       }
@@ -246,25 +407,20 @@ export default {
         formData.append("message", json);
       }
 
-      if (this.files) {
-        Object.keys(this.files).forEach((key) => {
-          let val = this.files[key];
-          if (val && Array.isArray(val)) val = val.length ? val[0] : null; // if <v-file-input> return array!
-          // console.log("file", val);
-
-          if (val) {
-            if (Array.isArray(val)) {
-              val.forEach((file) => {
-                formData.append("files-" + key + "[]", file); // Multiple files
-              });
-            } else {
-              formData.append("files-" + key, val); // Single file
-            }
-          }
-        });
+      for (const [key, value] of Object.entries(this.files ?? {})) {
+        if (!value) continue;
+        const files = Array.isArray(value) ? value : [value];
+        const multiple = serviceForm && this.product.inputs.some(
+          (field) => field.type === "file" && field.name === key && field.multiple,
+        );
+        if (multiple) {
+          for (const file of files) formData.append("files-" + key + "[]", file);
+        } else if (files[0]) {
+          formData.append("files-" + key, files[0]);
+        }
       }
 
-      axios
+      return axios
         .post(
           window.XAPI.POST_BASKET_ITEM_MESSAGE(this.getShop().name, product_id),
           formData,
@@ -273,15 +429,23 @@ export default {
               "Content-Type": "multipart/form-data",
             },
           },
-          /* {
-                                basket_id: this.basket.id,
-                                variant_id: variant_id,
-                                message: this.message,
-                              }*/
         )
         .then(({ data }) => {
           if (!data.error) {
-            let basket_item = this.basket.items.find(
+            if (serviceForm) {
+              const current = this.corresponding_basket_item;
+              if (!this.busy || !this.serviceForm || this.basket?.id !== basketId ||
+                !current || current.id !== item.id || data.item?.id !== item.id ||
+                current.vendor_product_id !== vendorProductId) return false;
+              current.message = data.item.message;
+              current.files = data.item.files ?? [];
+              this.message = { ...current.message };
+              this.files = {};
+              this.show = this.fill_percent < 100 || this.forceShow;
+              NotificationService.showSuccessAlert(null, this.$t("global.basket_item_message.notifications.success"));
+              return true;
+            }
+            const basket_item = this.basket.items.find(
               (item) => item.id === data.item.id,
             );
             if (!basket_item)
@@ -307,14 +471,16 @@ export default {
             );
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
+            return false;
           }
         })
         .catch((error) => {
           NotificationService.showLaravelError(error);
+          return false;
         })
         .finally(() => {
           this.busy = false;
-          this.show = this.fill_percent < 95 || this.forceShow;
+          if (!serviceForm) this.show = this.fill_percent < 95 || this.forceShow;
         });
     },
 
@@ -330,6 +496,11 @@ export default {
     },
   },
 
+  beforeUnmount() {
+    this.preparing = false;
+    this.busy = false;
+  },
+
   created() {
     // Find current basket item:
     if (this.corresponding_basket_item)
@@ -343,6 +514,53 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.service-answers {
+  --paper: rgb(var(--v-theme-surface));
+  --ink: light-dark(#192631, #f2f5f8);
+  --sub: light-dark(#566570, #b4c0c9);
+  --line: light-dark(#ced6db, #535e67);
+  --brand: light-dark(#00705e, #6addbd);
+  --tone: color-mix(in srgb, var(--brand) 8%, var(--paper));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin-block: 14px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  button {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 9px;
+    border-radius: 13px;
+    &:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+  }
+  &__heading {
+    text-align: start;
+    font-size: 15px;
+    strong { flex: 1; font-weight: 680; }
+    span {
+      padding: 3px 11px;
+      border-radius: 20px;
+      background: var(--tone);
+      color: var(--brand);
+      font-size: 12.5px;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  &__instructions { color: var(--sub); }
+  &__save {
+    justify-self: end;
+    padding: 8px 18px;
+    background: var(--brand);
+    color: light-dark(#fff, #102622);
+    font-weight: 600;
+    &:disabled { opacity: .6; cursor: not-allowed; }
+  }
+}
+
 .basket-item-user-message-form--modern-readonly {
   font-family: inherit;
   font-size: 14px;

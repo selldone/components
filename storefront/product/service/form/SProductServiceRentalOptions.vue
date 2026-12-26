@@ -1,5 +1,9 @@
 <template>
-  <div class="s-product-service-rental">
+  <div
+    v-if="hourly || locations.length || hints.length || message"
+    class="s-product-service-rental"
+    :class="{ 's-product-service-rental--modern': modern }"
+  >
     <div v-if="hourly" class="s-product-service-rental__times">
       <v-select
         :model-value="times[0] ?? null"
@@ -7,7 +11,9 @@
         :item-props="itemProps"
         :label="$t('global.service.availability.pickup')"
         :disabled="disabled || !dates.length"
-        variant="underlined"
+        :variant="modern ? 'outlined' : 'underlined'"
+        density="comfortable"
+        rounded="lg"
         hide-details="auto"
         @update:model-value="setTime(0, $event)"
       />
@@ -17,7 +23,9 @@
         :item-props="itemProps"
         :label="$t('global.service.availability.return')"
         :disabled="disabled || !dates.length || times[0] == null"
-        variant="underlined"
+        :variant="modern ? 'outlined' : 'underlined'"
+        density="comfortable"
+        rounded="lg"
         hide-details="auto"
         @update:model-value="setTime(1, $event)"
       />
@@ -31,7 +39,9 @@
       item-value="id"
       :label="r('location')"
       :disabled="disabled"
-      variant="underlined"
+      :variant="modern ? 'outlined' : 'underlined'"
+      density="comfortable"
+      rounded="lg"
       hide-details="auto"
       prepend-inner-icon="place"
       @update:model-value="$emit('update:location', $event)"
@@ -62,6 +72,7 @@ import { useI18n } from "vue-i18n";
 import { isHourlyRental, rentalClock, rentalHours, rentalLengthProblem, serviceAmount, type RentalOutputs } from "../service-rental";
 
 const props = defineProps<{
+  modern?: boolean;
   outputs: RentalOutputs;
   shop?: unknown;
   productCurrency?: string | null;
@@ -170,7 +181,23 @@ const message = computed(() => {
   }
   &__alert { margin: 0; color: rgb(var(--v-theme-error)); font-size: 13px; line-height: 20px; }
 
-  @container (max-width: 320px) {
+  &--modern {
+    gap: 14px;
+    margin: 0;
+    .s-product-service-rental__times { gap: 11px; }
+    .s-product-service-rental__terms {
+      padding: 11px 13px;
+      border-radius: 13px;
+      background: var(--soft);
+      color: var(--ink);
+      gap: 8px;
+      line-height: 1.65;
+      .v-icon { color: var(--brand); margin-block-start: 3px; }
+      small { color: var(--sub); margin-block-start: 2px; }
+      [role=alert] .v-icon { color: inherit; }
+    }
+  }
+  @container (max-width: 350px) {
     &__times { grid-template-columns: minmax(0, 1fr); }
   }
 }

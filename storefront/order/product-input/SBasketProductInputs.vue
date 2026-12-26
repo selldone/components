@@ -13,16 +13,20 @@
   -->
 
 <template>
-  <div :class="{ 's-basket-product-inputs--modern-readonly': isModernReadonly }">
+  <div :class="{ 's-basket-product-inputs--modern-readonly': isModernReadonly, 'service-fields': serviceForm }">
     <div
       v-for="(item, index) in product.inputs"
       :key="item.name"
       :class="{
+        'service-fields__field': serviceForm,
         's-basket-product-inputs__field': isModernReadonly,
         's-basket-product-inputs__field--wide': isModernReadonly && ['note', 'file'].includes(item.type),
         's-basket-product-inputs__field--empty': isModernReadonly && item.type === 'file' && !getFiles(item.name).length,
       }"
     >
+      <strong v-if="serviceForm && ['file', 'select', 'switch'].includes(item.type)">
+        {{ item.title || item.name }}
+      </strong>
       <template v-if="isModernReadonly && (!item.type || ['text', 'select', 'switch'].includes(item.type))">
         <div class="s-basket-product-inputs__label">{{ item.title || item.name }}</div>
         <div class="s-basket-product-inputs__value">
@@ -47,6 +51,18 @@
 
       <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Normal ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
+      <label v-else-if="serviceForm && (!item.type || item.type === 'text')">
+        <strong>{{ item.title || item.name }}</strong>
+        <input
+          v-model="message[item.name]"
+          type="text"
+          autocomplete="off"
+          :disabled="disabled"
+          :placeholder="item.hint"
+          @input="$emit('update:modelValue', message)"
+        />
+      </label>
+
       <v-text-field
         v-else-if="!item.type || item.type === 'text'"
         v-model="message[item.name]"
@@ -63,13 +79,40 @@
 
       <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Select ▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
 
+      <div
+        v-else-if="serviceForm && (item.type === 'switch' || shortChoices(item))"
+        class="service-fields__choices"
+        role="group"
+        :aria-label="item.title || item.name"
+      >
+        <button
+          v-for="value in item.type === 'switch' ? [true, false] : item.selects"
+          :key="String(value)"
+          type="button"
+          :disabled="disabled"
+          :aria-pressed="message[item.name] === value"
+          @click.stop="choose(item, value)"
+        >
+          <template v-if="item.type === 'switch'">
+            {{ $t(value ? 'global.actions.yes' : 'global.actions.no') }}
+            <small v-if="value ? item.hint_true : item.hint_false">
+              {{ value ? item.hint_true : item.hint_false }}
+            </small>
+          </template>
+          <bdi v-else>{{ value }}</bdi>
+        </button>
+      </div>
+
       <v-select
         v-else-if="item.type === 'select'"
         v-model="message[item.name]"
         :chips="item.multiple"
-        :disabled="readonly"
+        :disabled="readonly || disabled"
         :items="item.selects"
-        :label="item.title"
+        :label="serviceForm ? undefined : item.title"
+        :aria-label="serviceForm ? item.title || item.name : undefined"
+        :hide-details="serviceForm ? 'auto' : false"
+        :clearable="serviceForm"
         :multiple="item.multiple"
         :persistent-placeholder="!!item.hint"
         :placeholder="item.hint"
@@ -109,15 +152,19 @@
           (item.multiple || !getFiles(item.name).length)
         "
         v-model="files[item.name]"
+        :disabled="disabled"
         :chips="item.multiple"
-        :label="item.title"
+        :label="serviceForm ? undefined : item.title"
+        :aria-label="serviceForm ? item.title || item.name : undefined"
         :multiple="item.multiple"
         :persistent-placeholder="!!item.hint"
         :placeholder="item.hint"
         :rules="[]"
         :style="{ 'animation-delay': `${index * 150}ms` }"
         append-inner-icon="attach_file"
-        messages="Max file size: 20MB"
+        :accept="fileRules?.[item.name]?.accept"
+        :messages="serviceForm ? fileRules?.[item.name]?.hint : 'Max file size: 20MB'"
+        :error-messages="fileRules?.[item.name]?.error"
         prepend-icon=""
         show-size
         single-line
@@ -125,7 +172,11 @@
         @update:model-value="$emit('update:modelValue', message)"
       />
 
+      <small v-if="serviceForm && item.hint && (shortChoices(item) || item.type === 'switch')">
+        {{ item.hint }}
+      </small>
       <v-fade-transition
+        v-if="!serviceForm || getFiles(item.name).length"
         class="border-between-vertical"
         group
         hide-on-leave
@@ -160,6 +211,8 @@
             <!-- Delete -->
             <v-btn
               v-if="!readonly"
+              :aria-label="$t('global.actions.delete')"
+              :disabled="disabled"
               :loading="busy_delete === f.id"
               color="red"
               icon
@@ -225,6 +278,9 @@ export default {
     },
     files: {},
     uploadedFiles: {},
+    serviceForm: Boolean,
+    disabled: Boolean,
+    fileRules: Object,
   },
   data: () => ({
     FileHelper: FileHelper,
@@ -254,7 +310,7 @@ export default {
     // Set default values:
     try {
       this.product.inputs.forEach((input) => {
-        if (!this.isModernReadonly && input.default && this.message[input.name] === undefined) {
+        if (!this.isModernReadonly && (this.serviceForm ? input.default != null : input.default) && this.message[input.name] === undefined) {
           this.message[input.name] = input.default;
         }
         // Initial files:
@@ -270,6 +326,15 @@ export default {
   },
 
   methods: {
+    shortChoices(item) {
+      return item.type === "select" && !item.multiple && Array.isArray(item.selects) &&
+        item.selects.length >= 2 && item.selects.length <= 3 &&
+        item.selects.every((choice) => typeof choice === "string" && choice.length <= 28);
+    },
+    choose(item, value) {
+      this.message[item.name] = this.message[item.name] === value ? null : value;
+      this.$emit("update:modelValue", this.message);
+    },
     hasAnswer(item) {
       const value = this.message[item.name];
       return value !== undefined && value !== null && value !== "" &&
@@ -303,7 +368,7 @@ export default {
               item_id: file_item.item_id,
               file_id: file_item.id,
             });
-            NotificationService.showSuccessAlert(null, "File removed successfully!");
+            NotificationService.showSuccessAlert(null, this.serviceForm ? this.$t("global.commons.deleted") : "File removed successfully!");
           } else {
             NotificationService.showErrorAlert(null, data.error_msg);
           }
@@ -354,6 +419,64 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.service-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 21px;
+  container-type: inline-size;
+  &__field, label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  strong { font-weight: 650; }
+  small, input::placeholder { color: var(--sub); }
+  small { font-size: 12.5px; font-weight: 400; }
+  &__choices {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 7px;
+  }
+  &__choices button, input {
+    min-height: 44px;
+    min-width: 0;
+    padding: 8px 11px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    color: var(--ink);
+    background: var(--paper);
+    font: inherit;
+    &:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    &:enabled:hover { border-color: var(--brand); }
+  }
+  &__choices button {
+    display: grid;
+    align-content: center;
+    padding-inline: 5px;
+    font-weight: 550;
+    &[aria-pressed="true"] {
+      border-color: var(--brand);
+      background: var(--tone);
+      box-shadow: inset 0 0 0 .5px var(--brand);
+      color: var(--brand);
+      font-weight: 700;
+    }
+  }
+  :deep(.v-field) {
+    border-radius: 13px;
+    --v-field-border-opacity: 1;
+    &:not(.v-field--error) .v-field__outline { color: var(--line); }
+    &.v-field--focused:not(.v-field--error) .v-field__outline { color: var(--brand); }
+  }
+  @container (max-width: 300px) {
+    &__choices { grid-auto-flow: row; }
+  }
+  @media (max-width: 600px) {
+    input, :deep(.v-field__input) { font-size: 16px; }
+  }
+}
+
 .s-basket-product-inputs--modern-readonly {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

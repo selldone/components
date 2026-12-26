@@ -4,6 +4,8 @@ import test from "node:test";
 import vm from "node:vm";
 import { parse } from "@vue/compiler-sfc";
 import ts from "typescript";
+import { compile, createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
 
 const file = new URL("./SStorefrontMasterPaymentDialog.vue", import.meta.url);
 const { descriptor, errors } = parse(readFileSync(file, "utf8"));
@@ -194,4 +196,81 @@ test("shows only the pending leg and never offers to pay a canceled split order"
   assert.equal(paymentWidget.isCanceled, true);
   order.cod_deposit = null;
   assert.equal(paymentWidget.transactions_pending, order.transactions_pending);
+});
+
+test("a cash receipt awaiting review blocks payment without making the next bill payable", async () => {
+  const file = "../order/payment/SShopCustomerOrderPaymentWidget.vue";
+  const status = code => ({ code });
+  const { data, computed, methods } = readComponentScript(file, {
+    "@selldone/core-js": {
+      Basket: {},
+      Bill: { Status: { PENDING: status("PENDING"), PAYED: status("PAYED"), CANCELED: status("CANCELED") } },
+    },
+    "@selldone/core-js/enums/product/ProductType": { ProductType: { SUBSCRIPTION: status("SUBSCRIPTION") } },
+    "@selldone/core-js/enums/payment/TransactionStatus": { TransactionStatus: { RequireCapture: status("RequireCapture") } },
+    "../../../plugins/gtag/GtagEcommerce": { GtagEcommerce: { MeasuringCheckoutSteps() {} } },
+  });
+  const { descriptor } = parse(readFileSync(new URL(file, import.meta.url), "utf8"));
+  const row = descriptor.template.content.match(/<tr\b[^>]*class="s-order-pay__bill"[\s\S]*?<\/tr>/)?.[0];
+  assert.ok(row);
+  const render = compile(`<table><tbody><template v-for="bill in bills">${row}</template></tbody></table>`);
+  const order = { type: "SERVICE", code: "fixture" };
+  const first = { id: 1, status: "PENDING", cash_review_pending: true };
+  const second = { id: 2, status: "PENDING" };
+  const opened = [];
+  const widget = { order, ...methods, ShowPaymentDialogBill: (_code, _order, bill) => opened.push(bill.id) };
+  async function rows(bills) {
+    const app = createSSRApp({
+      render, methods,
+      data: () => ({ ...data(), order, bills }),
+      computed: { isSubscription: computed.isSubscription, current_bill_waiting: computed.current_bill_waiting },
+    });
+    app.config.globalProperties.$t = key => key;
+    app.component("v-btn", (_, { slots }) => h("button", slots.default()));
+    app.component("v-icon", () => null);
+    app.component("u-price", () => null);
+    return (await renderToString(app)).match(/<tr\b[\s\S]*?<\/tr>/g);
+  }
+
+  const [review, later] = await rows([first, second]);
+  assert.match(review, /order_page\.payment\.cash_review_pending/);
+  assert.doesNotMatch(review, /not_paid_yet|pay_now|<button/);
+  assert.doesNotMatch(later, /settle_the_earlier_bill_first|cash_review_pending|<button/);
+  widget.goToPaymentBill(first);
+  assert.deepEqual(opened, []);
+  assert.equal(widget.isCashReviewPending({ ...first, status: "PAYED" }), false);
+  assert.equal(widget.isCashReviewPending({ ...first, cash_review_pending: "true" }), false);
+
+  first.cash_review_pending = false;
+  first.cash_receipt_status = "pending";
+  order.bills = [second, first];
+  const [unrelated, reported] = await rows(order.bills);
+  assert.doesNotMatch(unrelated, /<button|pay_now|earlier_bill/);
+  assert.match(reported, /cash_review_pending/);
+  widget.goToPaymentBill(second);
+  assert.deepEqual(opened, []);
+  first.cash_receipt_status = "received";
+  first.status = "PAYED";
+  const [paid] = await rows([first]);
+  assert.match(paid, /global\.actions\.cash_payment.*order_page\.payment\.payment_completed/);
+  assert.doesNotMatch(paid, /<button|not_paid_yet|cash_review_pending/);
+  widget.goToPaymentBill(first);
+  assert.deepEqual(opened, []);
+  first.status = "PENDING";
+  first.cash_receipt_status = "declined";
+  const [declined] = await rows([first]);
+  assert.match(declined, /global\.actions\.cash_payment.*global\.status\.rejected/);
+  assert.match(declined, /global\.actions\.pay_now/);
+  delete first.cash_receipt_status;
+  assert.match((await rows([first, second]))[1], /settle_the_earlier_bill_first/);
+  for (const bill of [first, second]) {
+    const [normal] = await rows([bill]);
+    assert.match(normal, /not_paid_yet/);
+    assert.match(normal, /global\.actions\.pay_now/);
+    widget.goToPaymentBill(bill);
+  }
+  assert.deepEqual(opened, [1, 2]);
+  order.type = "SUBSCRIPTION";
+  const [subscription] = await rows([second]);
+  assert.doesNotMatch(subscription, /cash_review_pending|pay_now|<button/);
 });

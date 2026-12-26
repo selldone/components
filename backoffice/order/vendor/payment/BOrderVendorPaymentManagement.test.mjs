@@ -124,6 +124,17 @@ test("modern wallet link retains route and safe new-tab behavior; vendor has no 
   assert.match(html, /d="M7 7h10v10"/);
 });
 
+test("reported service cash awaits the marketplace, not another payment from the customer", async () => {
+  const order = { ...fixture(), type: "SERVICE", status: "Reserved", transactions: [], payments: [], service_billing: { cash_status: "pending" } };
+  for (const status of ["Reserved", "COD"]) {
+    const { html } = await render({ modern: true, order: { ...order, status } });
+    assert.match(html, /step_cash_review/);
+    assert.doesNotMatch(html, /step_customer_(waiting|cod|paid)|status_in_wallet/);
+  }
+  order.service_billing.cash_status = "declined";
+  assert.match((await render({ modern: true, order })).html, /step_customer_waiting/);
+});
+
 test("modern empty applies only to explicit empty transactions and optional payouts stay independent", async () => {
   const order = fixture();
   order.transactions = [];

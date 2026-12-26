@@ -66,6 +66,9 @@ test("the product buy template compiles", () => {
     transformAssetUrls: { includeAbsolute: true },
   });
   assert.deepEqual(template.errors, []);
+  const buttons = descriptor.template.content.match(/<s-shop-buy-button\s[^>]*\/>/g);
+  assert.equal(buttons.length, 2);
+  for (const button of buttons) assert.match(button, /:prepare-service-inputs="prepareServiceInputs"/);
 });
 
 test("a state and ZIP rule require both values and retain leading zeros in the saved location", async () => {

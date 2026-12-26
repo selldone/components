@@ -141,6 +141,7 @@
 
     <s-product-section-waiting-auction
       :current-variant="$variant"
+      :class="{ 'service-price-alert': isService }"
       class="mb-2 min-width-200"
       style="max-width: 70%"
     ></s-product-section-waiting-auction>

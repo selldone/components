@@ -562,6 +562,8 @@ export default {
         return { name: "global.basket_delivery_state.rejected", tone: "red" };
       if (this.basket.status === Basket.Status.Canceled.code)
         return { name: "global.basket_status.canceled", tone: "red" };
+      // Service progress is shown per provider, independent of the shop's delivery step.
+      if (this.isService && this.basket.items?.some(item => item.vendor_service_state)) return null;
       const tones = {
         PreparingOrder: "amber",
         SentOrder: "theme",

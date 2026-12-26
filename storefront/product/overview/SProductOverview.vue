@@ -196,10 +196,40 @@
             class="mt-5 s-product-overview__assurances"
           ></s-product-section-badges>
 
-          <hr v-if="!embedMode" />
+          <hr v-if="!embedMode && !isService" />
 
           <!-- ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ Product info ▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅▅ -->
-          <v-container class="pt-0 pb-0 flex-grow-1 d-flex flex-column s-product-overview__commerce" fluid>
+          <v-container class="pt-0 pb-0 flex-grow-1 d-flex flex-column s-product-overview__commerce"
+            v-intersect="onCommerceVisibility"
+            :class="{ 's-service-configurator': isService }" fluid>
+            <template v-if="isService">
+              <header class="s-service-configurator__identity">
+                <span class="s-service-configurator__picture">
+                  <img v-if="serviceImage" :src="getShopImagePath(serviceImage, 128)" alt="" />
+                  <v-icon v-else size="28" aria-hidden="true">{{ serviceIcon }}</v-icon>
+                </span>
+                <div>
+                  <h2>{{ $product.title }}</h2>
+                  <button v-if="vendor_products?.length && !hasServiceAnswers" type="button"
+                    ref="serviceVendorButton"
+                    :aria-expanded="showServiceVendors" @click="showServiceVendors = !showServiceVendors">
+                    {{ selected_vendor_product?.vendor?.name || $t('global.commons.vendors') }}
+                    <v-icon size="18" aria-hidden="true">{{ showServiceVendors ? 'expand_less' : 'expand_more' }}</v-icon>
+                  </button>
+                  <small v-else-if="selected_vendor_product?.vendor">{{ selected_vendor_product.vendor.name }}</small>
+                </div>
+                <span v-if="serviceType" class="s-service-configurator__tag">{{ $t(serviceType.title) }}</span>
+              </header>
+              <s-smart-select-vendor
+                v-if="showServiceVendors && vendor_products?.length && !hasServiceAnswers"
+                v-model="selected_vendor_product_id"
+                service
+                :hint="$t('product_info.select_a_vendor_message')"
+                :vendorProducts="vendor_products"
+                force-show-all
+                @change="selectServiceVendor"
+              />
+            </template>
             <!-- ▁▁▁▁▁▁ 🞇 Variants 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-variants
               v-model:current-variant="current_variant"
@@ -211,8 +241,20 @@
             <!-- ▁▁▁▁▁▁ 🞇 Service 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-service
               v-model:preferences="preferences"
+              :variant-id="current_variant?.id"
               @capacity-limit="serviceCapacityLimit = $event"
             ></s-product-section-service>
+
+            <basket-item-user-message-form
+              v-if="serviceInputs"
+              ref="service_inputs"
+              :key="[shop.id, $product.id, current_variant?.id, selected_vendor_product?.id, user?.id].join(':')"
+              :product="$product"
+              :basket="basket"
+              :variant-id="current_variant?.id ?? null"
+              :vendor-product-id="selected_vendor_product?.id ?? null"
+              service-draft modern
+            />
 
             <v-spacer></v-spacer>
 
@@ -243,6 +285,7 @@
             <!-- ▁▁▁▁▁▁ 🞇 Price 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-price
               v-else
+              :class="{ 's-service-configurator__price': isService }"
               :embed-mode="embedMode"
               :preferences="preferences"
               :selected-vendor-product="selected_vendor_product"
@@ -295,10 +338,11 @@
             <!-- ▁▁▁▁▁▁ 🞇 Buy Button 🞇 ▁▁▁▁▁▁ -->
             <s-product-section-buy-button
               ref="buy_section"
+              :prepare-service-inputs="serviceInputs ? prepareServiceInputs : undefined"
               :service-capacity-limit="serviceCapacityLimit"
               :can-buy="canBuy"
               :current-variant="current_variant"
-              :hss-sticky-but-button="hssStickyButButton"
+              :hss-sticky-but-button="hssStickyButButton && !(isService && commerceVisible)"
               :preferences="preferences"
               :quick-buy-mode="quickBuyMode"
               :selected-subscription-price="selected_subscription_price"
@@ -350,7 +394,7 @@
     <!-- ████████████████████ 🟣 Marketplace (Vendors) 🟣 ████████████████████ -->
 
     <v-container
-      v-if="vendor_products && vendor_products.length"
+      v-if="!isService && vendor_products && vendor_products.length"
       class="my-0 my-sm-5 my-md-10"
     >
       <s-smart-select-vendor
@@ -368,7 +412,7 @@
 
     <v-container>
       <basket-item-user-message-form
-        v-if="basket && corresponding_basket_item"
+        v-if="!serviceInputs && basket && corresponding_basket_item"
         :basket="basket"
         :product="$product"
         :variant-id="current_variant ? current_variant.id : null"
@@ -392,6 +436,7 @@ import SSmartSelectVendor from "../../vendor/selector/SSmartSelectVendor.vue";
 
 import SShopProductSlideShow from "../images/SShopProductSlideShow.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType.ts";
+import { ServiceTypes } from "@selldone/core-js/enums/product/ServiceTypes";
 import SSubscriptionPriceSelect from "../../order/subscription/SSubscriptionPriceSelect.vue";
 import { RibbonHelper } from "@selldone/core-js/helper/ribbon/RibbonHelper.ts";
 import ProductDiscountCountdown from "../count-down/ProductDiscountCountdown.vue";
@@ -509,6 +554,8 @@ export default {
     // Service preferences:
     preferences: {},
     serviceCapacityLimit: null,
+    showServiceVendors: false,
+    commerceVisible: true,
 
     // Smart filter:
     selection_values: [],
@@ -604,6 +651,27 @@ export default {
     isService() {
       return this.$product.type === ProductType.SERVICE.code;
     },
+    serviceType() {
+      const code = this.$product.outputs?.type;
+      return Object.hasOwn(ServiceTypes, code) ? ServiceTypes[code] : null;
+    },
+    serviceIcon() {
+      return {
+        APPOINTMENT: "event_available", BOOKING: "date_range", RENTAL: "key",
+        DEMAND: "handyman", SUBSCRIPTION: "event_repeat", CHARGE: "account_balance_wallet",
+      }[this.serviceType?.code] || "assignment";
+    },
+    serviceImage() {
+      return this.selected_vendor_product?.vendor?.icon || this.$product.icon;
+    },
+    serviceInputs() {
+      return this.isService && this.canBuy && !!this.$product.inputs?.length;
+    },
+    hasServiceAnswers() {
+      // Changing a service offer reuses its basket line, including the original buyer's answers.
+      const item = this.corresponding_basket_item;
+      return !!item?.files?.length || !!Object.keys(item?.message ?? {}).length;
+    },
 
     // ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
@@ -637,6 +705,7 @@ export default {
       this.applyQueryVariant();
     },
     $product(product, previous) {
+      if (product?.id !== previous?.id) this.showServiceVendors = false;
       // The detail response replaces the preloaded product after the form is already interactive.
       const formId = product?.valuation_id ?? product?.valuation?.id;
       const keepDraft = this.photoValuation && previous?.price_input === "custom" &&
@@ -645,7 +714,12 @@ export default {
         formId != null && formId === (previous.valuation_id ?? previous.valuation?.id) &&
         (!previous.valuation?.updated_at || !product.valuation?.updated_at ||
           previous.valuation.updated_at === product.valuation.updated_at);
+      const currentService = previous?.type === ProductType.SERVICE.code && product?.type === previous.type &&
+        product.id === previous.id && product.shop_id === previous.shop_id;
+      const capacity = this.serviceCapacityLimit;
       if (!keepDraft) this.resetToDefault();
+      // The form stays mounted across a refresh of the same product and emits only changed limits.
+      if (currentService) this.serviceCapacityLimit = capacity;
       const refreshedVariant = keepDraft && this.current_variant && this.product_variants.find(
         (variant) => variant.id === this.current_variant.id && variant.enable !== false &&
           variant.enable !== 0 && (variant.product_id == null || variant.product_id === product.id),
@@ -844,6 +918,17 @@ export default {
     //█████████████████████████████████████████████████████████████
     //―――――――――――――――――――――――― 🟣 Marketplace 🟣 ――――――――――――――――――――――
     //█████████████████████████████████████████████████████████████
+    prepareServiceInputs() {
+      return this.$refs.service_inputs?.prepareForAdd();
+    },
+    onCommerceVisibility(visible) {
+      this.commerceVisible = visible;
+    },
+    selectServiceVendor(id) {
+      this.showServiceVendors = false;
+      if (this.corresponding_basket_item?.vendor_product_id !== id) this.changeVendor();
+      this.$nextTick(() => this.$refs.serviceVendorButton?.focus());
+    },
     changeVendor() {
       // A physical vendor change selects a different offer for the next add action.
       if (this.$product.type === ProductType.PHYSICAL.code) return;
@@ -925,6 +1010,69 @@ export default {
 </style>
 
 <style lang="scss" scoped>
+.s--product-info .s-product-overview__commerce.s-service-configurator {
+  --visit-ink: light-dark(#192631, #f2f5f8);
+  --visit-line: light-dark(#e2e7eb, #393f46);
+  --visit-accent: light-dark(#00705e, #6addbd);
+  --visit-tint: color-mix(in srgb, var(--visit-accent) 8%, rgb(var(--v-theme-surface)));
+  container: service-card / inline-size;
+  min-width: 0;
+  margin-block: 20px;
+  padding: clamp(14px, 2vw, 26px) !important;
+  background: rgb(var(--v-theme-surface));
+  color: var(--visit-ink);
+  border: 1px solid var(--visit-line);
+  border-radius: 23px;
+  box-shadow: 0 6px 22px light-dark(#192b3910, #0002);
+  text-align: start;
+  > .v-spacer { display: none; }
+  .s-service-configurator__identity {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 21px;
+    overflow-wrap: anywhere;
+    h2 { font-size: 20px; font-weight: 730; line-height: 1.4; margin: 0; color: inherit; }
+    small, button { font: inherit; font-size: 13px; line-height: 1.5; color: var(--visit-accent); }
+    button { text-align: start; padding-block: 7px; cursor: pointer; }
+    button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  }
+  .s-service-configurator__picture {
+    flex: none; display: grid; place-items: center; overflow: hidden;
+    width: 58px; aspect-ratio: 1; background: var(--visit-tint); color: var(--visit-accent); border-radius: 18px;
+    img { width: 100%; height: 100%; object-fit: cover; }
+  }
+  .s-service-configurator__tag {
+    margin-inline-start: auto; border-radius: 22px; background: var(--visit-tint); color: var(--visit-accent);
+    padding: 5px 11px; font-size: 12px; line-height: 1.5; font-weight: 550; max-width: 38%;
+  }
+  .s-service-configurator__price {
+    --s--product-section-price: var(--visit-ink);
+    margin-top: 20px !important; border-block-start: 1px solid var(--visit-line);
+    padding: 14px 0 0 !important; align-items: center; flex-wrap: wrap;
+    :deep(.price-value) { font-size: 25px; font-weight: 650 !important; }
+    :deep(.price) { font-size: 13px; }
+    :deep(.service-price-alert) {
+      min-width: 0 !important; max-width: 100% !important;
+      .text-body-2 { white-space: normal; font-size: 12px !important; line-height: 1.4; }
+    }
+  }
+  :deep(.widget-buttons) { margin: 0 !important; padding-inline: 0 !important; min-height: 0 !important; }
+  :deep(.widget-buttons .s--shop-buy-button:not(.waiting-mode):enabled) {
+    width: 100%; min-width: 0 !important; min-height: 48px; border-radius: 13px !important; margin: 0 !important;
+    background: light-dark(#172b32, #edf4f6) !important; color: light-dark(#fff, #16232a) !important;
+    font: inherit; font-size: 15px; font-weight: 600; letter-spacing: normal; text-transform: none;
+  }
+  @container service-card (max-width: 385px) {
+    .s-service-configurator__identity {
+      display: grid; grid-template-columns: auto 1fr; gap: 6px 12px;
+      h2 { font-size: 17px; }
+    }
+    .s-service-configurator__picture { width: 46px; }
+    .s-service-configurator__tag { grid-column: 2; justify-self: start; margin: 0; max-width: 100%; }
+  }
+}
+
 .s--product-info--embed {
   --embed-line: rgba(var(--v-theme-on-surface), .12);
   --embed-muted: rgba(var(--v-theme-on-surface), .66);

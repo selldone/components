@@ -297,7 +297,8 @@ test("one reservation is a ticket in its own time zone, and only the shop can de
   assert.deepEqual(mount(SCHEDULE, { basket: order([stay("pending")]) }, { writable: false }).buttons(), []);
   const vendor = mount(SCHEDULE, { basket: order([stay("pending"), stay("pending")]), vendor: true });
   assert.deepEqual(vendor.buttons(), []);
-  assert.match(vendor.text(), /Shop approves/);
+  assert.match(vendor.text(), /Awaiting confirmation/);
+  assert.doesNotMatch(vendor.text(), /shop approves/i);
   for (const values of [{ status: "Canceled" }, { reject: "Seller" }, { delivery_state: ToCustomer }])
     assert.equal(mount(SCHEDULE, { basket: order([stay("pending")], values) }).button("Approve reservation"), undefined);
 });

@@ -37,7 +37,7 @@
               </td>
               <td class="text-left">
                 <template v-if="awaiting_quote">{{
-                  $t("global.commons.waiting_review")
+                  $t(quoteLabel)
                 }}</template>
                 <u-price
                   v-else
@@ -366,7 +366,7 @@
     <div class="s-order-part s-order-pay__sum">
       <strong>{{ $t("order_page.payment.total") }}</strong>
       <span v-if="awaiting_quote">{{
-        $t("global.commons.waiting_review")
+        $t(quoteLabel)
       }}</span>
       <u-price
         v-else
@@ -470,15 +470,24 @@
                     size="16"
                     >expand_more
                   </v-icon>
+                  <small v-if="isCashReviewPending(bill)" class="d-block" role="status">
+                    {{ $t("order_page.payment.cash_review_pending") }}
+                  </small>
+                  <small v-else-if="bill.cash_receipt_status === 'received' && bill.status === BillStatus.PAYED.code" class="d-block">
+                    {{ $t("global.actions.cash_payment") }} · {{ $t("order_page.payment.payment_completed") }}
+                  </small>
+                  <small v-else-if="bill.cash_receipt_status === 'declined' && bill.status === BillStatus.PENDING.code" class="d-block">
+                    {{ $t("global.actions.cash_payment") }} · {{ $t("global.status.rejected") }}
+                  </small>
+                  <small v-else-if="bill.status === BillStatus.PENDING.code && !bill.payment?.payment_at" class="d-block">
+                    {{ $t("order_page.payment.not_paid_yet") }}
+                  </small>
                   <small
                     v-if="bill.payment?.payment_at"
                     :title="$t('global.commons.payment_date')"
                     class="d-block"
                   >
                     {{ getLocalTimeStringSmall(bill.payment.payment_at) }}
-                  </small>
-                  <small v-else class="d-block">
-                    {{ $t("order_page.payment.not_paid_yet") }}
                   </small>
                 </td>
                 <td class="text-left">
@@ -503,7 +512,8 @@
                 <td
                   v-else-if="
                     !isSubscription /*Manual payment not supported for subscription!*/ &&
-                    bill.status === BillStatus.PENDING.code
+                    bill.status === BillStatus.PENDING.code &&
+                    !isCashReviewPending(bill)
                   "
                 >
                   <v-btn
@@ -516,7 +526,7 @@
                   >
                     {{ $t("global.actions.pay_now") }}
                   </v-btn>
-                  <template v-else>
+                  <template v-else-if="!isCashReviewPending(current_bill_waiting)">
                     {{ $t("order_page.payment.settle_the_earlier_bill_first") }}
                   </template>
                 </td>
@@ -699,6 +709,7 @@ export default {
       return this.order.type === ProductType.SUBSCRIPTION.code;
     },
     transactions_pending() {
+      if (this.order.bills?.some((bill) => this.isCashReviewPending(bill))) return [];
       const transactions = this.order.transactions_pending ?? [];
       if (!this.cod_deposit) return transactions;
       if (this.isOrderCanceled) return [];
@@ -829,6 +840,12 @@ export default {
       );
     },
 
+    quoteLabel() {
+      return this.order.items?.some(item => item.vendor_service_state)
+        ? "global.commons.not_set"
+        : "global.commons.waiting_review";
+    },
+
     /** What the order comes to: its price plus the tax that is not already inside it. */
     final_price() {
       return (
@@ -879,7 +896,9 @@ export default {
     },
 
     current_bill_waiting() {
-      return this.bills.find((it) => it.status === Bill.Status.PENDING.code); // return first bill waiting for payment
+      // The service cash review holds online collection for the whole order.
+      return this.bills.find((bill) => this.isCashReviewPending(bill)) ??
+        this.bills.find((bill) => bill.status === Bill.Status.PENDING.code);
     },
 
     has_subscription_portal() {
@@ -902,7 +921,16 @@ export default {
   methods: {
     //―――――――――――――――――――――― Final Step > Go to payment bill (Service) ――――――――――――――――――――
 
+    isCashReviewPending(bill) {
+      return (
+        bill?.status === Bill.Status.PENDING.code &&
+        (bill.cash_review_pending === true || bill.cash_receipt_status === "pending")
+      );
+    },
+
     goToPaymentBill(bill) {
+      if (bill?.status !== Bill.Status.PENDING.code || this.isCashReviewPending(bill) ||
+        this.order.bills?.some((candidate) => this.isCashReviewPending(candidate))) return;
       this.ShowPaymentDialogBill(this.order.code, this.order, bill, () => {
         this.$emit("request:refresh"); // Refresh order info...
       });

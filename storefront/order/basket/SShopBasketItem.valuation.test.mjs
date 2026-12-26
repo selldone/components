@@ -136,6 +136,27 @@ test("the product form never adopts the preferences of an existing configured li
   assert.equal(state.corresponding_basket_item, basketItem, "other product types retain the existing line lookup");
 });
 
+test("refreshing the current service retains its seat limit without transferring answers to another vendor", () => {
+  const overview = component("../../product/overview/SProductOverview.vue");
+  const visit = { id: 7, shop_id: 1, type: "SERVICE", inputs: [{ name: "notes" }] };
+  const state = {
+    ...overview.data(), $product: visit, canBuy: true, isService: true, serviceCapacityLimit: 1,
+    resetToDefault() { Object.assign(this, overview.data()); },
+    init() {},
+  };
+  assert.equal(overview.computed.serviceInputs.call(state), true);
+  overview.watch.$product.call(state, { ...visit }, visit);
+  assert.equal(state.serviceCapacityLimit, 1);
+  state.corresponding_basket_item = { message: { notes: false } };
+  assert.equal(overview.computed.hasServiceAnswers.call(state), true);
+  state.corresponding_basket_item = { files: [{ key: "reference" }] };
+  assert.equal(overview.computed.hasServiceAnswers.call(state), true);
+  state.corresponding_basket_item = { message: {}, files: [] };
+  assert.equal(overview.computed.hasServiceAnswers.call(state), false);
+  overview.watch.$product.call(state, { ...visit, shop_id: 2 }, visit);
+  assert.equal(state.serviceCapacityLimit, null);
+});
+
 test("replacing a preloaded product preserves early photo choices only on the same product and form", async () => {
   const overview = component("../../product/overview/SProductOverview.vue");
   const first = { id: 11, product_id: 7, enable: true };

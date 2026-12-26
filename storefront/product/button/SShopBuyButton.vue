@@ -179,8 +179,23 @@
       "
     >
       <!-- ―――――――――――――― 🞇 Price input: Default / Custom ―――――――――――――― -->
+      <div v-if="isService" class="s-service-count">
+        <strong>{{ $t('buy_button.quantity_in_basket') }}</strong>
+        <s-shop-basket-item-count-select
+          stepper has-delete
+          :model-value="find_existed_in_basket.count"
+          :min="product.limit_min || 0"
+          :max="Math.min(quantity, product.limit_max || Infinity)"
+          :decimal="unit_float ? 3 : 0"
+          :unit="product.unit"
+          :pending="busy || lock"
+          :disabled="awaitingSlotCapacity"
+          @change="changeServiceCount"
+          @click:delete="buyRemoveAction"
+        />
+      </div>
       <u-number-input
-        v-if="default_mode || custom_mode"
+        v-else-if="default_mode || custom_mode"
         v-model="selected_order_count"
         :background-color="default_color"
         :items="order_counts"
@@ -285,8 +300,8 @@
           ? { href: ShopURLs.GetProductLink(shop, product.id), target: '' }
           : {}
       "
-      :disabled="(managedCapacity && quantity < minimumServiceCount) || (!!measurement && !measuredCount && !window.ExternalWidget)"
-      @click.stop="physicalBuyAction(managedCapacity ? minimumServiceCount : 1)"
+      :disabled="awaitingSlotCapacity || (managedCapacity && quantity < minimumServiceCount) || (!!measurement && !measuredCount && !window.ExternalWidget)"
+      @click.stop="physicalBuyAction(managedCapacity ? minimumServiceCount : 1, true)"
     >
       <v-icon v-if="action_icon" class="me-2"> {{ action_icon }}</v-icon>
       {{ action_text }}
@@ -303,6 +318,7 @@
 
 <script lang="ts">
 import { getServiceQuantityLimit } from "../service/service-appointment";
+import SShopBasketItemCountSelect from "../../order/basket/SShopBasketItemCountSelect.vue";
 import { ProductType } from "@selldone/core-js/enums/product/ProductType";
 import ULoadingEllipsis from "../../../ui/loading/ellipsis/ULoadingEllipsis.vue";
 import { GtagEcommerce } from "../../../plugins/gtag/GtagEcommerce";
@@ -328,6 +344,7 @@ export default {
   name: "SShopBuyButton",
   mixins: [CurrencyMixin, ProductMixin, AuthMixin],
   components: {
+    SShopBasketItemCountSelect,
     SProductExternalButton,
     SShopSubscribeButton,
     UNumberInput,
@@ -350,6 +367,7 @@ export default {
       // Can be set before buy item! (Used in services)
     },
     serviceCapacityLimit: { type: Number, default: null },
+    prepareServiceInputs: Function,
 
     quickBuyMode: {
       // Show basket sidebar after add to cart
@@ -458,6 +476,10 @@ export default {
     managedCapacity() {
       return this.product.type === ProductType.SERVICE.code && !!this.product.outputs?.capacity;
     },
+    awaitingSlotCapacity() {
+      return this.managedCapacity && this.product.outputs.capacity.hourly != null &&
+        !!this.preferences?.appointment && this.serviceCapacityLimit == null;
+    },
     minimumServiceCount() {
       return Math.max(1, Math.ceil(this.product.limit_min || 1));
     },
@@ -484,6 +506,9 @@ export default {
 
     isVirtual() {
       return this.product && this.product.type === ProductType.VIRTUAL.code;
+    },
+    isService() {
+      return this.product.type === ProductType.SERVICE.code;
     },
     isPhysical() {
       return this.product && this.product.type === ProductType.PHYSICAL.code;
@@ -694,7 +719,7 @@ export default {
     //█████████████████████████████████████████████████████████████
 
     // 🟡 Important: This function call externally!
-    physicalBuyAction(count = 1) {
+    physicalBuyAction(count = 1, directAdd = false) {
       if (this.measurement && (!this.measuredCount || this.busy)) return;
       if (this.hasValuationChoices && this.busy) return;
       if (
@@ -712,7 +737,7 @@ export default {
 
       this.selected_order_count = this.measuredCount ?? count;
 
-      this.buyAddAction();
+      this.buyAddAction(null, directAdd);
 
       /*
        * 💡 Google Analytic  Event      🞇 Event : Physical ▶ button-buy-click ▶ Product title
@@ -734,6 +759,12 @@ export default {
       1000,
       { maxWait: 3000, trailing: true },
     ),
+
+    changeServiceCount(count) {
+      if (this.busy || this.lock || this.awaitingSlotCapacity || !this.find_existed_in_basket) return;
+      this.selected_order_count = count;
+      this.spinnerSelectAction();
+    },
 
     spinnerSelectAction() {
       if (this.selected_order_count) {
@@ -792,16 +823,20 @@ export default {
     },
 
     // 🟡 Important: This function call externally!
-    buyAddAction(quantityToAdd = null) {
+    buyAddAction(quantityToAdd = null, directAdd = false) {
       if (this.measurement && !this.measuredCount) return;
       if (typeof this.AddToBasket !== "function") {
         // safe to use the function
         return;
       }
 
+      // Vendor updates and quantity changes also use this method. Only a
+      // deliberate first add can submit the buyer's service answers.
+      const finishInputs = directAdd && this.product.type === ProductType.SERVICE.code
+        ? this.prepareServiceInputs?.()
+        : undefined;
+      if (finishInputs === false) return;
       this.busy = true;
-
-      //  let variant_id = this.currentVariant ? this.currentVariant.id : null;
 
       let preferences = this.preferences;
 
@@ -835,12 +870,14 @@ export default {
         quantityToAdd ?? this.selected_order_count,
         (error) => {
           // ❌ Error Callback
-
+          finishInputs?.(null);
           this.busy = false;
         },
-        (basket) => {
+        async (basket) => {
           // ✅ Success Callback
+          const saved = !finishInputs || await finishInputs(basket);
           this.busy = false;
+          if (!saved) return;
 
           if (quantityToAdd !== null) {
             GtagEcommerce.AddingProductToShoppingCart(
@@ -1004,6 +1041,20 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.s-service-count {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--visit-tint, rgba(var(--v-theme-on-surface), .05));
+  color: var(--visit-ink, rgb(var(--v-theme-on-surface)));
+  padding: 10px 12px;
+  border-radius: 13px;
+  font-size: 14px;
+}
+
 /*
 ━━━━━━━━━━━━━━━━━━━━ 🎺 Variables ━━━━━━━━━━━━━━━━━━━━
  */
