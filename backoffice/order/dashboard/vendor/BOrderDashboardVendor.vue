@@ -139,7 +139,7 @@
                   <span class="b-order-vendor__strong">{{ item.product?.title }}</span>
                   <span class="b-order-vendor__muted">
                     × {{ item.count }} ·
-                    {{ $t(item.check ? "order_vendor.modern.accepted" : "order_vendor.modern.not_accepted") }}
+                    {{ $t(!item.check ? "order_vendor.modern.not_accepted" : shopManagedService ? "order_vendor.modern.accepted_by_shop" : "order_vendor.modern.accepted") }}
                   </span>
                 </span>
                 <!-- The line above already says accepted / not accepted; the glyph only repeats it. -->
@@ -987,10 +987,13 @@ export default {
       const state = this.states[this.currentIndex];
       return state ? this.$t(state.name) : "";
     },
+    shopManagedService() {
+      return this.type === ProductType.SERVICE.code && !this.vendor?.access;
+    },
     stageLabel() {
       if (this.canceled) return this.$t("order_vendor.modern.canceled");
       if (this.rejected) return this.$t("order_vendor.modern.rejected");
-      if (this.vendorOrder.delivery_state === Basket.PhysicalOrderStates.CheckQueue.code)
+      if (!this.shopManagedService && this.vendorOrder.delivery_state === Basket.PhysicalOrderStates.CheckQueue.code)
         return this.$t("order_vendor.modern.waiting");
       return this.currentStateName;
     },

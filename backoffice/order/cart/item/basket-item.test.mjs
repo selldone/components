@@ -328,6 +328,16 @@ test("a service shows its time, length and approval", () => {
   for (const part of ["Stay", "Garden room", "Asia/Dubai", "Price for 3 nights"]) assert.ok(text.includes(part), `${part} in ${text}`);
 });
 
+test("the receipt prices a quarter-hour appointment in minutes", () => {
+  const appointment = item({
+    product: product({ outputs: { type: "APPOINTMENT", timezone: "UTC" } }),
+    service_reservation: { status: "confirmed", timezone: "UTC", requested_start_at: "2026-12-28 10:15:00", requested_end_at: "2026-12-28 10:30:00" },
+  });
+  const props = panel({ basket: basket({ type: "SERVICE" }), item: appointment, product: appointment.product });
+  assert.match(mount("BOrderCartItemPanel.vue", props).text(), /Price for 15 minutes/);
+  assert.match(mount("BOrderCartItemPanel.vue", props, "fa").text(), /۱۵ دقیقه/);
+});
+
 test("a bare point-of-sale item without its product still renders", () => {
   const bare = { item: { id: 1, product_id: 9, count: 1, price: 5, currency: "USD" }, product: undefined, basket: basket({ type: "POS" }) };
   assert.match(mount("BOrderCartItemHeading.vue", heading(bare)).text(), /Product ID P-9/);

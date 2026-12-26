@@ -9,7 +9,7 @@ import { JSDOM } from "jsdom";
 import ts from "typescript";
 import { parse, compileScript, compileTemplate, compileStyleAsync } from "@vue/compiler-sfc";
 
-const dom = new JSDOM("<main></main>", { url: "http://synthetic.test" });
+const dom = new JSDOM("<main></main>", { url: "http://synthetic.test", pretendToBeVisual: true });
 for (const key of ["window", "document", "Document", "Element", "HTMLElement", "SVGElement", "Node", "ShadowRoot"]) globalThis[key] = dom.window[key];
 const Vue = await import("vue");
 const I18n = await import("vue-i18n");
@@ -347,6 +347,9 @@ test("a failed calendar keeps the saved capacity visible and retries on Refresh"
   await tick();
   assert.ok(f.host.textContent.includes(f.t(p("failed_title"))));
   const count = requests.length;
+  // The calendar captures clicks. Vue ignores a bubbling click timestamped at
+  // the same instant as the newly mounted retry listener.
+  await new Promise(resolve => window.requestAnimationFrame(resolve));
   await f.click(f.button(f.t(p("try_again"))));
   await tick();
   assert.equal(requests.length, count + 1);

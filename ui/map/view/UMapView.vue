@@ -105,26 +105,30 @@
         :style="`height: 100%;width: 100%;border-radius: ${radius}px`"
       ></div>
 
-      <div
+      <button
         v-if="map_box && canSelectAddress && !center_clicked"
-        :class="{ mini: last_selected_position }"
+        ref="pinSelector"
+        type="button"
+        :disabled="loading_address"
+        :class="{ mini: hasDestination }"
         class="center-map-view"
         @click.stop="getAddressStringOfCenter"
       >
         <img
-          :class="{ jump: !last_selected_position }"
+          alt=""
+          :class="{ jump: !hasDestination }"
           :src="require('../../../assets/icons/location-center-icon-blue.svg')"
           width="64px"
         />
         <span class="label-icon text-nowrap">
-          <span v-if="last_selected_position">
+          <span v-if="hasDestination">
             {{ $t("global.map_view.change") }}
           </span>
           <span v-else>{{ $t("global.map_view.select") }}</span>
 
           {{ addressType }}
         </span>
-      </div>
+      </button>
     </div>
     <!-- ███████████████████████ Bottom View ███████████████████████ -->
 
@@ -154,6 +158,10 @@
           key="m_1"
         >
           <v-container>
+            <div v-if="show_pin_hint && !hasDestination" class="mb-2" role="alert">
+              <v-icon class="me-1" color="primary" size="small" aria-hidden="true">place</v-icon>
+              {{ $t("global.map_view.select") }} {{ addressType }}
+            </div>
             <!-- Uncompleted fields errors -->
             <v-expand-transition>
               <div v-if="!isFocus">
@@ -516,6 +524,11 @@ export default {
   mixins: [TemplateMixin],
   emits: [
     "update:modelValue",
+    "update:center",
+    "clickSetLocation",
+    "location",
+    "address",
+    "zoom",
     "close",
     "select",
     "clear",
@@ -718,6 +731,7 @@ export default {
       phone_number: "",
 
       last_selected_position: null,
+      show_pin_hint: false,
 
       center_clicked: false,
 
@@ -762,6 +776,7 @@ export default {
     selected_address_from_list(val) {
       if (!val) return;
       this.last_selected_position = val.location;
+      this.center_clicked = false;
       this.country = val.country;
       this.state = val.state;
       this.city = val.city;
@@ -797,6 +812,9 @@ export default {
   },
 
   computed: {
+    hasDestination() {
+      return !!coordinates(this.last_selected_position);
+    },
     full_address() {
       return MapHelper.GenerateFullAddressFromMapInfo({
         address: this.address,
@@ -968,27 +986,30 @@ export default {
     },
 
     getAddressStringOfCenter() {
+      if (this.loading_address) return;
+      const center = this.map_box?.getCenter();
+      if (!coordinates(center)) return;
       this.loading_address = true;
-      this.address = null;
-      //  this.last_selected_position = Object.assign({}, this.center);
-      this.last_selected_position = this.map_box.getCenter();
-      this.$emit("update:center", this.last_selected_position);
-      // console.log("center", this.last_selected_position);
-
-      this.$emit("location", this.last_selected_position);
-      this.addCurrentToDestinationList(this.last_selected_position);
+      this.last_selected_position = center;
+      const selected = this.last_selected_position;
+      this.$emit("update:center", selected);
+      this.$emit("location", selected);
+      this.addCurrentToDestinationList(selected);
       this.mode_bottom_card = "default";
 
-      axios
+      return axios
         .get(window.ADDRESS_API.GET_GEO_TO_ADDRESS(), {
           params: {
-            lat: this.last_selected_position.lat,
-            lon: this.last_selected_position.lng,
+            lat: selected.lat,
+            lon: selected.lng,
             local: this.getCurrentLanguage().locale, // For Auto select service!
           },
         })
-        .then(({ data }) => {
-          if (!data.error) {
+        .catch(() => null)
+        .then(response => {
+          if (selected !== this.last_selected_position || this.hide) return;
+          const data = response?.data;
+          if (!data?.error && typeof data?.address === "string" && data.address.trim()) {
             this.country = data.country;
 
             this.address = data.address; //address_compact
@@ -1018,11 +1039,8 @@ export default {
 
             this.$emit("address", this.address);
           } else {
-            NotificationService.showErrorAlert(null.data.error_msg);
+            NotificationService.showWarningAlert(null, this.$t("global.map_view.not_found_address"));
           }
-        })
-        .catch((error) => {
-          NotificationService.showLaravelError(error);
         })
         .finally(() => {
           this.loading_address = false;
@@ -1093,6 +1111,13 @@ export default {
     },
 
     clickSetLocation() {
+      // The initial camera position is not the customer's delivery choice.
+      if (!this.noMap && this.canSelectAddress && !this.hasDestination) {
+        this.show_pin_hint = true;
+        this.center_clicked = false;
+        this.$refs.pinSelector?.focus();
+        return;
+      }
       let out = {};
       out.country = this.country;
       out.state = this.state;

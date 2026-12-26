@@ -62,7 +62,8 @@
             <time :datetime="cashReceipt.created_at">{{ getLocalTimeStringSmall(cashReceipt.created_at) }}</time>
           </div>
           <p>{{ $t('process_center.bills.cash_guidance') }}</p>
-          <p v-if="canReviewCash && !cashGateway">{{ $t('process_center.bills.cash_gateway_needed', { currency: cashReceipt.currency }) }}</p>
+          <p v-if="canReviewCash && !vendorBillingEnabled">{{ $t('process_center.bills.cash_billing_disabled') }}</p>
+          <p v-else-if="canReviewCash && !cashGateway">{{ $t('process_center.bills.cash_gateway_needed', { currency: cashReceipt.currency }) }}</p>
         </div>
       </div>
       <div v-if="canReviewCash" class="b-order-bills-modern__cash-actions">
@@ -509,6 +510,8 @@ export default {
     cashReceipt() {
       const report = this.vendor_cash_receipt;
       if (!this.isModern || !this.isService || this.$route.name !== "BPageOrderServiceBills" ||
+          this.shop.id != this.$route.params.shop_id || this.basket.shop_id != this.shop.id ||
+          this.basket.id != this.$route.params.basket_id ||
           report?.status !== "pending" || !report.created_at ||
           !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(report.receipt_id) ||
           !Number.isSafeInteger(report.bill_id) || report.bill_id < 1 ||
@@ -518,11 +521,15 @@ export default {
       return report;
     },
     canReviewCash() {
-      return !!this.cashReceipt && this.basket.status !== "Canceled" && !!this.writeShopAccess?.("ORDERS");
+      return !!this.cashReceipt && !!this.USER()?.id && this.getShop()?.id === this.shop.id &&
+        this.basket.status !== "Canceled" && !!this.writeShopAccess("ORDERS");
+    },
+    vendorBillingEnabled() {
+      return this.shop.marketplace?.enable && this.shop.marketplace.vendor_service_billing === true;
     },
     cashGateway() {
       const currency = this.cashReceipt?.currency;
-      return currency && this.shop.shop_gateways?.find(({ enable, gateway }) =>
+      return this.vendorBillingEnabled && currency && this.shop.shop_gateways?.find(({ enable, gateway }) =>
         enable && gateway?.enable && gateway.currency === currency &&
         gateway.code === `cash_${currency.toLowerCase()}`)?.gateway.code;
     },
@@ -627,6 +634,7 @@ export default {
     reviewCash(action: "received" | "decline") {
       if (!this.canReviewCash || this.busy_fetch || this.cash_action) return;
       const report = this.cashReceipt;
+      const actor = this.USER().id;
       const context = this.billContext;
       const received = action === "received";
       if (received ? !this.cashGateway : action !== "decline") return;
@@ -635,7 +643,8 @@ export default {
         { bill: report.bill_id, amount: report.price, currency: report.currency });
       NotificationService.openConfirmationAlert(label, message, label, async () => {
         // A refresh, a different order or a lost permission invalidates this confirmation.
-        if (context !== this.billContext || this.cashReceipt !== report || !this.canReviewCash || this.busy_fetch || this.cash_action ||
+        if (context !== this.billContext || actor !== this.USER()?.id || this.cashReceipt !== report ||
+            !this.canReviewCash || this.busy_fetch || this.cash_action ||
             (received && !this.cashGateway)) return;
         this.cash_action = action;
         try {

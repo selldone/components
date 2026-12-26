@@ -141,7 +141,7 @@ import { orderPaymentProgress } from "../payment/orderPaymentProgress";
 import BOrderServiceCard from "../service/BOrderServiceCard.vue";
 import BOrderServiceVendor from "../service/BOrderServiceVendor.vue";
 import BOrderServiceItemEditor from "./BOrderServiceItemEditor.vue";
-import { leftToBill, rentalDepositAmount, serviceForm, serviceFormat, serviceLength, servicePrice, serviceSchedule, serviceWork, vendorGroups } from "../service/service-order";
+import { leftToBill, rentalDepositAmount, serviceForm, serviceFormat, serviceLength, serviceLengthKeys, servicePrice, serviceSchedule, serviceWork, vendorGroups } from "../service/service-order";
 
 export default {
   name: "BOrderDashboardServiceBilling",
@@ -156,7 +156,7 @@ export default {
     const quoting = this.basket.status === Basket.Status.Reserved.code && this.basket.delivery_state === Basket.ServiceOrderStates.CheckQueue.code;
     return {
       open: false,
-      open_item: (quoting && this.basket.items.find((item) => servicePrice(item) === null)?.id) || null,
+      open_item: (quoting && this.basket.items.find((item) => servicePrice(item, this.basket) === null)?.id) || null,
     };
   },
   computed: {
@@ -168,7 +168,7 @@ export default {
     },
     /** Services that still need a price. */
     unpriced() {
-      return this.basket.items.filter((item) => servicePrice(item) === null).length;
+      return this.basket.items.filter((item) => this.servicePrice(item) === null).length;
     },
     done() {
       return !this.unpriced && !this.left &&
@@ -205,7 +205,9 @@ export default {
     },
   },
   methods: {
-    servicePrice,
+    servicePrice(item) {
+      return servicePrice(item, this.basket);
+    },
     copyLink() {
       this.copyToClipboard(this.customer_order_page);
     },
@@ -229,7 +231,7 @@ export default {
         : this.$t("order_service.vendor.own");
     },
     subtotal(items) {
-      return items.reduce((sum, item) => sum + (servicePrice(item) ?? 0), 0);
+      return items.reduce((sum, item) => sum + (this.servicePrice(item) ?? 0), 0);
     },
     /** What the price covers, in a few words with their icons. */
     facts(item) {
@@ -239,7 +241,7 @@ export default {
       const entry = this.schedule[item.id];
       const length = entry?.from && entry.state !== "ask" ? serviceLength(entry) : null;
       if (length) {
-        const key = { nights: "global.service.cart.nights", days: "global.service.cart.days", hours: "global.service.rental.hours" }[length.unit];
+        const key = serviceLengthKeys[length.unit];
         list.push({ icon: length.unit === "nights" ? "moon" : "clock", text: this.$t(key, { count: this.$n(length.count) }, length.count) });
       } else if (entry && entry.state !== "ask") list.push({ icon: "clock", text: this.format.moment(entry.from) });
       if (item.service_reservation?.room_title) list.push({ icon: outputs.type === "RENTAL" ? "key" : "bed", text: item.service_reservation.room_title });

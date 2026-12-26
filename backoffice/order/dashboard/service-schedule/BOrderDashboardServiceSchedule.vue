@@ -131,7 +131,7 @@ import { Basket } from "@selldone/core-js";
 import BOrderProcessingIcon from "../../icon/BOrderProcessingIcon.vue";
 import BOrderServiceCard from "../service/BOrderServiceCard.vue";
 import BOrderServiceDecision from "./BOrderServiceDecision.vue";
-import { dateBar, dateColumns, factLine, localMoment, serviceFormat, serviceLength, serviceSchedule } from "../service/service-order";
+import { dateBar, dateColumns, factLine, localMoment, serviceFormat, serviceLength, serviceLengthKeys, serviceSchedule } from "../service/service-order";
 
 const TONES = { pending: "warn", ask: "warn", confirmed: "ok" };
 
@@ -259,7 +259,8 @@ export default {
       if (!length) return "";
       const count = this.$n(length.count);
       if (length.unit === "hours" && short) return this.$t("order_service.schedule.hours_short", { count });
-      return this.$t({ nights: "global.service.cart.nights", days: "global.service.cart.days", hours: "global.service.rental.hours" }[length.unit], { count }, length.count);
+      if (length.unit === "minutes" && short) return this.$t("order_service.schedule.minutes_short", { count });
+      return this.$t(serviceLengthKeys[length.unit], { count }, length.count);
     },
     /** A bar over one day has room for a few characters only. */
     barLabel(entry) {

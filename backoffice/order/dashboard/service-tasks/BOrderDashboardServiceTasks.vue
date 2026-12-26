@@ -285,7 +285,7 @@ export default {
         const day = at && this.here(at).day;
         list.push({ key: "paid", done: true, text: this.format.list([basket.payment?.amount && money(basket.payment.amount), day && this.format.span(day, day)]) });
       } else {
-        const missing = basket.items.find((item) => servicePrice(item) === null);
+        const missing = basket.items.find((item) => servicePrice(item, basket) === null);
         const bill = basket.bills?.find((row) => row.status === "PENDING");
         list.push(missing
           ? { key: "price", done: false, text: t("price_text"), action: t("price_action"), go: () => this.$emit("set-price", missing) }

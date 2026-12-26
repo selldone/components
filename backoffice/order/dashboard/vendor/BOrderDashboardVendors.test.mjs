@@ -80,6 +80,43 @@ for (const locale of ["en", "fa"]) {
   assert.match(messages.vendor_panel_tooltip, /\{name\}/);
 }
 
+// The shared check queue does not mean a vendor without a panel has work to do.
+const stages = [{ code: "CheckQueue", name: "Review" }, { code: "OrderConfirm", name: "Confirmed" }, { code: "ToCustomer", name: "Done" }];
+function vendorComponent(file) {
+  const exports = {};
+  const script = parse(read(file)).descriptor.script.content;
+  const { outputText } = ts.transpileModule(script, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  vm.runInNewContext(outputText, {
+    exports,
+    require: () => ({
+      ProductType: { SERVICE: { code: "SERVICE" } },
+      Basket: {
+        Status: { Canceled: { code: "Canceled" } },
+        PhysicalOrderStates: { CheckQueue: stages[0], SentOrder: { code: "SentOrder" } },
+      },
+    }),
+  });
+  return exports.default;
+}
+const list = vendorComponent(files.list);
+const row = vendorComponent(files.row);
+for (const [access, delivery_state, label] of [
+  [false, "CheckQueue", "Review"],
+  [true, "CheckQueue", "order_vendor.modern.waiting"],
+  [false, "OrderConfirm", "Confirmed"],
+]) {
+  const vendorOrder = { vendor: { access }, delivery_state };
+  const ctx = { $t: key => key, type: "SERVICE", vendor: vendorOrder.vendor, vendorOrder,
+    currentStateName: stages.find(stage => stage.code === delivery_state).name };
+  ctx.shopManagedService = row.computed.shopManagedService.call(ctx);
+  assert.equal(row.computed.stageLabel.call(ctx), label);
+  const group = { ...list.methods, $t: ctx.$t, basket: { type: ctx.type }, vendorOrders: [vendorOrder], states: stages };
+  group.isService = list.computed.isService.call(group);
+  assert.equal(list.computed.summary.call(group).label, label);
+}
+
 // Every order-processing glyph the card asks for exists (a missing name draws nothing).
 const iconSource = read("../../icon/BOrderProcessingIcon.vue");
 const glyphs = new Set(

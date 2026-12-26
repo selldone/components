@@ -33,9 +33,11 @@ export function serviceForm(item: Item): string[] {
   return ServiceTypes[item.product?.outputs?.type as keyof typeof ServiceTypes]?.form ?? [];
 }
 
-/** The saved price of the line, or the price the customer saw at checkout; null until the seller sets one. */
-export function servicePrice(item: Item): number | null {
+/** For an open quote the catalog amount is only an editor default, not an agreed price. */
+export function servicePrice(item: Item, order?: Order): number | null {
   if (item.service_item?.price != null) return Number(item.service_item.price);
+  if (order?.status === "Reserved" && item.product?.pricing !== "FIX" &&
+    (item.product?.pricing || !Number(order.price))) return null;
   return item.price > 0 ? item.price * item.count - (item.offer_amount || 0) : null;
 }
 
@@ -119,14 +121,22 @@ export function serviceSchedule(order: Order, now = Date.now()): ScheduleEntry[]
     Number(b.state === "pending") - Number(a.state === "pending") || begins(a) - begins(b));
 }
 
-/** Nights of a stay, days of a rental, or hours of a visit. */
-export function serviceLength(entry: Pick<ScheduleEntry, "item" | "from" | "to">): { unit: "nights" | "days" | "hours"; count: number } | null {
+export const serviceLengthKeys = {
+  nights: "global.service.cart.nights",
+  days: "global.service.cart.days",
+  hours: "global.service.rental.hours",
+  minutes: "order_service.schedule.minutes",
+} as const;
+
+/** Nights of a stay, days of a rental, or the length of a visit to the minute. */
+export function serviceLength(entry: Pick<ScheduleEntry, "item" | "from" | "to">): { unit: keyof typeof serviceLengthKeys; count: number } | null {
   if (!entry.from || !entry.to) return null;
   const outputs = entry.item.product?.outputs;
   const days = entry.to.day - entry.from.day;
-  if (days > 0 && !isHourlyRental(outputs)) return { unit: isRental(outputs) ? "days" : "nights", count: days };
-  const hours = Math.round((position(entry.to) - position(entry.from)) * 240) / 10;
-  return hours > 0 ? { unit: "hours", count: hours } : null;
+  if (days > 0 && outputs?.type !== "APPOINTMENT" && !isHourlyRental(outputs)) return { unit: isRental(outputs) ? "days" : "nights", count: days };
+  const minutes = Math.round((position(entry.to) - position(entry.from)) * 1440);
+  if (!(minutes > 0)) return null;
+  return minutes < 60 ? { unit: "minutes", count: minutes } : { unit: "hours", count: minutes / 60 };
 }
 
 export type DateColumn = { from: number; to: number; gap?: boolean };

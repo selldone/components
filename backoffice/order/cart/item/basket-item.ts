@@ -1,7 +1,7 @@
 // What one recorded basket item says about itself, for its list row and its opened details in order processing.
 import { ColorHelper } from "@selldone/core-js/helper/color/ColorHelper";
 import { parseServerTime } from "../../../../storefront/product/service/service-rental";
-import { serviceLength, serviceSchedule, type ScheduleEntry } from "../../dashboard/service/service-order";
+import { serviceLength, serviceLengthKeys, serviceSchedule, type ScheduleEntry } from "../../dashboard/service/service-order";
 
 type Item = Record<string, any>;
 type Product = Record<string, any> | null | undefined;
@@ -163,7 +163,7 @@ export function itemSchedule(item: Item, basket: Item): ScheduleEntry | null {
 /** "2 nights"; the caller translates the count. */
 export function scheduleLength(entry: ScheduleEntry | null, translate: (key: string, count: number) => string): string {
   const length = entry && !entry.weekly.length ? serviceLength(entry) : null;
-  return length ? translate(length.unit === "hours" ? "global.service.rental.hours" : "global.service.cart." + length.unit, length.count) : "";
+  return length ? translate(serviceLengthKeys[length.unit], length.count) : "";
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━ Discounts ━━━━━━━━━━━━━━━━━━━━━━━━━━━━

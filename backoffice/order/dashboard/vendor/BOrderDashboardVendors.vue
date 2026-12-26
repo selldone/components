@@ -44,9 +44,11 @@
     <p class="sd-modern-subtitle b-order-vendors__subtitle">
       <span>{{
         $t(
-          many
-            ? "order_vendor.modern.subtitle_many"
-            : "order_vendor.modern.subtitle_one",
+          isService
+            ? "order_vendor.modern.services"
+            : many
+              ? "order_vendor.modern.subtitle_many"
+              : "order_vendor.modern.subtitle_one",
         )
       }}</span>
       <v-tooltip
@@ -64,7 +66,7 @@
             :aria-label="$t('order_vendor.modern.help_label')"
           ></v-btn>
         </template>
-        {{ $t("order_vendor.modern.help") }}
+        {{ $t(isService ? "order_vendor.modern.service_help" : "order_vendor.modern.help") }}
       </v-tooltip>
     </p>
 
@@ -175,6 +177,9 @@ export default {
   },
 
   computed: {
+    isService() {
+      return this.basket.type === ProductType.SERVICE.code;
+    },
     many() {
       return this.vendorOrders.length > 1;
     },
@@ -245,7 +250,7 @@ export default {
       ) {
         return {
           tone: "success",
-          label: this.$t("order_vendor.modern.status_all_delivered"),
+          label: this.$t(this.isService ? "order_vendor.modern.services_completed" : "order_vendor.modern.status_all_delivered"),
         };
       }
       const sent = this.states.findIndex(
@@ -257,8 +262,8 @@ export default {
           (s) => s.code === active[0].delivery_state,
         );
         const waiting =
-          active[0].delivery_state ===
-          Basket.PhysicalOrderStates.CheckQueue.code;
+          active[0].delivery_state === Basket.PhysicalOrderStates.CheckQueue.code &&
+          (!this.isService || active[0].vendor?.access);
         return {
           tone: "warning",
           label: waiting

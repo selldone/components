@@ -187,13 +187,14 @@ test("the schedule keeps decisions first, reads the service's time zone and list
   assert.equal(canceled[0].state, "released", "A set time of a canceled order is free again");
 });
 
-test("lengths are nights, days or hours", () => {
+test("lengths are nights, days, hours or minutes", () => {
   const at = (from, to) => ({ from, to });
   const length = (type, times, outputs) => service.serviceLength({ item: line(type, {}, outputs), ...times });
   assert.deepEqual(length("BOOKING", at({ day: 1, hour: 14 }, { day: 4, hour: 10 })), { unit: "nights", count: 3 });
   assert.deepEqual(length("RENTAL", at({ day: 1, hour: 9 }, { day: 3, hour: 9 })), { unit: "days", count: 2 });
   assert.deepEqual(length("RENTAL", at({ day: 1, hour: 22 }, { day: 2, hour: 1 }), { rental: { unit: "hour" } }), { unit: "hours", count: 3 });
   assert.deepEqual(length("APPOINTMENT", at({ day: 1, hour: 9 }, { day: 1, hour: 10.5 })), { unit: "hours", count: 1.5 });
+  assert.deepEqual(length("APPOINTMENT", at({ day: 1, hour: 23.75 }, { day: 2, hour: 0 })), { unit: "minutes", count: 15 });
   assert.equal(length("DEMAND", at({ day: 1, hour: 9 }, null)), null);
 });
 
@@ -318,6 +319,31 @@ test("a service without a time links to where it is set, and a finished schedule
 const DETAILS = "service-billing/BOrderDashboardServiceBilling.vue";
 const saved = (values = {}) => () => ({ service_item: { id: 5, price: 80, ...values }, item_price: 80, basket_price: 180 });
 
+test("short appointments use exact minutes in the schedule and pricing details", () => {
+  for (const [end, en, fa] of [["10:30", "15 minutes", "۱۵ دقیقه"], ["10:45", "30 minutes", "۳۰ دقیقه"], ["11:00", "45 minutes", "۴۵ دقیقه"]]) {
+    const basket = order([line("APPOINTMENT", {
+      service_reservation: reservation("confirmed", "2026-12-28 10:15:00", `2026-12-28 ${end}:00`, { timezone: "UTC" }),
+    })]);
+    for (const card of [SCHEDULE, DETAILS]) {
+      assert.ok(mount(card, { basket }).text().includes(en), `${card} should show ${en}`);
+      assert.ok(mount(card, { basket }, { language: "fa" }).text().includes(fa), `${card} should show ${fa}`);
+    }
+  }
+});
+
+test("short schedule bars use localized minute labels with English fallback", () => {
+  const basket = order([stay("confirmed"), line("APPOINTMENT", {
+    service_reservation: reservation("confirmed", "2026-12-28 10:15:00", "2026-12-28 10:30:00", { timezone: "UTC" }),
+  })]);
+  for (const [language, label] of [["en", "15 min"], ["fa", "۱۵ د"]]) {
+    const { host } = mount(SCHEDULE, { basket }, { language });
+    assert.ok([...host.querySelectorAll(".service-schedule__bar")].map(read).includes(label));
+  }
+  const { t } = createI18n({ legacy: false, messages: { en: catalogs.en, fr: {} }, locale: "fr", fallbackLocale: "en", fallbackWarn: false, missingWarn: false }).global;
+  assert.equal(t("order_service.schedule.minutes", { count: 15 }, 15), "15 minutes");
+  assert.equal(t("order_service.schedule.minutes_short", { count: 15 }), "15 min");
+});
+
 test("each service type saves only its own fields, and only the times that changed", async () => {
   const tasks = [{ title: "Visit", progress: 40 }];
   for (const [type, body] of Object.entries({
@@ -421,6 +447,26 @@ test("vendors have their own subtotal, bills reduce what is left, and a settled 
 const PROGRESS = "service-tasks/BOrderDashboardServiceTasks.vue";
 const task_line = (...progress) => line("CUSTOM", { service_item: { id: 5, price: 100, tasks: progress.map((value, index) => ({ title: "Task " + (index + 1), progress: value })) } });
 const rental_line = (rental, values = {}, outputs = {}) => line("RENTAL", { service_item: { id: 5, price: 120, start_at: "2026-12-21 09:00:00", end_at: "2026-12-24 09:00:00", rental }, price: 120, preferences: { dates: ["2026-12-21", "2026-12-24"], location: { title: "Downtown" } }, ...values }, { rental: { unit: "day", deposit: 50 }, ...outputs });
+
+test("a requested visit suggests the catalog price but needs an agreed price before billing", async () => {
+  const visit = line("APPOINTMENT", { price: 40, service_item: null,
+    service_reservation: reservation("confirmed", "2026-12-28 10:15:00", "2026-12-28 10:30:00") });
+  const basket = order([visit], { status: "Reserved", payment: null, price: 0 });
+  assert.equal(service.servicePrice(visit, basket), null);
+  visit.product.pricing = "FIX";
+  assert.equal(service.servicePrice(visit, basket), 40);
+  visit.product.pricing = "AGREEMENT";
+  const card = mount(DETAILS, { basket });
+  const progress = mount(PROGRESS, { basket });
+  assert.equal(card.host.querySelector("[data-price]").value, "40");
+  assert.match(progress.text(), /Price the service/);
+  assert.doesNotMatch(progress.text(), /Price agreed/);
+  answer = () => ({ service_item: { id: 5, price: 40 }, item_price: 40, basket_price: 40 });
+  await card.submit();
+  assert.equal(requests.at(-1).body.price, 40);
+  assert.match(progress.text(), /Price agreed/);
+  assert.match(card.text(), /Left to bill ?\$40/);
+});
 
 test("before the start, the first open step links to the card that finishes it", async () => {
   const unpriced = line("CUSTOM", { price: 0, service_item: null });

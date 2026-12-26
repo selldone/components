@@ -91,12 +91,9 @@
           small-width
         ></s-shop-basket-item>
       </div>
-      <v-spacer style="min-height: 164px"></v-spacer>
-
-      <div>
-        <s-widget-buttons auto-fixed-position>
+      <div v-if="!in_current_basket_page" class="basket-checkout">
+        <s-widget-buttons>
           <v-btn
-            v-if="!in_current_basket_page"
             color="#000"
             size="x-large"
             variant="elevated"
@@ -188,12 +185,15 @@ export default {
     },
   },
   watch: {
-    filtered_types() {
-      this.correctType();
+    filtered_types: {
+      immediate: true,
+      handler(types: { code: string }[]) {
+        if (types.length && !types.some((item) => item.code === this.type)) {
+          this.type = types[0].code;
+        }
+      },
     },
   },
-
-  created() {},
 
   methods: {
     /**
@@ -203,16 +203,6 @@ export default {
     setType(type) {
       this.type = type;
     },
-    correctType() {
-      if (
-        this.filtered_types.length &&
-        !this.filtered_types.includes(this.type)
-      ) {
-        this.type = this.filtered_types[0].code;
-      }
-      //console.log('---correctType---','type',this.type)
-    },
-
     getCount(type) {
       let basket = this.getBasket(type);
       return basket && basket.items ? basket.items.length : 0;
@@ -255,6 +245,15 @@ export default {
   .no-data {
     color: #6c757d;
     padding: 16px 4px;
+  }
+
+  // Keep the action inside the drawer's scrollport, even while the drawer is sliding in.
+  .basket-checkout {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-top: auto;
+    background: #fff;
   }
 
   .view-basket-btn {
